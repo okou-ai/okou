@@ -54,10 +54,7 @@ import {
 import { initSentry } from "../../../lib/sentry.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  agentSessionUnavailableImg,
-  deviceOfflineImg,
-} from "../platform-assets.ts";
+import { productIllustration } from "../../../lib/product-illustrations.ts";
 import terminalStyles from "./terminal-stream-fixture.css?inline";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
@@ -4146,7 +4143,7 @@ test.each([true, false])(
     );
     expect(panel.querySelector("img")).toHaveAttribute(
       "src",
-      agentSessionUnavailableImg,
+      productIllustration("agent-session-unavailable", "light").src,
     );
     expect(queryFastControl("button", "Reconnect", panel)).toBeNull();
     click(await findFastControl("button", "Choose another name", panel));
@@ -4215,7 +4212,7 @@ test("unavailable agent session Back to Agent sessions returns to list without r
   );
   expect(panel.querySelector("img")).toHaveAttribute(
     "src",
-    agentSessionUnavailableImg,
+    productIllustration("agent-session-unavailable", "light").src,
   );
   click(await findFastControl("button", "Back to Agent sessions", panel));
   await within(panel).findByText("Ended agent sessions (1)");
@@ -4224,7 +4221,10 @@ test("unavailable agent session Back to Agent sessions returns to list without r
 
   disconnect();
   await findFastControl("button", "Reconnect", panel);
-  expect(panel.querySelector("img")).toHaveAttribute("src", deviceOfflineImg);
+  expect(panel.querySelector("img")).toHaveAttribute(
+    "src",
+    productIllustration("device-offline", "light").src,
+  );
 });
 
 test("device panel with zero installed CLIs and ended sessions shows Set up agent on Dashboard and keeps New session enabled", async () => {
@@ -4294,7 +4294,7 @@ test("Agent sidebar New session with zero computers shows product highlights and
   expect(within(dialog).getByText("One MCP, 6,000+ apps")).toBeInTheDocument();
   expect(dialog.querySelector("img")).toHaveAttribute(
     "src",
-    expect.stringContaining("agent-connect-everything-scene-81b450a04e4f.webp"),
+    productIllustration("agent-no-computer", "light").src,
   );
   click(await findFastControl("button", "Connect device", dialog));
   await screen.findByRole("dialog", { name: "Connect device" });

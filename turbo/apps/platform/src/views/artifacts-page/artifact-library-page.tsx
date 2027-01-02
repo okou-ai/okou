@@ -106,15 +106,12 @@ import {
   PAGE_TOOLBAR_TRIGGER_CLASS,
 } from "../components/page-toolbar.ts";
 import {
-  emptyArtifactImg,
-  emptySearchImg,
-} from "../okou-page/platform-assets.ts";
-import {
   TEMPLATE_TILE_MEDIA,
   TEMPLATE_TILE_NAME,
   TEMPLATE_TILE_SELECTED,
   TEMPLATE_TILE_SELECTION_FRAME,
 } from "../okou-page/template-tile.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 // The capability tray's tile grid: one gap both ways, and columns from the
 // page's own width so an open preview narrows the grid with it.
@@ -838,9 +835,8 @@ function ArtifactLibraryEmpty() {
           "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
       })}
     >
-      <img
-        src={filtered ? emptySearchImg : emptyArtifactImg}
-        alt=""
+      <ProductIllustration
+        name={filtered ? "empty-search" : "empty-artifact"}
         className="h-24 w-36 object-contain"
       />
       <h2 className="mt-3 text-sm font-medium text-foreground">

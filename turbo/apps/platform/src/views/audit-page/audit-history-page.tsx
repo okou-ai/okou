@@ -22,17 +22,13 @@ import { org$ } from "../../signals/org.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
-  emptySearchImg,
-  noConnectorImg,
-  planTeamImg,
-} from "../okou-page/platform-assets.ts";
-import {
   AuditRowsSkeleton,
   AuditStateSurface,
   ViewConnectorsLink,
 } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 function AuditStateMessage({
   kind,
@@ -76,8 +72,8 @@ function AuditStateMessage({
         kind === "error"
           ? undefined
           : kind === "no-results"
-            ? emptySearchImg
-            : noConnectorImg
+            ? "empty-search"
+            : "empty-connector"
       }
       title={title}
       description={description}
@@ -170,11 +166,8 @@ function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
         })}
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <img
-            src={planTeamImg}
-            alt=""
-            width={56}
-            height={56}
+          <ProductIllustration
+            name="plan-team"
             className="size-14 shrink-0 object-contain"
           />
           <div>

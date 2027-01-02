@@ -36,19 +36,29 @@ function subscriptionId(value: string): string {
   return result.data;
 }
 
+function supportsReset(account: ModelProviderResponse) {
+  return (
+    account.type === "codex-oauth-token" &&
+    account.subscriptionResetSupported === true
+  );
+}
+
 function summary(account: ModelProviderResponse) {
   return {
     id: account.id,
     provider: account.type,
     active: account.isActive ?? false,
     email: account.accountEmail ?? null,
+    accountLabel: account.accountLabel,
     workspace: account.workspaceName ?? null,
     plan: account.planType ?? null,
     needsReconnect: account.needsReconnect,
     usage: account.subscriptionUsage ?? null,
+    usageBeforeReset: account.subscriptionUsageBeforeReset,
     usageCachedAt: account.subscriptionUsageCachedAt ?? null,
+    resetPeriod: account.subscriptionResetPeriod ?? null,
     nextResetAt: account.subscriptionNextResetAt ?? null,
-    resetSupported: account.subscriptionResetSupported ?? false,
+    resetSupported: supportsReset(account),
     resetCredits: account.subscriptionResetCredits ?? null,
     resetCreditsNextExpiresAt:
       account.subscriptionResetCreditsNextExpiresAt ?? null,
@@ -74,6 +84,33 @@ function printWindow(
   );
 }
 
+function printUsage(account: ModelProviderResponse) {
+  if (account.subscriptionUsageCachedAt) {
+    console.log(`  Usage updated at ${account.subscriptionUsageCachedAt}`);
+  }
+  const usage = account.subscriptionUsage;
+  if (account.type !== "grok") {
+    printWindow("5-hour", usage?.fiveHour);
+  }
+  if (usage?.monthly) {
+    printWindow("Monthly", usage.monthly);
+  } else if (account.type === "grok" && !usage?.weekly) {
+    console.log(
+      account.subscriptionUsageBeforeReset
+        ? "  Usage: unknown since the last reset"
+        : "  Usage: unknown",
+    );
+  } else {
+    printWindow("Weekly", usage?.weekly);
+  }
+  for (const window of usage?.modelWindows ?? []) {
+    printWindow(`${window.label} (weekly)`, window);
+  }
+  if (account.subscriptionNextResetAt) {
+    console.log(`  Next reset: ${account.subscriptionNextResetAt}`);
+  }
+}
+
 function printSubscription(account: ModelProviderResponse) {
   const provider =
     SUBSCRIPTION_LABEL_OVERRIDES[account.type] ??
@@ -82,26 +119,18 @@ function printSubscription(account: ModelProviderResponse) {
     `${account.id} — ${provider}${account.isActive ? " (active)" : ""}`,
   );
   console.log(
-    `  account: ${account.accountEmail ?? "unknown"}; workspace: ${account.workspaceName ?? "unknown"}; plan: ${account.planType ?? "unknown"}`,
+    `  account: ${account.accountEmail ?? account.accountLabel ?? "unknown"}; workspace: ${account.workspaceName ?? "unknown"}; plan: ${account.planType ?? "unknown"}`,
   );
-  if (account.subscriptionUsageCachedAt) {
-    console.log(`  Usage updated at ${account.subscriptionUsageCachedAt}`);
-  }
-  printWindow("5-hour", account.subscriptionUsage?.fiveHour);
-  printWindow("Weekly", account.subscriptionUsage?.weekly);
-  for (const window of account.subscriptionUsage?.modelWindows ?? []) {
-    printWindow(`${window.label} (weekly)`, window);
-  }
-  if (account.subscriptionNextResetAt) {
-    console.log(`  Next reset: ${account.subscriptionNextResetAt}`);
-  }
-  console.log(
-    `  Reset supported: ${account.subscriptionResetSupported === true ? "yes" : "no"}; remaining reset credits: ${account.subscriptionResetCredits ?? "unknown"}`,
-  );
-  if (account.subscriptionResetCreditsNextExpiresAt) {
+  printUsage(account);
+  if (supportsReset(account)) {
     console.log(
-      `  Reset credits next expire: ${account.subscriptionResetCreditsNextExpiresAt}`,
+      `  Reset supported: yes; remaining reset credits: ${account.subscriptionResetCredits ?? "unknown"}`,
     );
+    if (account.subscriptionResetCreditsNextExpiresAt) {
+      console.log(
+        `  Reset credits next expire: ${account.subscriptionResetCreditsNextExpiresAt}`,
+      );
+    }
   }
   if (account.needsReconnect) {
     console.log("  Reconnect this subscription in Settings > Models.");
@@ -111,7 +140,7 @@ function printSubscription(account: ModelProviderResponse) {
 const listCommand = new Command("list")
   .alias("ls")
   .description(
-    "List your connected Claude Code, Codex, and Google AI subscriptions and last observed usage",
+    "List your connected Claude Code, Codex, Google AI, and Grok subscriptions and last observed usage",
   )
   .option("--json", "Output structured JSON")
   .action(
@@ -128,6 +157,9 @@ const listCommand = new Command("list")
         antigravity: subscriptions.filter((account) => {
           return account.type === "antigravity";
         }).length,
+        grok: subscriptions.filter((account) => {
+          return account.type === "grok";
+        }).length,
       };
       if (options.json) {
         console.log(
@@ -140,16 +172,21 @@ const listCommand = new Command("list")
         return;
       }
       console.log(
-        `Subscriptions: ${counts.total} (${counts.claudeCode} Claude Code, ${counts.codex} Codex, ${counts.antigravity} Google AI)`,
+        `Subscriptions: ${counts.total} (${counts.claudeCode} Claude Code, ${counts.codex} Codex, ${counts.antigravity} Google AI, ${counts.grok} Grok)`,
       );
       for (const account of subscriptions) {
         printSubscription(account);
       }
       console.log(
         subscriptions.length
-          ? "Use `okou subscription show <id>`, `reset-link <id>`, or `switch <id>`."
+          ? "Use `okou subscription show <id>` or `okou subscription switch <id>`."
           : "Connect a subscription in Settings > Models.",
       );
+      if (subscriptions.some(supportsReset)) {
+        console.log(
+          "For eligible Codex accounts, use `okou subscription reset-link <id>`.",
+        );
+      }
     }),
   );
 
@@ -185,10 +222,7 @@ const resetLinkCommand = new Command("reset-link")
         },
       ) => {
         const account = await getSubscription(id);
-        if (
-          account.type !== "codex-oauth-token" ||
-          account.subscriptionResetSupported !== true
-        ) {
+        if (!supportsReset(account)) {
           throw new Error(
             "Manual reset is unavailable for this subscription. Use `okou subscription show` to check its natural reset time.",
           );
@@ -243,7 +277,7 @@ const switchCommand = new Command("switch")
         );
       } else {
         console.log(
-          `Active subscription: ${account.id} (${account.accountEmail ?? account.type})`,
+          `Active subscription: ${account.id} (${account.accountEmail ?? account.accountLabel ?? account.type})`,
         );
         console.log(SWITCH_EFFECT);
       }

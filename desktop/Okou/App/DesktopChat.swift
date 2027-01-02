@@ -71,6 +71,7 @@ final class DesktopChat {
   private var timeout: Task<Void, Never>?
   private var listener: ((String) -> Void)?
   private var wantsSettings = false
+  private var pendingThread: String?
   private var lastComputer: Computer?
   private(set) var ready = false
 
@@ -93,8 +94,13 @@ final class DesktopChat {
   }
 
   func showThread(_ id: String) {
-    guard ready, let window, UUID(uuidString: id) != nil else { return }
-    send(.thread(id: window, threadId: id))
+    guard UUID(uuidString: id) != nil else { return }
+    if ready, let window {
+      pendingThread = nil
+      send(.thread(id: window, threadId: id))
+    } else {
+      pendingThread = id
+    }
   }
 
   func open(
@@ -149,8 +155,17 @@ final class DesktopChat {
         if !resume { try? preferences.setChatSession(identity) }
         ready = true
         onOpened()
-        send(.show(id: id, settings: wantsSettings))
-        wantsSettings = false
+        if let threadId = pendingThread {
+          pendingThread = nil
+          send(.thread(id: id, threadId: threadId))
+          if wantsSettings {
+            send(.show(id: id, settings: true))
+            wantsSettings = false
+          }
+        } else {
+          send(.show(id: id, settings: wantsSettings))
+          wantsSettings = false
+        }
       case "auth-failed":
         try? preferences.setChatSession(nil)
         recover(self, retry: allowSessionRetry && (resume || ready))
@@ -198,6 +213,7 @@ final class DesktopChat {
     ready = false
     listener = nil
     wantsSettings = false
+    pendingThread = nil
     lastComputer = nil
     timeout?.cancel()
     timeout = nil

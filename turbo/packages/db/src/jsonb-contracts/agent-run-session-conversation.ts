@@ -42,7 +42,7 @@ export interface AgentRunLaunchSnapshotV5 {
   creditSteerThreshold?: number;
   /** HKDF-keyed HMAC-SHA256 digest of the Codex binding's normalized member identity at launch. */
   codexMemberDigest?: string;
-  framework: "claude-code" | "codex" | "pi" | "antigravity";
+  framework: "claude-code" | "codex" | "pi" | "antigravity" | "grok";
   runnerProfile: string;
 }
 export type AgentRunLaunchSnapshot = AgentRunFullLaunchSnapshot;

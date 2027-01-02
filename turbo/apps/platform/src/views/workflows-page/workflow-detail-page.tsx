@@ -247,7 +247,6 @@ import {
   humanReadableAutomationRuleLabel,
   type ScheduleLabelFormat,
 } from "../okou-page/workflow-automations-page.tsx";
-import { emptyAutomationsImg } from "../okou-page/platform-assets.ts";
 import {
   automationEventTarget$,
   revealAutomationEventLoadingRef$,
@@ -255,6 +254,7 @@ import {
   workflowAutomationEventAccess$,
 } from "../../signals/workflows-page/workflow-automation-event.ts";
 import { GoogleCalendarReconnectAction } from "./google-calendar-recovery.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 const AUTOMATION_FIELD_CLASS = "h-8 px-2 text-xs";
 const WORKFLOW_EDIT_TEXTAREA_CLASS = "min-h-24 resize-y";
@@ -3239,8 +3239,8 @@ function AutomationsSection({
               ),
             })}
           >
-            <img
-              src={emptyAutomationsImg}
+            <ProductIllustration
+              name="empty-automations"
               alt={i18n.t(($) => {
                 return $.workflows.automations.common.noAutomations;
               })}

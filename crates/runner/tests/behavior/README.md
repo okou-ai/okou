@@ -152,9 +152,9 @@ scenario commands receive `<binary-directory> <sandbox-id>`:
 | Command        | Contract                                                      |
 | -------------- | ------------------------------------------------------------- |
 | `commands.sh`  | Privilege, argv, exit status and one-shot descendant cleanup. |
-| `inventory.sh` | 21 runtime + 8 user + 8 root checks in three exec probes.     |
+| `inventory.sh` | Runtime versions and the user and root environments.          |
 | `postgres.sh`  | Guest PostgreSQL/pgvector with owned cluster/process cleanup. |
-| `clients.sh`   | Complete packaged Claude/Codex compatibility programs.        |
+| `clients.sh`   | Claude Code, Codex, Antigravity and Grok CLI compatibility.   |
 | `https.sh`     | Runtime proxy/CA checks with separate build/request budgets.  |
 
 The Chromium HTTPS probe uses a fresh profile and the packaged browser's CDP pipe

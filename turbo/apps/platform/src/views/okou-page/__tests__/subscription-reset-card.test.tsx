@@ -110,7 +110,8 @@ test("a missing identity never falls back to the internal account ID", async () 
 test("an unavailable account cannot be reset or identified from a chat link", async () => {
   mockReview(context, null);
   await chatWithActions(context, actionLink);
-  const card = await approvalCard("Unable to load this request.");
+  const card = await approvalCard("Expired");
+  expect(card.queryByText("Check status")).toBeNull();
   expect(card.queryByText("Use 1 reset credit")).toBeNull();
   expect(screen.queryByText(accountId)).toBeNull();
 });

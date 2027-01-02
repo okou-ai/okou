@@ -41,7 +41,7 @@ export function GetStartedCheckinDialog() {
       <DialogContent smMaxWidth={680}>
         <div className="-m-6 flex min-h-72 items-stretch">
           <div className="hidden sm:contents">
-            <QuestFigure art="checkinWeek" />
+            <QuestFigure name="get-started-checkin" />
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-3 p-6">
             <DialogHeader>

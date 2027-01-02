@@ -20,26 +20,16 @@ import {
 } from "../../signals/friend-referrals.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { questArtUrl } from "./get-started-quest-shell.tsx";
+import {
+  DialogIllustrationBand,
+  DialogIllustrationClose,
+} from "../components/dialog-illustration.tsx";
 
 /**
  * The dialog keeps to three text styles: the 18px title, 14px medium body for
  * everything the reader acts on or reads as a value, and 12px for supporting
  * copy. Every block is separated by the same `gap-5`.
  */
-
-function ReferralFigure() {
-  return (
-    <div className="-mx-6 -mt-6 flex h-50 items-center justify-center bg-illustration-canvas p-6">
-      <img
-        src={questArtUrl("invite")}
-        alt=""
-        aria-hidden
-        className="block max-h-38 max-w-full object-contain"
-      />
-    </div>
-  );
-}
 
 function ReferralSteps() {
   const { t } = useTranslation();
@@ -182,7 +172,7 @@ function FriendReferralContent({
   const { t } = useTranslation();
   return (
     <>
-      <ReferralFigure />
+      <DialogIllustrationBand name="get-started-invite" />
       <DialogHeader className="gap-1 sm:text-center">
         <DialogTitle>
           {t(($) => {
@@ -227,8 +217,13 @@ export function FriendReferralDialog(content: FriendReferralContentProps) {
   const setOpen = useSet(setFriendReferralOpen$);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent smMaxWidth="lg" contentClassName="gap-5">
+      <DialogContent
+        smMaxWidth="lg"
+        contentClassName="gap-5"
+        showCloseButton={false}
+      >
         <FriendReferralContent {...content} />
+        <DialogIllustrationClose />
       </DialogContent>
     </Dialog>
   );

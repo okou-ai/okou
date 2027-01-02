@@ -8,7 +8,10 @@ import { command } from "ccstate";
 import { delay } from "signal-timers";
 import { number, object, string } from "zod";
 
-import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
+import {
+  ANTIGRAVITY_FIREWALL_SECRET,
+  GROK_FIREWALL_SECRET,
+} from "../../lib/model-provider-firewalls";
 import { deadlineAfter, now } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
@@ -38,7 +41,7 @@ import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
 
 export const RUN_ACCESS_SECRETS = {
   antigravity: ANTIGRAVITY_FIREWALL_SECRET,
-  grok: "GROK_ACCESS_TOKEN",
+  grok: GROK_FIREWALL_SECRET,
 } as const;
 
 type Provider = keyof typeof RUN_ACCESS_SECRETS;

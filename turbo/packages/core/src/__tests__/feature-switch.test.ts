@@ -17,6 +17,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
+    expect(FeatureSwitchKey.DesktopApprovalPopup).toBe("desktopApprovalPopup");
     expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
   });
 });
@@ -63,6 +64,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopComputers,
+    FeatureSwitchKey.DesktopApprovalPopup,
     FeatureSwitchKey.FullBleedPresentationPreview,
     FeatureSwitchKey.ComposerRoundControls,
     FeatureSwitchKey.IosComposerTemplates,

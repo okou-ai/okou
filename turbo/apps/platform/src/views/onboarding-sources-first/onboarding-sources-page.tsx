@@ -13,7 +13,6 @@ import {
 } from "@okouai/ui";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
-import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { captureSourceOnboardingConnectStarted$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import type { PlatformConnectorCatalogConnectItem } from "../../signals/connector-domain.ts";
 import { onboardingSourceConnectors$ } from "../../signals/onboarding/onboarding-sources-first-catalog.ts";
@@ -29,11 +28,7 @@ import {
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 import { OnboardingSecurityLink } from "./onboarding-industry-parts.tsx";
 import { OnboardingSourceOutcome } from "./onboarding-source-outcome.tsx";
-
-// Brand assets / Playground, Figma group 461:1724, with brand lime clothing.
-const connectToolsIllustrationImg = platformStaticAssetUrl(
-  "views/onboarding/assets/connectors-brand-57f647bc2ddb.png",
-);
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 /** The field answered on the step before decides which sources appear. */
 function featuredSlugsFor(
@@ -70,10 +65,9 @@ function SourcesSkipDialogContent({ onSkip }: { readonly onSkip: () => void }) {
         return $.connectors.actions.close;
       })}
     >
-      <img
-        src={connectToolsIllustrationImg}
-        alt=""
-        className="mx-auto h-44 max-w-full object-contain sm:h-52"
+      <ProductIllustration
+        name="onboarding-skip-sources"
+        className="mx-auto h-44 w-auto max-w-full object-contain sm:h-52"
       />
       <DialogHeader className="gap-4 sm:text-center">
         <DialogTitle className="text-xl leading-7">

@@ -164,8 +164,7 @@ private val ApprovalState.errorNote
             ApprovalError.LoadFailed -> ActionStatusNote(UiR.string.chat_list_first_load_failed)
             ApprovalError.RefreshFailed ->
                 ActionStatusNote(CardsR.string.conversation_action_check_failed)
-            ApprovalError.Unavailable ->
-                ActionStatusNote(CardsR.string.conversation_action_unavailable_title)
+            ApprovalError.Unavailable -> ActionStatusNote(R.string.chat_approval_expired)
             ApprovalError.StatusUnknown -> ActionStatusNote(R.string.chat_approval_unavailable)
             ApprovalError.Changed -> ActionStatusNote(R.string.chat_approval_changed, error = true)
             ApprovalError.Failed -> ActionStatusNote(R.string.chat_approval_failed, error = true)
@@ -186,12 +185,13 @@ private val ApprovalState.statusLabel
 
 private val ApprovalState.statusIcon
     get() =
-        when (view?.status) {
-            ChatActionViewStatus.APPROVED,
-            ChatActionViewStatus.COMPLETED -> UiR.drawable.okou_ic_circle_check
-            ChatActionViewStatus.DENIED,
-            ChatActionViewStatus.CANCELLED -> UiR.drawable.okou_ic_circle_x
-            ChatActionViewStatus.EXPIRED -> UiR.drawable.okou_ic_hourglass
+        when {
+            error == ApprovalError.Unavailable -> UiR.drawable.okou_ic_hourglass
+            view?.status == ChatActionViewStatus.APPROVED ||
+                view?.status == ChatActionViewStatus.COMPLETED -> UiR.drawable.okou_ic_circle_check
+            view?.status == ChatActionViewStatus.DENIED ||
+                view?.status == ChatActionViewStatus.CANCELLED -> UiR.drawable.okou_ic_circle_x
+            view?.status == ChatActionViewStatus.EXPIRED -> UiR.drawable.okou_ic_hourglass
             else -> UiR.drawable.okou_ic_shield_check
         }
 

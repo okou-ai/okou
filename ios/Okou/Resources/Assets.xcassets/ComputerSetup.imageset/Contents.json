@@ -3,6 +3,16 @@
     {
       "filename": "Setup.png",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "Setup-dark.png",
+      "idiom": "universal"
     }
   ],
   "info": {

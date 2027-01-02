@@ -30,6 +30,10 @@ export function formatModelProviderRoute(runModel: V2ModelItem): string {
   return `${kind} (${label}; ${providerType})`;
 }
 
+export function formatModelEfforts(model: V2ModelItem): string {
+  return model.efforts?.length ? model.efforts.join(", ") : "none";
+}
+
 export function formatRunModelStatus(runModel: V2ModelItem): string | null {
   switch (v2ModelAvailability(runModel)) {
     case "available":

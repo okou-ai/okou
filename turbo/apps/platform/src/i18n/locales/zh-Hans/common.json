@@ -1219,6 +1219,7 @@
     "close": "关闭云端浏览器",
     "documentTitle": "云端浏览器",
     "notFound": "未找到浏览器",
+    "notFoundDescription": "这个对话可能已被删除，也可能是你没有查看权限。请检查链接，或回到对话里重新打开。",
     "open": "打开 {{name}} 浏览器",
     "openAction": "打开",
     "panel": {

@@ -17,7 +17,7 @@ export interface ModelProviderPiEndpoint {
 type FirewallSupportedProvider = Exclude<RuntimeModelProviderType, "built-in">;
 type SingleSecretFirewallProvider = Exclude<
   FirewallSupportedProvider,
-  "codex-oauth-token" | "antigravity"
+  "codex-oauth-token" | "antigravity" | "grok"
 >;
 
 interface SingleSecretFirewallProviderConfig {
@@ -34,6 +34,7 @@ interface SingleSecretFirewallProviderConfig {
 }
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
+export const GROK_FIREWALL_SECRET = "GROK_ACCESS_TOKEN";
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
@@ -212,6 +213,36 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     placeholders: {
       [ANTIGRAVITY_FIREWALL_SECRET]:
         MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN,
+    },
+  },
+  grok: {
+    name: "model-provider:grok",
+    apis: [
+      {
+        base: "https://cli-chat-proxy.grok.com",
+        auth: bearerAuth(GROK_FIREWALL_SECRET),
+        permissions: [
+          {
+            name: "grok:api",
+            description:
+              "Read the bound subscription and run Grok Build inference.",
+            rules: [
+              "GET /v1/user",
+              "GET /v1/settings",
+              "GET /v1/models",
+              "GET /v1/billing",
+              "POST /v1/chat/completions",
+              "POST /v1/responses",
+            ],
+          },
+        ],
+      },
+      { base: "https://auth.x.ai", auth: { headers: {} }, permissions: [] },
+      { base: "https://api.x.ai", auth: { headers: {} }, permissions: [] },
+    ],
+    defaultPolicies: { unknownPolicy: "deny" },
+    placeholders: {
+      [GROK_FIREWALL_SECRET]: MODEL_PROVIDER_ENV_PLACEHOLDERS.GROK_ACCESS_TOKEN,
     },
   },
   // Only minimal runtime requests are allowed. Explicit denials also cover older Runner catalogs.

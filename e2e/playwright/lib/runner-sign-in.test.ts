@@ -19,6 +19,9 @@ import { chromium, errors } from "@playwright/test";
 
 import { signInRunnerWithDiagnostics } from "./runner-sign-in";
 
+const expectedSha = "0123456789abcdef0123456789abcdef01234567";
+const differentSha = "abcdef0123456789abcdef0123456789abcdef01";
+
 async function fixture(
   context: TestContext,
   handler: RequestListener,
@@ -100,18 +103,20 @@ test("sign-in timeout retains an outstanding document before any commit", async 
   assert.equal((await stat(diagnosticPath)).mode & 0o777, 0o600);
 });
 
-test("sign-in report identifies headers without observed body progress", async (context) => {
+test("sign-in report identifies a mismatched build before any body progress", async (context) => {
   const { diagnosticPath, signIn } = await fixture(
     context,
     (_request, response) => {
       response.writeHead(200, {
         "content-type": "text/html",
         "x-content-type-options": "nosniff",
+        "X-Okou-Preview-Build-Sha": differentSha,
         "cf-ray": "0123456789abcdef-SJC",
         "x-private": "header-secret",
       });
       response.flushHeaders();
     },
+    expectedSha,
   );
   await assert.rejects(signIn, errors.TimeoutError);
   const report = await readFile(diagnosticPath, "utf8");
@@ -121,6 +126,11 @@ test("sign-in report identifies headers without observed body progress", async (
   assert.ok(document);
   assert.equal(document.status, 200);
   assert.equal(document.protocol, "http/1.1");
+  assert.equal(document.redirectHop, 0);
+  assert.deepEqual(document.documentBuild, {
+    observed: { kind: "valid", sha: differentSha },
+    comparison: "mismatch",
+  });
   assert.equal(document.cfRay, "0123456789abcdef-SJC");
   assert.equal(document.outcome, "pending");
   assert.equal(document.dataEvents, 0);
@@ -131,15 +141,19 @@ test("sign-in report identifies headers without observed body progress", async (
   assert.doesNotMatch(report, /header-secret|x-private/iu);
 });
 
-test("sign-in report retains partial document progress before a stall", async (context) => {
+test("sign-in report retains a matching build and partial document progress before a stall", async (context) => {
   const { diagnosticPath, signIn } = await fixture(
     context,
     (_request, response) => {
-      response.writeHead(200, { "content-type": "text/html" });
+      response.writeHead(200, {
+        "content-type": "text/html",
+        "X-Okou-Preview-Build-Sha": expectedSha,
+      });
       response.write(
         `<!doctype html><html><body>${"body-secret".repeat(2_048)}`,
       );
     },
+    expectedSha,
   );
   await assert.rejects(signIn, errors.TimeoutError);
   const report = await readFile(diagnosticPath, "utf8");
@@ -149,6 +163,10 @@ test("sign-in report retains partial document progress before a stall", async (c
   assert.ok(document);
   assert.equal(document.status, 200);
   assert.equal(document.outcome, "pending");
+  assert.deepEqual(document.documentBuild, {
+    observed: { kind: "valid", sha: expectedSha },
+    comparison: "match",
+  });
   assert.ok(typeof document.dataEvents === "number" && document.dataEvents > 0);
   assert.ok(
     typeof document.decodedDataBytes === "number" &&
@@ -387,29 +405,12 @@ test("successful runner sign-in returns its token without a diagnostic artifact"
   await assert.rejects(() => stat(diagnosticPath), { code: "ENOENT" });
 });
 
-const expectedSha = "0123456789abcdef0123456789abcdef01234567";
-const differentSha = "abcdef0123456789abcdef0123456789abcdef01";
 for (const scenario of [
-  {
-    title: "matching",
-    header: expectedSha,
-    expected: expectedSha,
-    observed: { kind: "valid", sha: expectedSha },
-    comparison: "match",
-  },
-  {
-    title: "mismatching",
-    header: differentSha,
-    expected: expectedSha,
-    observed: { kind: "valid", sha: differentSha },
-    comparison: "mismatch",
-  },
   {
     title: "missing",
     header: undefined,
     expected: expectedSha,
     observed: { kind: "missing" },
-    comparison: "not-comparable",
     reason: "observed-missing",
   },
   {
@@ -417,7 +418,6 @@ for (const scenario of [
     header: "private-invalid-secret",
     expected: expectedSha,
     observed: { kind: "invalid" },
-    comparison: "not-comparable",
     reason: "observed-invalid",
   },
   {
@@ -425,7 +425,6 @@ for (const scenario of [
     header: `${expectedSha}, ${expectedSha}`,
     expected: expectedSha,
     observed: { kind: "invalid" },
-    comparison: "not-comparable",
     reason: "observed-invalid",
   },
   {
@@ -433,7 +432,6 @@ for (const scenario of [
     header: expectedSha,
     expected: undefined,
     observed: { kind: "valid", sha: expectedSha },
-    comparison: "not-comparable",
     reason: "expected-missing",
   },
   {
@@ -441,38 +439,35 @@ for (const scenario of [
     header: expectedSha,
     expected: "private-expected-secret",
     observed: { kind: "valid", sha: expectedSha },
-    comparison: "not-comparable",
     reason: "expected-invalid",
   },
 ]) {
-  test(`sign-in document reports ${scenario.title} build identity without consuming a stalled response`, async (context) => {
+  test(`sign-in report explains ${scenario.title} build identity`, async (context) => {
     const { diagnosticPath, signIn } = await fixture(
       context,
       (_request, response) => {
-        response.writeHead(200, {
-          "content-type": "text/html",
-          ...(scenario.header === undefined
-            ? {}
-            : { "X-Okou-Preview-Build-Sha": scenario.header }),
-        });
-        response.flushHeaders();
+        // Missing Clerk bootstrap fails immediately after the document loads.
+        response
+          .writeHead(200, {
+            "content-type": "text/html",
+            ...(scenario.header === undefined
+              ? {}
+              : { "X-Okou-Preview-Build-Sha": scenario.header }),
+          })
+          .end("<!doctype html>");
       },
       scenario.expected,
     );
-    await assert.rejects(signIn, errors.TimeoutError);
+    await assert.rejects(signIn, /Clerk core bootstrap is unavailable/u);
     const report = await readFile(diagnosticPath, "utf8");
     const document = networkRequests(report).find(
       (request) => request.resourceType === "document",
     );
     assert.ok(document);
-    assert.equal(document.redirectHop, 0);
-    assert.equal(document.outcome, "pending");
-    assert.equal(document.dataEvents, 0);
-    assert.equal(document.totalEncodedBytes, undefined);
     assert.deepEqual(document.documentBuild, {
       observed: scenario.observed,
-      comparison: scenario.comparison,
-      ...(scenario.reason === undefined ? {} : { reason: scenario.reason }),
+      comparison: "not-comparable",
+      reason: scenario.reason,
     });
     const parsed: unknown = JSON.parse(report);
     assert.ok(isRecord(parsed));

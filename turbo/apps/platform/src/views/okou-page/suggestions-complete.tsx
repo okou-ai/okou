@@ -3,11 +3,11 @@ import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn, Skeleton } from "@okouai/ui";
-import { forYouCompleteIllustration } from "../../lib/for-you-artwork.ts";
 import {
   focusSuggestionTitleOnRef$,
   forYouReflection$,
 } from "../../signals/okou-page/agent-suggestion-session.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 // Brand colours from the Okou palette: Dark Pink #ff96a9, Pink #ffc6e2, Dark
 // Blue #3363d3, Blue #82cffb and Orange #ffa500. Each burst draws its long rays
@@ -232,11 +232,8 @@ function LetterStamp() {
       aria-hidden
       className="relative shrink-0 rotate-7 bg-[#ffdaa1] p-1 [mask:linear-gradient(black_0_0)_center/calc(100%_-_5px)_calc(100%_-_5px)_no-repeat,radial-gradient(circle_at_3px_3px,transparent_1.4px,black_1.6px)_-3px_-3px/6px_6px]"
     >
-      <img
-        src={forYouCompleteIllustration}
-        alt=""
-        width={480}
-        height={293}
+      <ProductIllustration
+        name="letter-stamp"
         draggable={false}
         className="h-9 w-12 bg-[#fff4df] object-contain select-none @min-[32rem]/for-you:h-11 @min-[32rem]/for-you:w-15"
       />
@@ -360,11 +357,8 @@ export function SuggestionsComplete({
         )}
       >
         <span aria-hidden className="pointer-events-none relative">
-          <img
-            src={forYouCompleteIllustration}
-            alt=""
-            width={480}
-            height={293}
+          <ProductIllustration
+            name="take-a-breather"
             draggable={false}
             className="h-auto w-40 select-none sm:w-48"
           />

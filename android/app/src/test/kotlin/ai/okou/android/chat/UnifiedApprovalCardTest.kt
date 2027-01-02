@@ -431,7 +431,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
             compose.runOnIdle { interactive.value = false }
             compose.runOnIdle { interactive.value = true }
-            compose.waitForCardText("Action unavailable")
+            compose.waitForCardText("Expired")
             waitGone(hasTestTag(ConversationApprovalSheetTag))
             text("Build Mac").assertDoesNotExist()
             text("Deny").assertDoesNotExist()
@@ -449,7 +449,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             server.enqueue(errorResponse("NOT_FOUND", "Approval not found", 404))
             server.enqueueJson(grouped)
             compose.onApprovalText("Deny").performClick()
-            compose.waitForCardText("Action unavailable")
+            compose.waitForCardText("Expired")
             waitGone(hasTestTag(ConversationApprovalSheetTag))
             text("Build Mac").assertDoesNotExist()
             server.requireRequest("POST", "/api/chat/actions/$id/decision")

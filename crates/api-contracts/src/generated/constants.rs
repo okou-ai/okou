@@ -74,6 +74,10 @@ pub mod model_provider_env {
         /// This value is not a secret and must not be treated as a usable credential.
         pub const CLAUDE_CODE_OAUTH_TOKEN: &str = "sk-ant-oat01-OkouModelProviderClaudeCodeOauthToken00000000000000000000000000000000000000000000000000000000AA";
 
+        /// Fake marker bytes for the `GROK_ACCESS_TOKEN` placeholder.
+        /// This value is not a secret and must not be treated as a usable credential.
+        pub const GROK_ACCESS_TOKEN: &str = "OkouModelProviderGrokAccessToken";
+
         /// Fake marker bytes for the `OPENAI_API_KEY` placeholder.
         /// This value is not a secret and must not be treated as a usable credential.
         pub const OPENAI_API_KEY: &str = "OkouModelProviderOpenRouterCodexOpenaiApiKey";

@@ -1099,6 +1099,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "model-controls",
+    contracts: ["modelControlsContract"],
+    bindings: [],
+  },
+  {
     module: "models",
     contracts: ["modelsV2Contract"],
     bindings: [
@@ -1342,6 +1347,26 @@ export const clientContractImportManifest = [
         name: "browserSessionChangedPayloadSchema",
         source: "validators/realtime",
         imported: "browserSessionChangedPayloadSchema",
+      },
+      {
+        name: "chatActionCreatedPayloadSchema",
+        source: "validators/realtime",
+        imported: "chatActionCreatedPayloadSchema",
+      },
+      {
+        name: "chatActionCreatedTopic",
+        source: "validators/realtime",
+        imported: "chatActionCreatedTopic",
+      },
+      {
+        name: "chatActionResolvedPayloadSchema",
+        source: "validators/realtime",
+        imported: "chatActionResolvedPayloadSchema",
+      },
+      {
+        name: "chatActionResolvedTopic",
+        source: "validators/realtime",
+        imported: "chatActionResolvedTopic",
       },
       {
         name: "connectorChangedPayloadSchema",

@@ -238,6 +238,17 @@ test(
         return { id, modelProviderId, isActive };
       }),
     );
+    const restored = await accept(
+      accounts.activate({ ...request, params: { id: scene.first } }),
+      [200],
+    );
+    expect(restored.body).toMatchObject({
+      id: scene.first,
+      isActive: true,
+      subscriptionUsage: { fiveHour: { remainingPercent: 25 } },
+      subscriptionResetCredits: 3,
+    });
+    expectSafeAccount(restored.body);
     await scene.finish();
   },
 );

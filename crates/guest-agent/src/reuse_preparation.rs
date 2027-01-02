@@ -20,7 +20,7 @@
 //!    recursively populated only by the helper's workload leaf.
 //! 3. Open the runtime parent and every protected runtime directory, require them to share a mount,
 //!    and record their identities before deletion.
-//! 4. Remove the managed login files and the consumed Run result without following symlinks.
+//! 4. Remove managed logins, Run-local Grok state and the consumed result without following symlinks.
 //! 5. Measure rootfs capacity, recursively remove every unprotected direct child of the runtime
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
@@ -28,7 +28,7 @@
 //! 7. For idle reuse only, reclaim temporary files in `/dev/shm` on a best-effort basis.
 //!
 //! The next Run can use a different CLI framework and skip the previous framework's startup
-//! reconciliation, so both login files are removed during preparation.
+//! reconciliation, so preparation clears managed logins even when readers retain Run logs.
 //!
 //! Runtime paths are opened component by component without following symlinks, and child opens and
 //! deletions are descriptor-relative. Recursive removal refuses to cross filesystem or mount
@@ -65,7 +65,7 @@ use guest_contracts::reuse_preparation::{
 };
 
 use crate::nofollow_fs::{Dir, FileIdentity};
-use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
+use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, GROK_RUNTIME_SUBDIR, antigravity_config_dir};
 
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 // Direct handoff waits for this helper. Stop between filesystem operations.
@@ -149,6 +149,7 @@ impl std::error::Error for ReusePreparationError {
 }
 
 struct ProtectedRuntime {
+    directory: Dir,
     name: OsString,
     identity: FileIdentity,
 }
@@ -164,8 +165,8 @@ struct ProtectedRuntime {
 ///
 /// # Cleanup
 ///
-/// After proving process containment, this function removes managed Codex and Antigravity auth,
-/// protects the current and optional retained runtime directories, and recursively removes every
+/// After proving process containment, this function clears managed Codex and Antigravity auth
+/// and the private Grok homes in the current and optional retained runtimes. It removes every
 /// other direct child of their common parent. Traversal does not follow symlinks or cross mount
 /// boundaries, and the protected directory identities are revalidated after cleanup.
 ///
@@ -285,6 +286,7 @@ fn prepare(
                 .map_err(ReusePreparationError::Cleanup)?;
             if !protected.iter().any(|entry| entry.identity == identity) {
                 protected.push(ProtectedRuntime {
+                    directory,
                     name: name.to_os_string(),
                     identity,
                 });
@@ -317,6 +319,15 @@ fn prepare(
         ANTIGRAVITY_CREDENTIAL_FILE,
     )
     .map_err(ReusePreparationError::Cleanup)?;
+
+    // Idle readers still need these runtimes, but not the profile and caches
+    // written by Grok. Terminal cleanup removes the entire runtime instead.
+    for entry in &protected {
+        entry
+            .directory
+            .remove_child_entry_if_present(OsStr::new(GROK_RUNTIME_SUBDIR), entry.identity)
+            .map_err(ReusePreparationError::Cleanup)?;
+    }
 
     let before = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
     let removed_entries = if let Some((parent, parent_identity)) = &parent {

@@ -22,8 +22,10 @@ describe("frameworks", () => {
       expect(SUPPORTED_FRAMEWORKS).toContain("antigravity");
     });
 
-    it("has exactly 3 frameworks", () => {
-      expect(SUPPORTED_FRAMEWORKS).toHaveLength(3);
+    it("resolves the Grok CLI and its workspace instructions", () => {
+      expect(getValidatedFramework("grok")).toBe("grok");
+      expect(getFrameworkDisplayName("grok")).toBe("Grok");
+      expect(getInstructionsFilename("grok")).toBe("AGENTS.md");
     });
   });
 

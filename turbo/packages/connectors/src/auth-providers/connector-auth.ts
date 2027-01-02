@@ -137,6 +137,7 @@ import { steamProvider } from "./connectors/steam/provider";
 import { tiktokProvider } from "./connectors/tiktok/provider";
 import { tiktokAdsProvider } from "./connectors/tiktok-ads/provider";
 import { xProvider } from "./connectors/x/provider";
+import { xAdsMcpProvider } from "./connectors/x-ads-mcp/provider";
 import { xeroProvider } from "./connectors/xero/provider";
 import { youtubeProvider } from "./connectors/youtube/provider";
 import { zoomProvider } from "./connectors/zoom/provider";
@@ -1102,6 +1103,7 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   authCodeRefreshTokenRevokeProviderEntry("tiktok", "oauth", tiktokProvider),
   authCodeProviderEntry("tiktok-ads", "oauth", tiktokAdsProvider),
   authCodeRefreshProviderEntry("x", "oauth", xProvider),
+  authCodeRefreshProviderEntry("x-ads-mcp", "oauth", xAdsMcpProvider),
   authCodeRefreshProviderEntry("xero", "oauth", xeroProvider),
   authCodeRefreshTokenRevokeProviderEntry("youtube", "oauth", youtubeProvider),
   authCodeRefreshProviderEntry("zoom", "oauth", zoomProvider),

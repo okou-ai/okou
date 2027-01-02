@@ -151,6 +151,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.DesktopApprovalPopup]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show a non-activating floating approval popup in Okou Desktop when an agent requests action approval.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
     description:

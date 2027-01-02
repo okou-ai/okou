@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.251.0](https://github.com/okou-ai/okou/compare/android-v0.250.2...android-v0.251.0) (2027-01-02)
+
+
+### Features
+
+* **android:** render rich and multiline titles in collapsible chat sections ([#61921](https://github.com/okou-ai/okou/issues/61921)) ([2c560bd](https://github.com/okou-ai/okou/commit/2c560bdd6e0d632f43a5ec2c4a8dffdd746560d5))
+* **android:** support grok subscriptions and chat models ([#62168](https://github.com/okou-ai/okou/issues/62168)) ([f4adb1e](https://github.com/okou-ai/okou/commit/f4adb1ed01cf6041b238180b69a24c4f84d1fa29))
+* **api:** gate personal grok model routes and bind the active account ([#61908](https://github.com/okou-ai/okou/issues/61908)) ([eb1835a](https://github.com/okou-ai/okou/commit/eb1835a8582f2b570960b626eef4130dd9cab48b))
+* **app:** redraw the product illustrations as one set ([#62186](https://github.com/okou-ai/okou/issues/62186)) ([f5fc950](https://github.com/okou-ai/okou/commit/f5fc9506e15a8c17c9fe2986bd4be3b9abfbbd31))
+* **markdown:** render rich inline captions in image_list blocks ([#62147](https://github.com/okou-ai/okou/issues/62147)) ([e1785f5](https://github.com/okou-ai/okou/commit/e1785f5a2e99013ef258f34fd0395318e55596f4))
+
+
+### Bug Fixes
+
+* **android:** bound approval reads and refresh completed wallet receipts ([#62115](https://github.com/okou-ai/okou/issues/62115)) ([bb536aa](https://github.com/okou-ai/okou/commit/bb536aa5c1336b30779c7dc588fa39a873101f21))
+* **mobile:** keep computer and connector cards stable during refresh ([#62067](https://github.com/okou-ai/okou/issues/62067)) ([68773db](https://github.com/okou-ai/okou/commit/68773dbcd2e67a9b59fc146789b94f15bd94a473))
+
+
+### Refactoring
+
+* **android:** move the entry page and chooser into workspace selection ([#62164](https://github.com/okou-ai/okou/issues/62164)) ([8d0fbdb](https://github.com/okou-ai/okou/commit/8d0fbdb051c0f115431f449a664496ea14541fae))
+* remove expired deployment compatibility ([#62155](https://github.com/okou-ai/okou/issues/62155)) ([050282e](https://github.com/okou-ai/okou/commit/050282eb6fb7ba92d19276efb9fb6c40ef13f35b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.250.2](https://github.com/okou-ai/okou/compare/android-v0.250.1...android-v0.250.2) (2027-01-01)
 
 

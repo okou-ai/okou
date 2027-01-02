@@ -1,6 +1,10 @@
 import { command } from "ccstate";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
-import { isLegacyModelProviderAvailable } from "../../lib/model-provider-config";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
+import {
+  isLegacyModelProviderAvailable,
+  isRuntimeModelProviderType,
+} from "../../lib/model-provider-config";
+import { supportsFullProviderSet } from "../services/personal-subscription-read";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { listAvailableRunModels } from "../services/run-models.service";
@@ -8,7 +12,11 @@ import type { RouteEntry } from "../route-entry";
 
 const availableRunModels$ = listAvailableRunModels(organizationAuthContext$);
 
-const listRunModels$ = command(async ({ set }, signal: AbortSignal) => {
+const listRunModels$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { tokenType } = get(organizationAuthContext$);
+  const available = supportsFullProviderSet(tokenType)
+    ? isRuntimeModelProviderType
+    : isLegacyModelProviderAvailable;
   const { models } = await set(availableRunModels$, signal);
   return {
     status: 200 as const,
@@ -16,9 +24,8 @@ const listRunModels$ = command(async ({ set }, signal: AbortSignal) => {
       models: models.filter(({ memberEffective }) => {
         const { providerType, runtimeProviderType } = memberEffective;
         return (
-          isLegacyModelProviderAvailable(providerType) &&
-          (runtimeProviderType === null ||
-            isLegacyModelProviderAvailable(runtimeProviderType))
+          available(providerType) &&
+          (runtimeProviderType === null || available(runtimeProviderType))
         );
       }),
     },
@@ -27,7 +34,7 @@ const listRunModels$ = command(async ({ set }, signal: AbortSignal) => {
 
 export const runModelsRoutes: readonly RouteEntry[] = [
   {
-    route: runModelsMainContract.list,
+    route: modelControlsContract.runModels,
     handler: authRoute(
       {
         requireOrganization: true,

@@ -1225,6 +1225,7 @@
     "close": "Cerrar el navegador en la nube",
     "documentTitle": "Navegador en la nube",
     "notFound": "Navegador no encontrado",
+    "notFoundDescription": "Es posible que este chat se haya eliminado o que no tengas acceso a él. Comprueba el enlace o vuelve al chat y abre el navegador de nuevo.",
     "open": "Abrir navegador de {{name}}",
     "openAction": "Abrir",
     "panel": {

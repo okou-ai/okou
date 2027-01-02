@@ -11,6 +11,7 @@ export const SUPPORTED_FRAMEWORKS = [
   "claude-code",
   "codex",
   "antigravity",
+  "grok",
 ] as const;
 
 export type SupportedFramework = (typeof SUPPORTED_FRAMEWORKS)[number];
@@ -20,6 +21,7 @@ export const SANDBOX_CLI_VERSIONS = {
   codex: "0.180.0",
   "claude-code": "2.1.358",
   antigravity: "1.6.7",
+  grok: "1.0.122",
 } as const satisfies Record<SupportedFramework, string>;
 
 /**
@@ -78,6 +80,7 @@ const FRAMEWORK_DISPLAY_NAMES: Record<SupportedFramework, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   antigravity: "Antigravity",
+  grok: "Grok",
 };
 
 /**
@@ -99,6 +102,7 @@ const FRAMEWORK_INSTRUCTIONS_FILENAMES: Record<SupportedFramework, string> = {
   "claude-code": "CLAUDE.md",
   codex: "AGENTS.md",
   antigravity: "GEMINI.md",
+  grok: "AGENTS.md",
 };
 
 /**
@@ -108,6 +112,7 @@ const FRAMEWORK_INSTRUCTIONS_FILENAMES: Record<SupportedFramework, string> = {
  * - claude-code: CLAUDE.md (read from ~/.claude/)
  * - codex: AGENTS.md (read from ~/.codex/)
  * - antigravity: GEMINI.md (read from ~/.gemini/)
+ * - grok: AGENTS.md
  *
  * Used by CLI (upload) and web API (read) to ensure a symmetric contract.
  *

@@ -388,6 +388,7 @@ runs:
           DROPBOX
           STRAVA
           X
+          X_ADS
           VERCEL
           SENTRY
           INTERVALS_ICU

@@ -1219,6 +1219,7 @@
     "close": "Tutup browser cloud",
     "documentTitle": "Browser cloud",
     "notFound": "Browser tidak ditemukan",
+    "notFoundDescription": "Chat ini mungkin sudah dihapus, atau Anda tidak memiliki akses. Periksa tautannya, atau kembali ke chat dan buka lagi browsernya.",
     "open": "Buka browser {{name}}",
     "openAction": "Buka",
     "panel": {
