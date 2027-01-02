@@ -69,7 +69,7 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             input.performTextReplacement("/al")
             input.performTextReplacement("@al")
             waitDesc("Alpha chat, chat")
-            onIdle { oldTap() }
+            onIdle { assertTrue(oldTap()) }
             input.assertTextContains("@al")
             clickBeforeNextFrame(row, row)
             assertEquals(
@@ -99,9 +99,9 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             waitDesc("Alpha chat, chat")
             val previous = desc("Alpha chat, chat").clickAction()
             onIdle {
-                bodyTap()
+                assertTrue(bodyTap())
                 model.selectDestination(target, DraftSendDestination(CHAT_PROJECT))
-                previous()
+                assertTrue(previous())
             }
             note.assertTextContains("@al")
             desc("Alpha chat, chat").performClick()
