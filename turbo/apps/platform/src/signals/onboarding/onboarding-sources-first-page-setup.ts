@@ -48,7 +48,6 @@ import {
   setupOnboardingPromptPage$,
   setupOnboardingPrefillPage$,
 } from "./onboarding-page-setup.ts";
-import { onboardingSourceConnectors$ } from "./onboarding-sources-first-catalog.ts";
 import { watchOnboardingRecommendation$ } from "./onboarding-recommendation.ts";
 import {
   claimSourcesFirstStartEvent$,
@@ -136,7 +135,10 @@ function resolveStep({
   return developer ? "experience" : "sources";
 }
 
-/** The entry asks Work or Builder until the link or saved progress answers. */
+/**
+ * The entry asks Work or Builder until the link or saved progress answers.
+ * Going back to the question asks it again, also after a reload.
+ */
 function asksRole(
   roleFirst: boolean,
   step: SourcesFirstStep,
@@ -147,9 +149,8 @@ function asksRole(
   return (
     roleFirst &&
     step === "industry" &&
-    resume === null &&
     !params.has("prompt") &&
-    (flow === null || flow === "choose")
+    (flow === "choose" || (flow === null && resume === null))
   );
 }
 
@@ -239,12 +240,6 @@ function createSourcesFirstPageSetup(
     }
     await set(hideAppSkeleton$, signal);
     if (page.Page === OnboardingRolePage) {
-      // Work opens on the tools, so have them ready before it is chosen.
-      detach(
-        get(onboardingSourceConnectors$),
-        Reason.Daemon,
-        "onboarding work tools",
-      );
       captureOnboardingEvent("StepViewed", {
         step_key: "role",
         route_path: window.location.pathname,

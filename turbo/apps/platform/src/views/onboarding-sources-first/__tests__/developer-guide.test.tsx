@@ -237,6 +237,28 @@ test("progress saved on the earlier industry step resumes on the combined page",
   );
 });
 
+test("reloading the role choice after Back from Work keeps the choice open", async () => {
+  mockOnboardingDraft(context, {
+    step: "sources",
+    answers: {
+      flow: "source_first",
+      industry: "design",
+      experienced: null,
+      provider: null,
+      startingPromptDraft: "",
+      startingPromptKey: "",
+      startingPromptOutput: null,
+      recommendationJobId: null,
+      recommendationStartedAt: null,
+    },
+  });
+  await start("/onboarding?flow=choose");
+  await expect(
+    screen.findByRole("heading", { name: "How will you use Okou?" }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/onboarding");
+});
+
 test("Builder opens the theme step first for paid workspaces and Back returns to the role choice", async () => {
   await start("/onboarding");
   click(await screen.findByText("Builder"));
