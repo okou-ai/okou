@@ -62,6 +62,47 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         )
 
     @Test
+    fun reopeningAReplyReusesItsLayoutAndKeepsApprovalActionsScopedToTheChat() {
+        val cache = ReplyMarkdownCache()
+        val blocks = textBlocks("[Review](/actions/75000000-0000-4000-8000-000000000001)")
+        var thread by mutableStateOf(CHAT_PERSONAL)
+        var displayed: ReplyMarkdown? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                key(thread) {
+                    val (reply, _) =
+                        rememberReplyMarkdown(
+                            messageId = "reply",
+                            blocks = blocks,
+                            earlier = emptyList(),
+                            artifacts = null,
+                            interactiveLinks = true,
+                            showCode = false,
+                            requireUrlTerminator = false,
+                            actionContext = ActionContext(thread),
+                            beforeParsedLayout = null,
+                            externalActions = WorkspaceExternalActions,
+                        )
+                    SideEffect { displayed = reply }
+                }
+            }
+        }
+        fun currentReply(): ReplyMarkdown {
+            val reply = checkNotNull(displayed)
+            val paragraph = reply.parsed.single().single() as MarkdownBlock.Paragraph
+            val action = paragraph.content.actions.single().payload
+            assertEquals(thread, (action as ExternalConversationActionBlock.Approval).threadId)
+            return reply
+        }
+        val first = compose.runOnIdle { currentReply().also { thread = CHAT_IN_PROJECT } }
+        compose.runOnIdle {
+            currentReply()
+            thread = CHAT_PERSONAL
+        }
+        compose.runOnIdle { assertSame(first, currentReply()) }
+    }
+
+    @Test
     fun lruEvictsLeastRecentlyUsedEntriesByCountAndPromotesHits() {
         val cache = ReplyMarkdownCache(maxEntries = 2, maxSourceChars = 10_000)
         val firstKey = key(messageId = "m1", text = "First")

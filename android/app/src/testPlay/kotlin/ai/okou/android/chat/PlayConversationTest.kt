@@ -29,7 +29,7 @@ class PlayConversationTest {
                 interactiveLinks = true,
                 requireUrlTerminator = streaming,
                 actionContext = context,
-                externalActions = WorkspaceExternalActions(),
+                externalActions = WorkspaceExternalActions,
             )
         return (reply.parsed.single().single() as MarkdownBlock.Paragraph).content
     }

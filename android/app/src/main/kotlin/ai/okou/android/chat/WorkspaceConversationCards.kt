@@ -26,7 +26,7 @@ internal fun RemoteDeviceDirectoryUiState.allowsComputerLink(deviceId: String): 
 
 /** App-supplied external action URL scanner and card renderer wired into conversation rendering. */
 @Stable
-internal class WorkspaceExternalActions : ConversationExternalActions {
+internal object WorkspaceExternalActions : ConversationExternalActions {
     override val cacheKey: Any
         get() = this
 
