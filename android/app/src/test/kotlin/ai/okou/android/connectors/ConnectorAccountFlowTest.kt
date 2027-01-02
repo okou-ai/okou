@@ -229,7 +229,7 @@ internal class ConnectorSearchRecoveryTest : ActivityComposeFixture() {
             fixture.keywordDiscoveryGate = first.release
             releaseLatches(first.release) {
                 tag(SEARCH_TAG).performTextReplacement("Gmail")
-                compose.waitUntil(5_000) { first.started.count == 0L }
+                waitIdle(5_000) { first.started.count == 0L }
 
                 fixture.keywordDiscoveryGate = null
                 tag(SEARCH_TAG).performTextReplacement("Drive")
