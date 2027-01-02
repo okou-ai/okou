@@ -1,4 +1,5 @@
 import { command, computed } from "ccstate";
+import { beginDeviceSetup$ } from "./device-setup.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 
 export function createComputerUseGuideSignals(owner: string) {
@@ -9,6 +10,7 @@ export function createComputerUseGuideSignals(owner: string) {
     ({ get, set }, open: boolean) => {
       const params = new URLSearchParams(get(searchParams$));
       if (open) {
+        set(beginDeviceSetup$);
         params.set("computerUseGuide", owner);
       } else if (params.get("computerUseGuide") === owner) {
         params.delete("computerUseGuide");

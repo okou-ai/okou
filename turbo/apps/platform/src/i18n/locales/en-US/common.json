@@ -3396,6 +3396,8 @@
     "buy": "Increase active limit · {{price}}/month",
     "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
     "connect": "Connect device",
+    "connectAnother": "Add another computer",
+    "connectDescription": "Install Okou on your computer, then sign in with this account.",
     "deviceDescription": "Connect a device to use its apps and files in a chat.",
     "devices": "Devices",
     "empty": "No active chats. Start a new chat to give Okou a task.",
@@ -3420,6 +3422,17 @@
     "rule": "Each task uses one cloud computer until it finishes.",
     "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
     "settings": "Computers",
+    "setup": {
+      "install": "Install Okou",
+      "later": "You can close this and find it in Devices later",
+      "online": "Your device comes online",
+      "signIn": "Open Okou and sign in",
+      "signInHint": "Use this account and workspace, then allow both macOS permissions",
+      "system": "Computer",
+      "terminal": "Sign in from the terminal",
+      "terminalHint": "Follow the prompts and keep Okou running",
+      "waiting": "Waiting for your device…"
+    },
     "sharedPrivacy": "Cloud computers are shared. Your chats and files stay private.",
     "unlimited": "{{active}} in use · No limit",
     "waitHint": "All cloud computers are busy. New tasks start automatically when a computer is free.",
@@ -7418,20 +7431,25 @@
     },
     "apps": {
       "description": "Use the {{displayName}} apps or connect through your favorite channels",
-      "desktop": {
-        "description": "Run commands and work with local files",
-        "macos": "macOS",
-        "title": "{{brandName}} for computer"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Take your chats with you",
-        "download": "Get for iOS",
         "instructions": "Install TestFlight first, then join the beta",
+        "open": "Open TestFlight",
         "qrLabel": "TestFlight download QR code",
         "qrTitle": "Get {{brandName}} for iOS",
         "scan": "Scan with your iPhone to join TestFlight",
+        "showQr": "Show QR code",
         "title": "{{brandName}} for iOS"
+      },
+      "linux": {
+        "description": "Install from the terminal, servers included",
+        "title": "{{brandName}} for Linux"
+      },
+      "mac": {
+        "copyLink": "Copy Mac download link",
+        "requirement": "Apple silicon, macOS 14 or later",
+        "title": "{{brandName}} for Mac"
       },
       "otherChannels": "Other channels",
       "title": "{{brandName}} apps"

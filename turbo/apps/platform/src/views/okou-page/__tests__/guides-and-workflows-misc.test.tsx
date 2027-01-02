@@ -84,6 +84,9 @@ async function openComputers(shared = false) {
     ];
     return { devices };
   });
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
   await setupPage({
     context,
     path: "/computers",

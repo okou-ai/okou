@@ -43,6 +43,9 @@ export const thinkingBrandMotionImg = pageAssetUrl(
 export const computerUseInstallIllustrationImg = pageAssetUrl(
   "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
 );
+export const deviceConnectedImg = pageAssetUrl(
+  "assets/device-connected-plug-93b47ee52a6e.webp",
+);
 export const deviceOfflineImg = pageAssetUrl(
   "assets/device-offline-scene-9350aa22da01.webp",
 );

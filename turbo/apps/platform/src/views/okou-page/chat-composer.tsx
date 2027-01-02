@@ -129,7 +129,6 @@ import type {
   ComposerPrimaryAction,
   ComposerSignals,
 } from "../../signals/okou-page/composer-signals.ts";
-import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { resolveDefaultModelSelection } from "../../signals/okou-page/model-default-selection.ts";
 import { preferredChatReasoningEffort } from "../../signals/okou-page/model-reasoning-effort.ts";
 import {
@@ -192,7 +191,7 @@ import {
 
 import { CustomTemplatePreviewSlot } from "./custom-template-preview-slot.tsx";
 import { useComposerPaidToolNotice } from "./paid-tool-notice.tsx";
-import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
+import { DeviceSetupDialog } from "./device-setup-dialog.tsx";
 import {
   contrastRatio,
   previewTextColorOn,
@@ -3849,13 +3848,7 @@ function ComposerAttachments({
 function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   const open = useGet(signals.computer.computerUseDownloadDialogOpen$);
   const setOpen = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
-  return open ? (
-    <ComputerUseDownloadDialog
-      downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-      open={open}
-      onOpenChange={setOpen}
-    />
-  ) : null;
+  return open ? <DeviceSetupDialog open onOpenChange={setOpen} /> : null;
 }
 
 function ComposerIdleControls({

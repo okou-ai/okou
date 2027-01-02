@@ -21,6 +21,7 @@ import { folderBasename } from "./projects/project-path.ts";
 import { ownedComputerCatalog$ } from "./remote-device-directory.ts";
 import { panelSearchParams$ } from "./route.ts";
 import { createTerminalIO, type StreamPhase } from "./terminal-stream.ts";
+import { closeDeviceSetup$ } from "./device-setup.ts";
 import { openDeviceSessionStream$ } from "./device-stream.ts";
 import { detach, Reason, resetSignal } from "./utils.ts";
 
@@ -256,6 +257,7 @@ const closeConnection$ = command(({ set }) => {
 });
 const show$ = command(({ set }, open: boolean, preset?: Preset) => {
   set(closeConnection$);
+  set(closeDeviceSetup$);
   set(folderBrowser.reset$);
   set(target$, preset ?? null);
   set(

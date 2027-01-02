@@ -33,6 +33,7 @@ import {
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
+import { DeviceSetupMount } from "./device-setup-dialog.tsx";
 import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 import { ConnectorAccountDialogs } from "./connector-account-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
@@ -595,6 +596,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <AgentLauncher />
       )}
       <ProjectDialogs />
+      <DeviceSetupMount surface="page" />
       <ConnectorAccountDialogs />
       <ConnectorAccessManagementDialog />
       {unified && <RemoteSharingDialog />}

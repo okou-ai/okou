@@ -7,7 +7,7 @@ import { captureDeveloperSetup$ } from "../../signals/bootstrap/source-onboardin
 import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { onboardingComputer$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { onboardingSubscriptionStatus$ } from "../../signals/onboarding/onboarding-subscription-connect.ts";
-import { ComputerInstallOptions } from "../okou-page/computer-use-download-dialog.tsx";
+import { ComputerInstallOptions } from "../okou-page/computer-install-options.tsx";
 import { MacStatusText } from "../okou-page/components/settings/sections/this-mac-section.tsx";
 import { MacSetupButton } from "../okou-page/mac-setup-button.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";

@@ -3381,6 +3381,8 @@
     "buy": "提高活躍上限 · {{price}}/月",
     "capacityDescription": "Okou 雲電腦可以瀏覽網頁、執行程式碼。每項任務占用一台，完成後自動釋放。",
     "connect": "連接裝置",
+    "connectAnother": "新增其他電腦",
+    "connectDescription": "在電腦上安裝 Okou，然後用目前的帳號登入。",
     "deviceDescription": "連接裝置後，就能在對話中使用上面的應用程式和檔案。",
     "devices": "裝置",
     "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
@@ -3404,6 +3406,17 @@
     "rule": "每項任務占用一台 Okou 雲電腦，完成後自動釋放。",
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "settings": "雲電腦",
+    "setup": {
+      "install": "安裝 Okou",
+      "later": "可以先關閉，稍後在「裝置」中查看",
+      "online": "裝置上線",
+      "signIn": "開啟 Okou 並登入",
+      "signInHint": "使用目前的帳號和工作區，並允許兩項 macOS 權限",
+      "system": "電腦系統",
+      "terminal": "在終端機登入",
+      "terminalHint": "依照提示操作，並讓 Okou 保持執行",
+      "waiting": "正在等待裝置連接…"
+    },
     "sharedPrivacy": "工作區成員共用雲電腦，彼此看不到對方的對話和檔案。",
     "unlimited": "已用 {{active}} 台，數量不限",
     "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
@@ -7393,20 +7406,25 @@
     },
     "apps": {
       "description": "使用 {{displayName}} 應用程式，或透過常用管道連線",
-      "desktop": {
-        "description": "執行指令，處理本機檔案",
-        "macos": "macOS",
-        "title": "{{brandName}} 電腦版"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "隨時隨地繼續聊天",
-        "download": "取得 iOS 版",
         "instructions": "先安裝 TestFlight，再加入測試",
+        "open": "開啟 TestFlight",
         "qrLabel": "TestFlight 下載 QR 碼",
         "qrTitle": "取得 {{brandName}} iOS 版",
         "scan": "使用 iPhone 掃碼加入 TestFlight",
+        "showQr": "顯示 QR code",
         "title": "{{brandName}} iOS 版"
+      },
+      "linux": {
+        "description": "在終端機安裝，也適用於伺服器",
+        "title": "{{brandName}} Linux 版"
+      },
+      "mac": {
+        "copyLink": "複製 Mac 下載連結",
+        "requirement": "需要 Apple 晶片、macOS 14 或以上版本",
+        "title": "{{brandName}} Mac 版"
       },
       "otherChannels": "其他管道",
       "title": "{{brandName}} 應用程式"

@@ -3429,6 +3429,8 @@
     "buy": "Aumentar limite · {{price}} / mês",
     "capacityDescription": "Os computadores Okou podem navegar na web e executar código na nuvem. Apenas tarefas em andamento ocupam um computador. Quando a tarefa termina, o computador é liberado automaticamente.",
     "connect": "Conectar dispositivo",
+    "connectAnother": "Adicionar outro computador",
+    "connectDescription": "Instale o Okou no computador e entre com esta conta.",
     "deviceDescription": "Conecte um dispositivo para usar os apps e arquivos dele no chat.",
     "devices": "Dispositivos",
     "empty": "Nenhuma conversa ativa. Inicie uma conversa para dar uma tarefa ao Okou.",
@@ -3454,6 +3456,17 @@
     "rule": "Cada tarefa usa um computador na nuvem até terminar.",
     "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
     "settings": "Computadores",
+    "setup": {
+      "install": "Instalar o Okou",
+      "later": "Você pode fechar esta janela e encontrá-lo depois em Dispositivos",
+      "online": "Seu dispositivo fica online",
+      "signIn": "Abrir o Okou e entrar",
+      "signInHint": "Use esta conta e este espaço de trabalho e conceda as duas permissões do macOS",
+      "system": "Computador",
+      "terminal": "Entrar pelo terminal",
+      "terminalHint": "Siga as instruções e mantenha o Okou em execução",
+      "waiting": "Aguardando seu dispositivo…"
+    },
     "sharedPrivacy": "Os computadores na nuvem são compartilhados. Seus chats e arquivos continuam privados.",
     "unlimited": "{{active}} em uso · Sem limite",
     "waitHint": "Todos os computadores na nuvem estão ocupados. As novas tarefas começam automaticamente quando um fica livre.",
@@ -7473,20 +7486,25 @@
     },
     "apps": {
       "description": "Use os aplicativos do {{displayName}} ou seus canais favoritos",
-      "desktop": {
-        "description": "Execute comandos e gerencie arquivos locais",
-        "macos": "macOS",
-        "title": "{{brandName}} para computador"
-      },
       "ios": {
         "beta": "TestFlight",
         "description": "Leve suas conversas com você",
-        "download": "Obter para iOS",
         "instructions": "Instale o TestFlight e entre na versão beta",
+        "open": "Abrir TestFlight",
         "qrLabel": "Código QR para baixar pelo TestFlight",
         "qrTitle": "Obter {{brandName}} para iOS",
         "scan": "Escaneie com seu iPhone para entrar no TestFlight",
+        "showQr": "Mostrar código QR",
         "title": "{{brandName}} · iOS"
+      },
+      "linux": {
+        "description": "Instale pelo terminal, inclusive em servidores",
+        "title": "{{brandName}} para Linux"
+      },
+      "mac": {
+        "copyLink": "Copiar link de download para Mac",
+        "requirement": "Chip da Apple, macOS 14 ou posterior",
+        "title": "{{brandName}} para Mac"
       },
       "otherChannels": "Outros canais",
       "title": "Aplicativos do {{brandName}}"

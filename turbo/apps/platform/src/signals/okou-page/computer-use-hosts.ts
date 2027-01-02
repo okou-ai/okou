@@ -1,4 +1,5 @@
 import { computed } from "ccstate";
+import { isIOSDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { resolveApiBase } from "../api-base.ts";
 import { tapError } from "../utils.ts";
 
@@ -73,6 +74,22 @@ async function isUnsupportedIntelMacForDesktop(): Promise<boolean> {
     isIntelArchitecture(highEntropyValues.architecture)
   );
 }
+
+type InstallDevice = "desktop-app" | "ios" | "android" | "linux" | "other";
+
+/** What this page runs on, which decides which installer it can use itself. */
+export const installDevice$ = computed((): InstallDevice => {
+  if (window.okouDesktop) {
+    return "desktop-app";
+  }
+  if (isIOSDevice()) {
+    return "ios";
+  }
+  if (/Android/u.test(navigator.userAgent)) {
+    return "android";
+  }
+  return /Linux/u.test(navigator.userAgent) ? "linux" : "other";
+});
 
 export const desktopDownloadSupportStatus$ = computed(
   async (): Promise<DesktopDownloadSupportStatus> => {

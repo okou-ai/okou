@@ -1,6 +1,6 @@
 import { cn } from "@okouai/ui";
 import { useLastResolved } from "ccstate-react";
-import { Laptop, Smartphone } from "lucide-react";
+import { Laptop, Smartphone, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ComputerSharing,
@@ -39,6 +39,44 @@ export function ComputerPresenceBadge({
       )}
     >
       <span className="sr-only">{status}</span>
+    </span>
+  );
+}
+
+/** A computer's presence in words, for the line under its name. */
+export function DevicePresence({
+  online,
+  sharedWithMe,
+}: {
+  readonly online: boolean | null;
+  readonly sharedWithMe: boolean;
+}) {
+  const { t } = useTranslation();
+  if (online === null) {
+    return sharedWithMe ? (
+      <span className="inline-flex items-center gap-1">
+        <UsersRound size={13} aria-hidden />
+        {t(($) => {
+          return $.remoteDevices.sharedWithMe;
+        })}
+      </span>
+    ) : null;
+  }
+  return (
+    <span
+      key={online ? "online" : "offline"}
+      className="inline-flex items-center gap-1.5 motion-safe:animate-thinking-in"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 rounded-full",
+          online ? "bg-emerald-500" : "bg-muted-foreground/60",
+        )}
+      />
+      {t(($) => {
+        return online ? $.remoteDevices.online : $.remoteDevices.offline;
+      })}
     </span>
   );
 }
