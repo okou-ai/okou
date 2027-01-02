@@ -1,10 +1,6 @@
-import { command } from "ccstate";
-import { createElement } from "react";
+import { command, type Command } from "ccstate";
 import { uuid } from "zod";
-import { NotFoundPage } from "../../views/not-found-page.tsx";
-import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
-import { updatePage$ } from "../react-router.ts";
 import { detachedNavigateTo$, pathParams$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
@@ -42,13 +38,15 @@ function computerRedirectPanel(
   }
 }
 
-function createComputerRedirect(tool?: ComputerRedirectTool) {
+export function createComputerRedirect(
+  onNotFound$: Command<Promise<void>, [AbortSignal]>,
+  tool?: ComputerRedirectTool,
+) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const deviceId = uuid().safeParse(get(pathParams$)?.deviceId).data;
     if (!deviceId) {
-      set(updatePage$, createElement(NotFoundPage));
-      await set(hideAppSkeleton$, signal);
+      await set(onNotFound$, signal);
       return;
     }
     set(detachedNavigateTo$, ROUTES.home, {
@@ -57,10 +55,3 @@ function createComputerRedirect(tool?: ComputerRedirectTool) {
     });
   });
 }
-
-export const setupComputerDetailRedirect$ = createComputerRedirect();
-export const setupComputerDesktopRedirect$ = createComputerRedirect("desktop");
-export const setupComputerTerminalRedirect$ =
-  createComputerRedirect("terminal");
-export const setupComputerAgentSessionsRedirect$ =
-  createComputerRedirect("agent");

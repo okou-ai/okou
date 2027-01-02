@@ -6461,14 +6461,18 @@ test.each([
   },
 ])(
   "durable computer deep link redirects %s into the matching device panel",
-  async ({ buildPath, expectedParams, verify }) => {
+  async ({ label, buildPath, expectedParams, verify }) => {
     const deviceId = crypto.randomUUID();
     const shellId = crypto.randomUUID();
     mockDevice(deviceId, false, true);
     context.mocks.browser.secureContext();
     context.mocks.browser.visibilityState("visible");
     const requests: unknown[] = [];
-    arrangeDesktop({ ids: [shellId], requests, agent: true });
+    arrangeDesktop({
+      ids: [shellId],
+      requests,
+      agent: label === "agent session",
+    });
 
     await setupPage({
       context,

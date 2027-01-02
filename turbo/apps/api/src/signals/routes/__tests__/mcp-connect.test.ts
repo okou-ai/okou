@@ -698,7 +698,12 @@ test("returns a review link for a named ungranted permission and respects a late
 test("returns capability-scoped browser deep links from APP_URL in remote_list", async () => {
   const appOrigin = "https://preview.okou.test";
   mockEnv("APP_URL", appOrigin);
-  const { owner, deviceId: sharedId, hostCredential, body } = await enrollNode();
+  const {
+    owner,
+    deviceId: sharedId,
+    hostCredential,
+    body,
+  } = await enrollNode();
   const hosts = createComputerUseBddApi(context);
 
   const desktop = await hosts.startComputerUseHost(owner, {

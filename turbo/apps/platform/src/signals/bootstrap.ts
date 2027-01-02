@@ -129,12 +129,7 @@ import {
   setupBillingSettingsRedirect$,
   setupLegacySettingsRedirect$,
 } from "./okou-page/settings/legacy-settings-redirect.ts";
-import {
-  setupComputerAgentSessionsRedirect$,
-  setupComputerDesktopRedirect$,
-  setupComputerDetailRedirect$,
-  setupComputerTerminalRedirect$,
-} from "./okou-page/computer-redirect.ts";
+import { createComputerRedirect } from "./okou-page/computer-redirect.ts";
 import { NotFoundPage } from "../views/not-found-page.tsx";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
@@ -363,19 +358,25 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.computerDetail,
-    setup: setupAuthPageWrapper(setupComputerDetailRedirect$),
+    setup: setupAuthPageWrapper(createComputerRedirect(setupNotFoundPage$)),
   },
   {
     path: ROUTES.computerDesktop,
-    setup: setupAuthPageWrapper(setupComputerDesktopRedirect$),
+    setup: setupAuthPageWrapper(
+      createComputerRedirect(setupNotFoundPage$, "desktop"),
+    ),
   },
   {
     path: ROUTES.computerTerminal,
-    setup: setupAuthPageWrapper(setupComputerTerminalRedirect$),
+    setup: setupAuthPageWrapper(
+      createComputerRedirect(setupNotFoundPage$, "terminal"),
+    ),
   },
   {
     path: ROUTES.computerAgentSessions,
-    setup: setupAuthPageWrapper(setupComputerAgentSessionsRedirect$),
+    setup: setupAuthPageWrapper(
+      createComputerRedirect(setupNotFoundPage$, "agent"),
+    ),
   },
   {
     path: ROUTES.connectors,
