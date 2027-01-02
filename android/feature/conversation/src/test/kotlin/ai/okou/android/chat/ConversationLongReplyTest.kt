@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboard
@@ -412,9 +413,17 @@ internal class ConversationLongTableTest : LongReplyFixture() {
         val position = LazyListState(1)
         val target = ConversationFindTarget(entry.key, "0/7/0")
         var highlight by mutableStateOf<ConversationFindHighlight?>(null)
-        var opened = false
-        val links = testLinkActions { _, _ -> opened = true }
-        compose.setOkouContent { Timeline(entry, position, highlight, links) }
+        val opened = mutableListOf<String>()
+        var returning by mutableStateOf<String?>(null)
+        val links = testLinkActions { _, key -> opened.add(key) }
+        compose.setOkouContent {
+            Timeline(
+                entry,
+                position,
+                highlight,
+                links.copy(restoreKey = returning, restored = { returning = null }),
+            )
+        }
         val link = text("Details")
         link.assertDoesNotExist()
         onIdle {
@@ -435,11 +444,14 @@ internal class ConversationLongTableTest : LongReplyFixture() {
         val point = link.textLayoutResult().getBoundingBox(1).center
         link.performTouchInput { click(point) }
         onIdle {
-            assertTrue(opened)
+            returning = opened.single()
             inputMode = InputMode.Keyboard
         }
+        waitIdle { returning == null }
         end.assertExists()
         assertEquals(bounds, link.assertIsDisplayed().getUnclippedBoundsInRoot())
+        link.performKeyInput { pressKey(Key.Enter) }
+        onIdle { assertEquals(listOf(opened.first(), opened.first()), opened) }
         onIdle { inputMode = InputMode.Touch }
         end.assertDoesNotExist()
         assertEquals(bounds, link.assertIsDisplayed().getUnclippedBoundsInRoot())
