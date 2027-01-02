@@ -477,7 +477,8 @@ fun ChatListScreen(
             remember(currentGroups, state.projects, swipingRows, exiting) {
                 groupsWithSwipeExits(currentGroupsByProjectId, state.projects, swipingRows, exiting)
             }
-    val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
+    val projectLayout =
+        remember(state.projects) { ProjectLayout(state.projects.map { it.id }, archivedProjectIds) }
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
@@ -485,8 +486,8 @@ fun ChatListScreen(
         if (expandProjects.isEmpty()) savedExpansion.orEmpty()
         else savedExpansion.orEmpty() + expandProjects
     val previousExpansion =
-        remember(listState, projectExpansion) { ChatListProjectIds(savedExpansion) }
-    val precedingIds = previousExpansion.ids
+        remember(listState, projectExpansion) { PreviousProjects(savedExpansion) }
+    val precedingIds = previousExpansion.value
     val createdProject = (renameFocus as? WorkspaceRenameTarget.Project)?.takeIf { it.newlyCreated }
     val expansionChanged =
         savedExpansion != null &&
@@ -522,7 +523,7 @@ fun ChatListScreen(
             expansionChanged -> projectPlacement
             rowMotion -> rowPlacement
             !rowsShown.shown && hasConfirmedChatList && steadyMotion -> immediatePlacement
-            knownProjects.isEmpty() -> null
+            state.projects.isEmpty() -> null
             else -> immediatePlacement
         }
     val iconMotion =
@@ -531,7 +532,7 @@ fun ChatListScreen(
             expansionChanged -> projectDisclosure
             else -> snap<Float>()
         }
-    SideEffect { previousExpansion.ids = savedExpansion }
+    SideEffect { previousExpansion.value = savedExpansion }
     val sections =
         remember(groups, expandedProjectIds, pendingByProject) {
             chatListSections(groups, expandedProjectIds, pendingByProject)
@@ -598,7 +599,7 @@ fun ChatListScreen(
         Modifier.fillMaxSize(),
         listState,
         contentInset = SidebarPageEdge,
-        contentChangeKey = lastContentKey to knownProjects,
+        contentChangeKey = lastContentKey to projectLayout,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         openProjectCreation = openProjectCreation,
@@ -606,8 +607,9 @@ fun ChatListScreen(
         barLeading = barLeading,
         barTrailing = barTrailing,
     ) { _, bottomSpace, inlineControls ->
-        KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
-            sections.findScrollAnchor(key, offset)
+        // Manual moves already position the moved header and restore focus below.
+        if (undoReturnFocus.pending?.revealItemSize == null) {
+            KeepChatListProjectAnchor(listState, projectLayout, sections)
         }
         if (swipes.isNotEmpty()) {
             // A frame can request a scroll just before sync changes the lazy item indices.
@@ -1539,7 +1541,9 @@ private suspend fun LazyListState.revealMovedProject(key: String, index: Int, pr
     }
 }
 
-private class ChatListProjectIds(var ids: Set<String>?)
+private class PreviousProjects<T>(var value: T)
+
+private data class ProjectLayout(val order: List<String>, val archived: Set<String>)
 
 private class RowsShownState {
     var shown = false
@@ -1582,17 +1586,18 @@ internal fun rememberCollapsedProjectActivity(
 @Composable
 private fun KeepChatListProjectAnchor(
     listState: LazyListState,
-    projectIds: Set<String>,
-    findAnchor: (Any, Int) -> ChatListScrollAnchor?,
+    layout: ProjectLayout,
+    sections: List<ChatListSection>,
 ) {
-    val previous = remember(listState) { ChatListProjectIds(projectIds) }
+    val previous = remember(listState) { PreviousProjects(layout) }
     SideEffect {
-        if (previous.ids == projectIds) return@SideEffect
-        previous.ids = projectIds
-        // A folded Project can move a chat beyond Compose's nearby-key index.
+        if (previous.value == layout) return@SideEffect
+        previous.value = layout
+        // Reordering or hiding a large project can move a chat beyond Compose's nearby-key index.
         val first = listState.firstAnchorItem() ?: return@SideEffect
         val anchor =
-            findAnchor(first.key, listState.firstVisibleItemScrollOffset) ?: return@SideEffect
+            sections.findScrollAnchor(first.key, listState.firstVisibleItemScrollOffset)
+                ?: return@SideEffect
         listState.requestScrollToItem(anchor.index, anchor.offset)
     }
 }

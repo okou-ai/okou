@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     private fun TestChatListScreen(
         state: ChatListUiState,
         expandProjects: Set<String> = emptySet(),
+        listState: LazyListState = rememberLazyListState(),
         open: (ConfirmedChat) -> Unit = {},
     ) {
         ChatListScreen(
@@ -47,7 +49,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             requestDeleteProject = {},
             confirmingProjectDelete = null,
             projectExpansion = null,
-            listState = rememberLazyListState(),
+            listState = listState,
             undoReturnFocus = remember { DirectoryReturnFocus() },
             newChat = {},
             selectFilter = {},
@@ -163,6 +165,52 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         }
         badge.assertDoesNotExist()
         text("Target").assertIsDisplayed()
+    }
+
+    @Test
+    fun projectReorderArchiveAndRestoreKeepTheScrolledChatInPlace() {
+        val first = confirmedProject()
+        val second = confirmedProject("Design", "design")
+        // Move the anchor beyond the range where the lazy list can locate nearby keys.
+        val design =
+            List(200) {
+                testConfirmedChat(
+                    "design-$it",
+                    projectId = second.id,
+                    pinnedAt = if (it == 0) CHAT_DATE else null,
+                )
+            }
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads =
+                        List(80) { testConfirmedChat("chat-$it", projectId = first.id) } + design,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList =
+                        ProjectListUiState(
+                            rows = listOf(first, second),
+                            source = ChatListSource.Network,
+                        ),
+                ),
+            )
+        val list = LazyListState(firstVisibleItemIndex = 42, firstVisibleItemScrollOffset = 12)
+        compose.setOkouContent { TestChatListScreen(state, setOf(first.id, second.id), list) }
+        val anchor = tag("chat_chat-40")
+        val bounds = anchor.displayedBounds()
+        fun refresh(project: ConfirmedProject, expectedIndex: Int) {
+            updateAndSettle {
+                state =
+                    state.copy(projectList = state.projectList.copy(rows = listOf(project, first)))
+            }
+            assertEquals(expectedIndex, onIdle { list.firstVisibleItemIndex })
+            assertEquals(bounds, anchor.displayedBounds())
+        }
+
+        val shifted = 42 + design.size + 2 // Project header and pin divider.
+        refresh(second, shifted)
+        refresh(second.copy(archived = true), 42)
+        refresh(second, shifted)
     }
 
     @Test
