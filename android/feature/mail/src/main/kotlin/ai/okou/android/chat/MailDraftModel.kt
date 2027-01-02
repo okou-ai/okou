@@ -242,12 +242,16 @@ class MailDraftModel(
     // A detail read can lose authorization while another member awaits approval.
     private inner class BatchReservation(val id: String) {
         private val denialVersion = featureSwitches.snapshot.value.denialVersion
-        val canReviewGmail: Boolean
-            get() {
-                val switches = featureSwitches.snapshot.value
-                return switches.denialVersion == denialVersion &&
-                    switches[GoogleRemediation] == true
+
+        fun canReviewGmail(action: Write): Boolean {
+            val switches = featureSwitches.snapshot.value
+            if (switches.denialVersion != denialVersion) return false
+            // The draft itself can require trash approval before any switch read.
+            return when (action) {
+                Write.Send -> switches[GoogleRemediation] == true
+                Write.Delete -> switches[GoogleRemediation] != false
             }
+        }
 
         var authorizationLost = false
             private set
@@ -2776,7 +2780,7 @@ class MailDraftModel(
                                 batchReviewGeneration(batchId) != generation ||
                                     reservation.authorizationLost ||
                                     rateLimited ||
-                                    !reservation.canReviewGmail
+                                    !reservation.canReviewGmail(Write.Send)
                             ) {
                                 break
                             }
@@ -3013,7 +3017,7 @@ class MailDraftModel(
         if (
             batchReviewGeneration(batchId) != generation ||
                 reservation.authorizationLost ||
-                !reservation.canReviewGmail
+                !reservation.canReviewGmail(Write.Send)
         )
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.NOT_STARTED)
         if (member == null || !member.isAvailable) {
@@ -3046,7 +3050,7 @@ class MailDraftModel(
                     if (
                         batchReviewGeneration(batchId) != generation ||
                             reservation.authorizationLost ||
-                            !reservation.canReviewGmail
+                            !reservation.canReviewGmail(Write.Send)
                     )
                         MailDraftBatchSendOutcome.NOT_STARTED
                     else MailDraftBatchSendOutcome.SKIPPED
@@ -3076,6 +3080,13 @@ class MailDraftModel(
         val reservation = BatchReservation(batchId)
         val writes = prepareBatchWrites(reservation, ids, reviewed, Write.Delete) ?: return
         val activeIds = writes.activeIds
+        val hasGmailReview = activeIds.any {
+            (reviewed[it] ?: batchRowReview(batchId, it)?.summary)?.gmailReview != null
+        }
+        fun canContinue() =
+            !reservation.authorizationLost &&
+                (!hasGmailReview || reservation.canReviewGmail(Write.Delete))
+
         mutableBatchActions.update {
             it +
                 (batchId to
@@ -3091,7 +3102,7 @@ class MailDraftModel(
             val refreshIds = linkedSetOf<String>()
             var index = 0
             try {
-                while (index < activeIds.size && !reservation.authorizationLost) {
+                while (index < activeIds.size && canContinue()) {
                     val id = activeIds[index++]
                     val write = writes.attempts.getValue(id)
                     val member = approvedBatchMember(batchId, id)
@@ -3122,7 +3133,7 @@ class MailDraftModel(
                                         it.toReviewDraft() == expected
                                 } ?: permits.withPermit { service.get(id) }
                             currentCoroutineContext().ensureActive()
-                            if (reservation.authorizationLost) break
+                            if (!canContinue()) break
                             val currentMember = approvedBatchMember(batchId, id)
                             val effectiveStatus = currentMember.effectiveStatus(fresh)
                             if (batchReviewGeneration(batchId) != generation) {
@@ -3158,7 +3169,7 @@ class MailDraftModel(
                                     write.receipt = BatchOutcome.Discarded
                                 } else if (
                                     result?.gmailReview != GmailReviewState.TRASHING &&
-                                        !reservation.authorizationLost &&
+                                        canContinue() &&
                                         !hasDispatchedWrite(id)
                                 ) {
                                     write.receipt = BatchOutcome.Skipped
