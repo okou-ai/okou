@@ -8,17 +8,54 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use super::event_delivery::EventDeliverySender;
-use super::{CliEventIngestor, JsonlResultSummary, ParsedEventAction, child_env};
+use super::{
+    CliEventIngestor, CliEventPipeline, CliExecutionControls, CliExecutionResult, CliRuntimeConfig,
+    HeartbeatMonitor, JsonlResultSummary, ParsedEventAction, antigravity, child_env, grok,
+    session_output, user_env_value,
+};
+use crate::env::Framework;
 use crate::error::AgentError;
+use crate::http::HttpClient;
 
 pub(super) use client::{
     AcpClient, AcpConfig, AcpError, AcpIncoming, AcpNotification, JsonRpcError,
 };
 
+pub(super) async fn execute(
+    mut heartbeat: HeartbeatMonitor,
+    http: HttpClient,
+    controls: CliExecutionControls<'_>,
+    runtime: &CliRuntimeConfig<'_>,
+) -> Result<CliExecutionResult, AgentError> {
+    let mut pipeline =
+        CliEventPipeline::start(runtime, controls.session_metadata.clone(), &http, 0, None)?;
+    let sink = EventSink {
+        ingestor: &mut pipeline.ingestor,
+        should_send_events: http.has_api(),
+        event_tx: pipeline.delivery.sender(),
+    };
+    let output = session_output::start(
+        runtime.skip_session_output || !http.has_api(),
+        &runtime.run_id,
+        user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
+        session_output::FirstSessionOutputTiming {
+            api_start_time: runtime.api_start_time.to_string(),
+            ..Default::default()
+        },
+    );
+
+    let result = if runtime.framework == Framework::Grok {
+        grok::execute(&mut heartbeat, sink, output, controls, runtime).await
+    } else {
+        antigravity::execute(&mut heartbeat, sink, output, controls, runtime).await
+    };
+    pipeline.delivery.finish_execution(result).await
+}
+
 pub(super) struct EventSink<'a, 'startup> {
     pub(super) ingestor: &'a mut CliEventIngestor<'startup>,
-    pub(super) should_send_events: bool,
-    pub(super) event_tx: &'a EventDeliverySender,
+    should_send_events: bool,
+    event_tx: &'a EventDeliverySender,
 }
 
 impl EventSink<'_, '_> {

@@ -18,7 +18,8 @@
 //! [`execute_cli_with_controls_for_config_started_at`] enters the shared Claude
 //! Code/Pi JSONL subprocess orchestration implemented by the private
 //! `execute_cli_inner`, while `codex_app_server_backend` owns the Codex JSON-RPC
-//! lifecycle. Each path retains ownership of its process, event delivery,
+//! lifecycle. Grok and Antigravity share ACP transport and delivery.
+//! Each path retains ownership of its process, event delivery,
 //! heartbeat races, and child reaping until completion.
 
 mod acp;
@@ -1026,17 +1027,11 @@ async fn execute_cli_inner(
         )
         .await;
     }
-    if runtime.framework == env::Framework::Grok {
-        return grok::execute(heartbeat_monitor, http, controls, runtime).await;
-    }
-    if matches!(runtime.framework, env::Framework::Antigravity) {
-        return antigravity::execute_antigravity_acp_for_runtime(
-            heartbeat_monitor,
-            http,
-            controls,
-            runtime,
-        )
-        .await;
+    if matches!(
+        runtime.framework,
+        env::Framework::Antigravity | env::Framework::Grok
+    ) {
+        return acp::execute(heartbeat_monitor, http, controls, runtime).await;
     }
 
     let CliExecutionControls {

@@ -6,7 +6,7 @@ mod events;
 #[cfg(target_os = "linux")]
 mod memory;
 
-pub(super) use backend::execute_antigravity_acp_for_runtime;
+pub(super) use backend::execute;
 #[cfg(target_os = "linux")]
 pub(super) use memory::recall_prompt;
 
@@ -282,11 +282,7 @@ fn write_tool_policy(
     if passive_voice {
         policy.insert(
             "okou-inner-voice".into(),
-            json!({"PreInvocation": [{
-                "type": "command",
-                "command": format!("{} inner-voice", guest_contracts::guest_binary::TOOL_EXEC_PATH),
-                "timeout": 1,
-            }]}),
+            json!({"PreInvocation": [super::passive_voice::command_hook()]}),
         );
     }
     fs::write(agents_dir.join("hooks.json"), serde_json::to_vec(&policy)?)?;

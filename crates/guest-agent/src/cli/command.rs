@@ -50,11 +50,10 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
     }
     if runtime.passive_voice.is_some() {
         for event in ["UserPromptSubmit", "PostToolBatch"] {
-            hooks.insert(event.into(), json!([{"hooks": [{
-                "type": "command",
-                "command": format!("{} inner-voice", guest_contracts::guest_binary::TOOL_EXEC_PATH),
-                "timeout": 1,
-            }]}]));
+            hooks.insert(
+                event.into(),
+                json!([{"hooks": [super::passive_voice::command_hook()]}]),
+            );
         }
     }
     if !hooks.is_empty() {

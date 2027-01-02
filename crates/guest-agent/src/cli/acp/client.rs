@@ -189,6 +189,18 @@ impl AcpClient {
         self.stderr.lines()
     }
 
+    pub(in crate::cli) async fn initialize(&mut self) -> Result<Value, AcpError> {
+        self.request_value(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {},
+                "clientInfo": {"name": "okou-guest-agent", "version": env!("CARGO_PKG_VERSION")},
+            }),
+        )
+        .await
+    }
+
     pub(in crate::cli) fn has_pending_requests(&self) -> bool {
         !self.in_flight_requests.is_empty()
     }

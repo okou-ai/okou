@@ -17,13 +17,13 @@ use crate::cli::heartbeat_monitor::wait_for_native_heartbeat;
 use crate::cli::native_execution::{
     NativeRunError, NativeRunOutput, native_execution_result, run_with_execution_deadline,
 };
+use crate::cli::passive_voice::PassiveVoice;
 use crate::cli::{
-    CliEventPipeline, CliExecutionControls, CliExecutionResult, CliFailureDiagnostic,
-    CliRuntimeConfig, HeartbeatMonitor, LOG_TAG, child_env, cli_exit_summary_from_status,
-    session_output, user_env_value,
+    CliExecutionControls, CliExecutionResult, CliFailureDiagnostic, CliRuntimeConfig,
+    HeartbeatMonitor, LOG_TAG, child_env, cli_exit_summary_from_status,
+    session_output::SessionOutputSender, user_env_value,
 };
 use crate::error::AgentError;
-use crate::http::HttpClient;
 use crate::paths::CANONICAL_WORKING_DIR;
 use crate::workload_containment::WorkloadContainment;
 
@@ -73,8 +73,9 @@ fn launch(
 }
 
 pub(in crate::cli) async fn execute(
-    mut heartbeat: HeartbeatMonitor,
-    http: HttpClient,
+    heartbeat: &mut HeartbeatMonitor,
+    mut sink: EventSink<'_, '_>,
+    output: Option<SessionOutputSender>,
     controls: CliExecutionControls<'_>,
     runtime: &CliRuntimeConfig<'_>,
 ) -> Result<CliExecutionResult, AgentError> {
@@ -83,25 +84,9 @@ pub(in crate::cli) async fn execute(
     let rules = super::rules(runtime, &config.current_dir)?;
     let mut session = Session {
         client: AcpClient::spawn(config)?,
-        messages: Messages::new(
-            model,
-            session_output::start(
-                runtime.skip_session_output || !http.has_api(),
-                &runtime.run_id,
-                user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
-                session_output::FirstSessionOutputTiming {
-                    api_start_time: runtime.api_start_time.to_string(),
-                    ..Default::default()
-                },
-            ),
-        ),
+        passive_voice: runtime.passive_voice,
+        messages: Messages::new(model, output),
         pending: HashMap::new(),
-    };
-    let mut pipeline = CliEventPipeline::start(runtime, controls.session_metadata, &http, 0, None)?;
-    let mut sink = EventSink {
-        ingestor: &mut pipeline.ingestor,
-        should_send_events: http.has_api(),
-        event_tx: pipeline.delivery.sender(),
     };
     let mut input = controls.active_input;
     let controller = input.controller();
@@ -109,7 +94,7 @@ pub(in crate::cli) async fn execute(
     let run = async {
         tokio::select! {
             biased;
-            stop = wait_for_native_heartbeat(&mut heartbeat) => Err(NativeRunError::from_heartbeat(stop, "grok acp")),
+            stop = wait_for_native_heartbeat(heartbeat) => Err(NativeRunError::from_heartbeat(stop, "grok acp")),
             result = session.run(model, rules, &runtime.prompt, &mut input, &mut sink) => result.map_err(NativeRunError::from),
         }
     };
@@ -145,7 +130,8 @@ pub(in crate::cli) async fn execute(
                 if client.has_pending_requests() {
                     client.terminate().await
                 } else {
-                    client.shutdown(Some(&session.messages.session)).await
+                    let id = session.messages.session.as_str();
+                    client.shutdown((!id.is_empty()).then_some(id)).await
                 }
             },
             AcpClient::terminate,
@@ -155,30 +141,21 @@ pub(in crate::cli) async fn execute(
     let declarations = outcome
         .finalize_active_input_after_shutdown(&controller, shutdown.is_ok())
         .await;
-    let result = outcome.finish(shutdown, declarations, NativeRunOutput::GrokAcp, || {
+    outcome.finish(shutdown, declarations, NativeRunOutput::GrokAcp, || {
         sink.ingestor.failure_diagnostic()
-    });
-    pipeline.delivery.finish_execution(result).await
+    })
 }
 
 struct Session<'a> {
     client: AcpClient,
+    passive_voice: Option<&'a PassiveVoice>,
     messages: Messages<'a>,
     pending: HashMap<i64, ActiveInputFrame>,
 }
 
 impl Session<'_> {
     async fn start(&mut self, model: &str, rules: String) -> Result<String, AcpError> {
-        let init = self
-            .client
-            .request_value(
-                "initialize",
-                json!({
-                    "protocolVersion":1, "clientCapabilities":{},
-                    "clientInfo":{"name":"okou-guest-agent","version":env!("CARGO_PKG_VERSION")}
-                }),
-            )
-            .await?;
+        let init = self.client.initialize().await?;
         if init.get("protocolVersion").and_then(Value::as_u64) != Some(1)
             || init.pointer("/_meta/agentVersion").and_then(Value::as_str)
                 != Some(env!("GROK_VERSION"))
@@ -206,12 +183,7 @@ impl Session<'_> {
             .await?;
         let session = self
             .client
-            .request_value(
-                "session/new",
-                json!({
-                    "cwd": CANONICAL_WORKING_DIR, "mcpServers":[], "_meta":{"rules":rules}
-                }),
-            )
+            .request_value("session/new", new_session_params(rules, self.passive_voice))
             .await?;
         if session
             .pointer("/models/currentModelId")
@@ -372,6 +344,16 @@ impl From<AgentError> for TurnError {
     }
 }
 
+fn new_session_params(mut rules: String, voice: Option<&PassiveVoice>) -> Value {
+    // Grok discards context from UserPromptSubmit. Sample once just
+    // before session/new, leaving late hints for PostToolUse.
+    if let Some(hint) = voice.and_then(PassiveVoice::take) {
+        rules.push_str("\n\n");
+        rules.push_str(&hint);
+    }
+    json!({"cwd": CANONICAL_WORKING_DIR, "mcpServers": [], "_meta": {"rules": rules}})
+}
+
 fn prompt_failure(result: &Value, model: &str) -> Option<CliFailureDiagnostic> {
     if result
         .pointer("/_meta/modelId")
@@ -403,5 +385,19 @@ fn prompt_failure(result: &Value, model: &str) -> Option<CliFailureDiagnostic> {
             Some(FailureReason::SafetyPolicyRefusal),
         )),
         _ => Some(failure("Grok stopped without completing the turn", None)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ready_hint_is_delivered_once_as_context_before_the_first_prompt() {
+        let mut voice = PassiveVoice::start([async { Some("Use GitHub.".into()) }]).unwrap();
+        voice.finish_lookup().await;
+        let params = new_session_params("Run rules".into(), Some(&voice));
+        assert_eq!(params["_meta"]["rules"], "Run rules\n\nUse GitHub.");
+        assert_eq!(voice.take(), None);
     }
 }

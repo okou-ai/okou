@@ -11,7 +11,6 @@ use guest_telemetry::{log_info, log_warn};
 use serde_json::{Map, Value, json};
 
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
-use crate::cli::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use crate::cli::heartbeat_monitor::wait_for_native_heartbeat;
 use crate::cli::jsonl_result::JsonlResultSummary;
 use crate::cli::native_execution::{
@@ -19,12 +18,11 @@ use crate::cli::native_execution::{
     native_execution_result, run_with_execution_deadline,
 };
 use crate::cli::{
-    CliEventIngestor, CliExecutionControls, CliExecutionResult, CliFailureDiagnostic,
-    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, child_env,
-    cli_exit_summary_from_status, session_output, user_env_value,
+    CliExecutionControls, CliExecutionResult, CliFailureDiagnostic, CliRuntimeConfig,
+    HeartbeatMonitor, LOG_TAG, child_env, cli_exit_summary_from_status,
+    session_output::SessionOutputSender,
 };
 use crate::error::AgentError;
-use crate::http::HttpClient;
 use crate::paths;
 
 use super::events::{EventProjector, PromptFailure, TurnActivity};
@@ -57,85 +55,27 @@ enum AcpRunEvent {
     OrphanedTerminalNoticeTimedOut,
 }
 
-pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
-    mut heartbeat_monitor: HeartbeatMonitor,
-    http: HttpClient,
+pub(in crate::cli) async fn execute(
+    heartbeat_monitor: &mut HeartbeatMonitor,
+    mut sink: EventSink<'_, '_>,
+    session_output: Option<SessionOutputSender>,
     controls: CliExecutionControls<'_>,
     runtime: &CliRuntimeConfig<'_>,
 ) -> Result<CliExecutionResult, AgentError> {
     log_info!(LOG_TAG, "Starting antigravity acp execution...");
-
-    let should_send_events = http.has_api();
-    let event_delivery = EventDeliveryRuntime::start_with_options(
-        http.clone(),
-        &runtime.run_id,
-        crate::cli::event_delivery::EventDeliveryOptions {
-            debug_run: runtime.debug_run,
-            activity_snapshot_path: Some(std::path::PathBuf::from(
-                runtime.activity_snapshot_file.as_ref(),
-            )),
-        },
-    )?;
-
-    let run_result = run_antigravity_acp(
-        &mut heartbeat_monitor,
-        &http,
-        should_send_events,
-        event_delivery.sender(),
-        controls,
-        runtime,
-    )
-    .await;
-
-    event_delivery.finish_execution(run_result).await
-}
-
-async fn run_antigravity_acp(
-    heartbeat_monitor: &mut HeartbeatMonitor,
-    http: &HttpClient,
-    should_send_events: bool,
-    event_tx: &EventDeliverySender,
-    controls: CliExecutionControls<'_>,
-    runtime: &CliRuntimeConfig<'_>,
-) -> Result<CliExecutionResult, AgentError> {
     let CliExecutionControls {
         mut active_input,
         user_cancellation,
-        codex_startup: _,
-        pi_startup: _,
         workload_containment,
-        node_shutdown: _,
-        session_metadata,
-        #[cfg(feature = "test-support")]
-            codex_turn_start_gate: _,
+        ..
     } = controls;
 
     let launch = Launch::prepare(runtime)?;
     let acp_config = build_acp_config(&launch, runtime, workload_containment.cloned())?;
 
-    let mut ingestor = CliEventIngestor::new_with_session_metadata(
-        runtime,
-        CliStartupTiming::default(),
-        session_metadata,
-        0,
-    );
-    let session_output = session_output::start(
-        runtime.skip_session_output || !http.has_api(),
-        runtime.run_id.as_ref(),
-        user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
-        session_output::FirstSessionOutputTiming {
-            api_start_time: runtime.api_start_time.to_string(),
-            ..Default::default()
-        },
-    );
     let mut projector = EventProjector::new(&launch.model.slug, session_output);
     let mut client = AcpClient::spawn(acp_config)?;
     let active_input_controller = active_input.controller();
-    let mut sink = EventSink {
-        ingestor: &mut ingestor,
-        should_send_events,
-        event_tx,
-    };
 
     let mut active_session_id: Option<String> = None;
     let mut in_flight_prompts: VecDeque<i64> = VecDeque::new();
@@ -148,21 +88,7 @@ async fn run_antigravity_acp(
 
     let run = async {
         // 1. Initialize and configure the session before accepting prompts.
-        let init_res = race_with_heartbeat(
-            client.request_value(
-                "initialize",
-                json!({
-                    "protocolVersion": 1,
-                    "clientCapabilities": {},
-                    "clientInfo": {
-                        "name": "okou-guest-agent",
-                        "version": env!("CARGO_PKG_VERSION"),
-                    },
-                }),
-            ),
-            heartbeat_monitor,
-        )
-        .await?;
+        let init_res = race_with_heartbeat(client.initialize(), heartbeat_monitor).await?;
         if let Err(error) = init_res {
             return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
         }
@@ -540,7 +466,7 @@ async fn run_antigravity_acp(
         shutdown_result,
         active_input_result,
         NativeRunOutput::AntigravityAcp,
-        || ingestor.failure_diagnostic(),
+        || sink.ingestor.failure_diagnostic(),
     )
 }
 

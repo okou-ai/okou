@@ -66,6 +66,7 @@ fn passive_hooks_only_emit_guest_context_for_the_main_agent() {
     for input in [
         json!({"hook_event_name":"PostToolBatch","agent_id":"child"}),
         json!({"hook_event_name":"PostToolUse","agent_id":"child","session_id":"parent"}),
+        json!({"hookEventName":"post_tool_use","hook_event_name":"PostToolUse","subagentType":"explore"}),
         json!({"hookEventName":"PreInvocation","conversationId":"child","rootConversationId":"parent"}),
     ] {
         assert_eq!(invoke(input), json!({}));
@@ -77,7 +78,7 @@ fn passive_hooks_only_emit_guest_context_for_the_main_agent() {
     );
     listener.set_nonblocking(false).unwrap();
     let server = std::thread::spawn(move || {
-        for _ in 0..4 {
+        for _ in 0..5 {
             let (mut stream, _) = listener.accept().unwrap();
             stream.write_all(b"Use GitHub.").unwrap();
         }
@@ -89,6 +90,13 @@ fn passive_hooks_only_emit_guest_context_for_the_main_agent() {
             json!({"hookSpecificOutput":{"hookEventName":event,"additionalContext":"Use GitHub."}})
         );
     }
+    let result = invoke(json!({
+        "hookEventName":"post_tool_use","hook_event_name":"PostToolUse","session_id":"root"
+    }));
+    assert_eq!(
+        result,
+        json!({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Use GitHub."}})
+    );
     let result = invoke(
         json!({"hookEventName":"PreInvocation","conversationId":"root","rootConversationId":"root"}),
     );

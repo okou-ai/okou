@@ -41,8 +41,14 @@ assert "--reasoning-effort=high" in sys.argv
 policy = json.loads((home / "hooks/okou.json").read_text())
 rule = policy["hooks"]["PreToolUse"][0]
 assert rule["hooks"][0]["failClosed"]
-for tool in ("search_replace", "scheduler_create", "ask_user_question", "image_gen", "web_search"):
+for tool in (
+    "search_replace", "scheduler_create", "ask_user_question", "image_gen",
+    "web_search", "monitor", "workflow",
+):
     assert re.fullmatch(rule["matcher"], tool)
+context_hook = policy["hooks"]["PostToolUse"][0]["hooks"][0]
+assert context_hook["command"] == "/usr/local/bin/guest-tool-exec inner-voice"
+assert os.environ["OKOU_INNER_VOICE_SOCKET"]
 assert not re.fullmatch(rule["matcher"], "run_terminal_command")
 assert bool(re.fullmatch(rule["matcher"], "demo__echo")) == (mode == "denied")
 first = None

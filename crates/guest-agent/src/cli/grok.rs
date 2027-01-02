@@ -105,7 +105,9 @@ fn rules(runtime: &CliRuntimeConfig<'_>, workspace: &Path) -> Result<String, Age
 }
 
 fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), AgentError> {
-    let mut denied = BTreeSet::new();
+    // As with Claude's Monitor and Workflow, these jobs can outlive the
+    // terminal prompt and would be interrupted by Run cleanup.
+    let mut denied = BTreeSet::from(["monitor", "workflow"]);
     for tool in runtime.disallowed_tools.split(',').map(str::trim) {
         let names: &[&str] = match tool {
             "CronCreate" | "ScheduleWakeup" => &["scheduler_create"],
@@ -117,7 +119,7 @@ fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), 
             "Read" => &["read_file"],
             "Write" => &["write"],
             "Edit" | "MultiEdit" => &["search_replace"],
-            "Bash" => &["run_terminal_command", "monitor"],
+            "Bash" => &["run_terminal_command"],
             "Grep" => &["grep"],
             "Glob" => &["list_dir"],
             "TodoWrite" => &["todo_write"],
@@ -139,20 +141,30 @@ fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), 
             "reference_to_video",
         ]);
     }
-    if denied.is_empty() {
-        return Ok(());
-    }
     let matcher = denied.into_iter().collect::<Vec<_>>().join("|");
     // Native auto-approval still runs PreToolUse. Match only fixed tool
     // identifiers and never interpolate tool arguments into a shell command.
-    let policy = json!({"hooks":{"PreToolUse":[{
-        "matcher": format!("^({matcher})$"),
-        "hooks":[{"type":"command","failClosed":true,
-            "command":"echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'"}]
-    }]}});
+    let mut hooks = serde_json::Map::new();
+    hooks.insert(
+        "PreToolUse".into(),
+        json!([{
+            "matcher": format!("^({matcher})$"),
+            "hooks": [{
+                "type": "command",
+                "failClosed": true,
+                "command": "echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'",
+            }],
+        }]),
+    );
+    if runtime.passive_voice.is_some() {
+        hooks.insert(
+            "PostToolUse".into(),
+            json!([{"hooks": [super::passive_voice::command_hook()]}]),
+        );
+    }
     replace_private_atomic_ephemeral(
         home.join("hooks/okou.json"),
-        serde_json::to_vec(&policy)?,
+        serde_json::to_vec(&json!({"hooks": hooks}))?,
         PrivateFileReplacementTarget::ReplaceFinalEntry,
     )?;
     Ok(())
