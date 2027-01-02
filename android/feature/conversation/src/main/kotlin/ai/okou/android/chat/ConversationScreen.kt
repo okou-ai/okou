@@ -74,7 +74,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -483,17 +482,10 @@ fun ConversationRoute(
                         originalSharePosition = null
                     }
                 }
-                android.os.Trace.beginSection("entry:wave")
                 val runningFrame =
-                    if (entryDisplayVariant == 0) {
-                        val runningRows =
-                            if (summarizeRun != null) setOf(TimelineActivity)
-                            else emptySet()
-                        rememberRunningWaveFrame(position, runningRows)
-                    } else if (summarizeRun != null)
+                    if (summarizeRun != null)
                         rememberRunningWaveFrame(position, setOf(TimelineActivity))
                     else null
-                android.os.Trace.endSection()
                 val scope = rememberCoroutineScope()
                 var initialReadingPosition by
                     remember(linkPosition, returningCode) {
@@ -1312,19 +1304,6 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .drawWithContent {
-                                        val phase =
-                                            if (visibleTimeline.isNotEmpty()) {
-                                                "draw:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}"
-                                            } else if (waitingForTimeline) "skeleton" else "blank"
-                                        android.os.Trace.beginSection("entry:$phase")
-                                        drawContent()
-                                        android.os.Trace.endSection()
-                                        android.os.Trace.beginSection(
-                                            "entry:cpu-out:${android.os.Debug.threadCpuTimeNanos()}",
-                                        )
-                                        android.os.Trace.endSection()
-                                    }
                                     .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
