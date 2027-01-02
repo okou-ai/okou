@@ -117,9 +117,9 @@ for line in sys.stdin:
                 (home / "queued").touch()
                 continue
             # Grok queues the request but writes it only after the preceding turn.
-            assert mode in ("steer", "unsaved-steer", "lost-reply")
+            assert mode in ("steer", "unsaved-steer")
             text(11, "First")
-            complete(first, saved=mode != "lost-reply")
+            complete(first)
         # A failed history write does not prevent a successful ACP response.
         saved = mode != "unsaved" and not (mode == "unsaved-steer" and first is not None)
         if saved:
@@ -135,7 +135,7 @@ for line in sys.stdin:
         if mode in ("missing", "corrupt", "explicit", "unsaved"):
             text(2, "new reply")
             complete(first, saved=saved)
-        elif mode in ("steer", "unsaved-steer", "lost-reply", "cancel", "cancel-steer"):
+        elif mode in ("steer", "unsaved-steer", "cancel", "cancel-steer"):
             (home / "ready").touch()
         elif mode == "eof":
             sys.exit(0)

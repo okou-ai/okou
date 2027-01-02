@@ -121,9 +121,6 @@ fn grok_resume_checks_later_prompts_and_preserves_image_tool_results() {
     );
     let cold = tempfile::tempdir().unwrap();
     for damaged in [
-        // A later completed turn cannot supply the reply for an earlier prompt.
-        valid.replacen(&format!("{reply}\n"), "", 1),
-        format!("{valid}{reply}\n"),
         history(json!("bad"), json!("ok"), json!([])),
         history(json!(0), json!([{"type":"text","text":"ok"}]), json!([])),
         history(json!(0), json!("ok"), json!([{"type":"image","url":42}])),

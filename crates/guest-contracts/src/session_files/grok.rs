@@ -42,11 +42,11 @@ pub(super) fn validate(mut input: impl BufRead, expected: Option<&str>) -> io::R
     conversation(&mut input)
 }
 
-// Grok queues concurrent prompts, but records each one after the previous
-// final reply. The index can restart on resume, so only its presence matters.
+// The pinned CLI marks real prompts with prompt_index. It can restart the
+// index on resume. Never infer turn boundaries from an index value or text.
 fn conversation(input: &mut impl BufRead) -> io::Result<usize> {
     let mut prompts = 0;
-    let mut expecting_prompt = true;
+    let mut complete = false;
     let mut pending = BTreeSet::new();
     while !input.fill_buf()?.is_empty() {
         let mut record = read_record(
@@ -63,20 +63,17 @@ fn conversation(input: &mut impl BufRead) -> io::Result<usize> {
         )?;
         let content = record.remove("content");
         let kind = record.get("type").and_then(Field::text);
-        expecting_prompt = match (kind, content) {
+        complete = match (kind, content) {
             (Some("user"), Some(Field::Kind(ValueType::Array))) => {
-                // Unindexed reminders belong inside a turn and cannot start one.
-                let indexed = matches!(record.get("prompt_index"), Some(Field::Number(_)));
-                if indexed != expecting_prompt {
-                    return Err(invalid());
-                }
-                if indexed {
+                if matches!(record.get("prompt_index"), Some(Field::Number(_))) {
                     prompts += 1;
+                } else if prompts == 0 {
+                    return Err(invalid());
                 }
                 false
             }
             (Some("assistant"), Some(Field::StringLen(len)))
-                if !expecting_prompt && pending.is_empty() =>
+                if prompts > 0 && pending.is_empty() =>
             {
                 if !matches!(
                     record.get("model_id"),
@@ -109,9 +106,7 @@ fn conversation(input: &mut impl BufRead) -> io::Result<usize> {
             _ => return Err(invalid()),
         };
     }
-    (prompts > 0 && expecting_prompt)
-        .then_some(prompts)
-        .ok_or_else(invalid)
+    complete.then_some(prompts).ok_or_else(invalid)
 }
 
 /// Forget only the managed transcript, leaving the instructions and other Grok files alone.

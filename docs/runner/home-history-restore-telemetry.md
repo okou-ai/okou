@@ -17,11 +17,11 @@ Claude uses --continue and Pi uses SessionManager.continueRecent.
 
 Grok retains one primary transcript per Home. After a successful Run, the Guest
 checks the native ID, workspace and conversation before atomic publication.
-Each indexed prompt must have a final reply before the next prompt, even for
-queued follow-ups. The number of complete turns must match the previous count
-plus the prompts completed in this Run. If Grok delivers a reply but fails
-to save the turn, the Guest clears the stale transcript so the next automatic
-continuation uses thread recovery. The Run-local login, hooks, summary and
+The transcript must end in a final reply. Its indexed prompt count must equal
+the previous count plus the prompts completed in this Run, including follow-ups.
+An intermediate reply can be missing even when both checks pass. If publication
+fails, the Guest clears the stale transcript so the next automatic continuation
+uses thread recovery. The Run-local login, hooks, summary and
 system context stay in the disposable CLI home. On continuation the Guest uses
 the current Run's prompt-free session to supply the new prefix and summary,
 resumes the saved UUID and verifies the model and ID before sending the prompt.
