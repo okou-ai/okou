@@ -101,11 +101,11 @@ export function TaskScene({ scene }: { readonly scene?: SceneKey } = {}) {
   return <GuideScene light={light} dark={dark} />;
 }
 
-/** Looping silent Connect MCP demo video shown on the coding-agent step. */
+/** Silent Connect MCP demo. Desktop only, like the pictures it stands in for. */
 export function McpDemoVideo() {
   const { t } = useTranslation();
   return (
-    <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+    <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-xs lg:block">
       <video
         className="block aspect-video w-full object-cover"
         src={mcpHeroDemoVideoUrl}

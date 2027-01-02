@@ -16,7 +16,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { navigateDeveloperGuide$ } from "../../signals/onboarding/developer-guide.ts";
 import { useColorThemeOptions } from "../okou-page/components/settings/color-theme-settings.tsx";
 import { ThemeMiniature } from "../okou-page/components/settings/theme-mode-settings.tsx";
-import { GuideCard, GuideLayout } from "./developer-guide-parts.tsx";
+import { GuideLayout } from "./developer-guide-parts.tsx";
 import { TaskScene } from "./developer-guide-visual.tsx";
 
 const THEME_OPTIONS: readonly ThemePreference[] = ["light", "dark", "system"];
@@ -138,7 +138,8 @@ export function DeveloperThemeStep() {
         },
       }}
     >
-      <GuideCard className="gap-6">
+      {/* The previews are framed already, so they sit on the sheet itself. */}
+      <div className="mx-auto grid w-full max-w-[640px] gap-7">
         <LiveTerminalPreview />
         <div className="grid gap-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -209,7 +210,7 @@ export function DeveloperThemeStep() {
             })}
           </div>
         </div>
-      </GuideCard>
+      </div>
     </GuideLayout>
   );
 }
