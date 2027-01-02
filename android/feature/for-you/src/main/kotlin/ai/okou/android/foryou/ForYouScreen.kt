@@ -341,7 +341,7 @@ fun ForYouScreen(
         }
     }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    // As iOS: beside the card an empty input folds back, one with words only lowers the keyboard.
+    // A tap beside the card keeps the editor open even while the first file is being read.
     val collapse = {
         if (direction != null) {
             if (!hasDirectionInput(direction.cardId)) model.closeDirection(direction.cardId)

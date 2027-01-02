@@ -7,9 +7,11 @@ import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
 import android.os.Looper
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.UUID
 import java.util.concurrent.*
@@ -120,7 +122,14 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         text(label(ForYouR.string.for_you_later)).scrollAndClick()
     }
 
-    /** Back puts the input away once the keyboard is down, as a tap beside the card does. */
+    protected fun tapBesideCard() {
+        // Between the header and the card, clear of the card's own surface.
+        val title = tag("for_you_card_title").fetchSemanticsNode().boundsInRoot
+        val beside = Offset(title.left, title.top - with(compose.density) { 32.dp.toPx() })
+        compose.onRoot().performTouchInput { click(beside) }
+    }
+
+    /** Back puts the input away once the keyboard is down. */
     protected fun closeDirection() {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         tag("message_input").assertDoesNotExist()

@@ -367,7 +367,6 @@ private class ComposerCardControls(
     val openOptions: (ComposerOptionsPage) -> Unit,
     val onRestoreEditorAfterOptions: () -> Unit,
     val hasText: () -> Boolean,
-    val draftEmpty: Boolean,
     val placeholder: String,
     val suggestion: ComposerFollowup?,
     val editorDescription: String,
@@ -380,7 +379,7 @@ private class ComposerCardControls(
     val interactive: Boolean,
     val imeVisible: Boolean,
     val onPrimaryClick: () -> Unit,
-    val clearDraft: () -> Unit,
+    val clearDraft: (() -> Unit)?,
     val computers: List<ChromeProfileOccurrence>,
     val profileVisit: MutableState<ChromeProfileRequest?>,
     val editFromOptions: (String?, (ComposerTextEdit) -> ComposerTextEdit?) -> Boolean,
@@ -598,7 +597,7 @@ fun ChatComposerField(
     }
     controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
-    val context = LocalContext.current
+    val packageName = LocalContext.current.packageName
     val canReceiveAttachments by
         rememberUpdatedState(
             model.acceptsAttachments || (workspacePreparing && model.canStageAttachments),
@@ -607,12 +606,12 @@ fun ChatComposerField(
     val latestTargetKey by rememberUpdatedState(target.key)
     val receiveContentActive = editingEnabled && canReceiveAttachments
     val receiveContentListener =
-        remember(editorKey, model, context) {
+        remember(editorKey, model, packageName) {
             ReceiveContentListener { transferableContent ->
                 if (!editingEnabled || !canReceiveAttachments) {
                     return@ReceiveContentListener transferableContent
                 }
-                val partition = partitionReceivedContent(context, transferableContent)
+                val partition = partitionReceivedContent(packageName, transferableContent)
                 if (partition.attachments.isNotEmpty()) {
                     latestSynchronizeAll()
                     model.addAttachmentSources(
@@ -875,7 +874,7 @@ fun ChatComposerField(
         current.draft(target)?.feedbackBlocks.orEmpty().forEach {
             model.removeFeedback(target, it.id, focusedBlockId)
         }
-        current.attachments(target).forEach { model.removeAttachment(it.key, target.key) }
+        model.clearAttachments(target)
         controller.applyEdit(ComposerTextEdit(ComposerInlineContent(""), TextRange.Zero))
         voice?.input?.error = 0
     }
@@ -1054,7 +1053,6 @@ fun ChatComposerField(
                 inputBeforeOptions = null
             },
             hasText = { hasText },
-            draftEmpty = draftEmpty,
             placeholder = placeholder,
             editorDescription = editorDescription,
             voice = voice,
@@ -1080,7 +1078,9 @@ fun ChatComposerField(
                     ComposerPrimaryRole.Send -> send(null, askToSkip = true)
                 }
             },
-            clearDraft = ::clearDraft,
+            clearDraft =
+                if (editingEnabled && (!draftEmpty || state.readingAttachments)) ::clearDraft
+                else null,
             computers = inputBeforeOptions?.computers.orEmpty(),
             profileVisit = profileVisit,
             editFromOptions = ::editFromOptions,
@@ -1755,8 +1755,7 @@ private fun ComposerCardLeadingActions(
             onRestoreEditor = controls.onRestoreEditorAfterOptions,
             attachmentPickerActive = controls.attachmentPicker?.active == true,
             preparingCamera = controls.attachmentPicker?.camera?.preparing == true,
-            clearDraft =
-                if (!controls.draftEmpty && controls.editingEnabled) controls.clearDraft else null,
+            clearDraft = controls.clearDraft,
             showModelRow = showModelRow,
             templateEnabled =
                 wiring.activeEditorReady && !controls.workspacePreparing && state.canInsertTemplate,
@@ -1843,6 +1842,7 @@ data class ComposerTargetSlice(
     val openingText: String?,
     val workspaceSendPending: Boolean,
     val canSend: Boolean,
+    val readingAttachments: Boolean,
     val feedbackCount: Int = 0,
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
     val visualization: VisualizationSelection? = null,
@@ -1865,15 +1865,17 @@ fun rememberComposerTargetSlice(
             val entry = state.entry(target)
             val hasDraft = state.journal != null
             val draft = state.draft(target)
+            val draftKey = state.draftKey(target)
             ComposerTargetSlice(
                 entry,
                 state.mentions(target),
                 state.attachments(target),
-                state.draftKey(target),
+                draftKey,
                 hasDraft,
                 if (hasDraft) entry.text else state.openingText(target),
                 chooseDestination && state.firstInputPending,
                 state.canSend(target),
+                readingAttachments = state.isReadingAttachments(target),
                 feedbackCount = draft?.feedbackBlocks?.size ?: 0,
                 editorBlocks = draft?.editorBlocks().orEmpty(),
                 visualization = state.visualization(target),

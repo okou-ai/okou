@@ -141,9 +141,14 @@ failure reason to accessibility and in the shared composer notice when shown.
 
 Use the system photo and document pickers and external camera without requesting
 camera access. If unavailable show `Couldn’t open a camera app.` Accept keyboard
-media and drag and drop. Separate mixed text and files. Keep eligible external
-items in selection order. A wholly invalid selection leaves the draft and any
-file being replaced untouched.
+media, paste and drag and drop. Insert accompanying text once, immediately,
+without inserting a file's URI as text. Keep editing available while files are
+checked. Add eligible external files to the original draft in selection order.
+A wholly invalid selection leaves the draft and any file being replaced untouched.
+Offer `Clear draft` even when the only input is a file still being checked.
+Clearing the draft discards pending files and cancels active uploads. Files
+still waiting for an upload slot must not start. Keep later input and other
+drafts intact.
 
 While the camera opens, show progress in place of `+` without moving the
 composer. Keep the draft and selection, and block another picker or Send.
@@ -313,9 +318,12 @@ For queued triggers see [Automation Queue](workflows.md#automation-queue).
   quote boundaries after reopening and cross-device changes.
 - On iOS compare a draft that cannot be restored with a failed save. Check
   that `Clear draft` remains available in an empty editor after a restore failure.
-- Share into an occupied Android draft. In the iOS Share Extension, compare
-  dismissal during initial consent and upload, after an unconfirmed send
-  and while retrying.
+- On Android, paste a file with a caption and keep typing while it loads.
+  Check that the caption appears once. Clear a file without a caption while
+  it loads and check that new text can be sent immediately. Share into an
+  occupied draft.
+  In the iOS Share Extension, compare dismissal during initial consent and
+  upload, after an unconfirmed send and while retrying.
 - Check chip width with large text in a narrow window. When one of several
   uploads fails, compare retry in the app and Share Extension. Check that
   replacing, removing or skipping a file preserves the others.

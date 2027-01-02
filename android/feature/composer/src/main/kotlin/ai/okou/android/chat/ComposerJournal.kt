@@ -411,7 +411,10 @@ internal constructor(
         receiptMessages[attempt?.send?.clientEventId]?.disposition == TextDisposition.Rejected
 
     fun attachments(target: ComposerTarget): List<DraftChatAttachment> =
-        journal?.drafts?.get(draftKey(target))?.attachments.orEmpty()
+        draft(target)?.attachments.orEmpty()
+
+    fun isReadingAttachments(target: ComposerTarget): Boolean =
+        draftKey(target) in readingAttachmentKeys.values
 
     internal fun attachmentSkip(target: ComposerTarget): AttachmentSkip? =
         attachments(target)
@@ -561,13 +564,11 @@ internal constructor(
 
     fun canSend(target: ComposerTarget): Boolean {
         val entry = entry(target)
-        if (!canStartSend(target, entry)) return false
-        val draftKey = draftKey(target)
-        val draft = journal?.drafts?.get(draftKey)
+        if (!canStartSend(target, entry) || isReadingAttachments(target)) return false
+        val draft = draft(target)
         val attachments = draft?.attachments.orEmpty()
         if (
-            draftKey in readingAttachmentKeys.values ||
-                attachments.any { it.reference == null && it.failure == null } ||
+            attachments.any { it.reference == null && it.failure == null } ||
                 attachments.voiceOverLimit
         )
             return false

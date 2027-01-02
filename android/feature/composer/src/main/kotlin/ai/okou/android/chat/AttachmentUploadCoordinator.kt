@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
-import android.net.Uri
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -54,15 +53,17 @@ internal class AttachmentUploadCoordinator(
         start(connection, reset)
     }
 
-    fun discard(key: String) {
+    fun discardAll(keys: Set<String>) {
+        // Cancelling a running upload can immediately wake a waiter on the main thread.
+        val removed = keys.map { it to jobs.remove(workspaceKey to it) }
+        removed.forEach { (key, work) -> cancelAndDelete(key, work) }
+    }
+
+    private fun cancelAndDelete(key: String, work: Job?) {
         voiceUploads.remove(key)?.discard()
-        val work = jobs.remove(workspaceKey to key)
         work?.cancel()
         setProgress(key, null)
-        localScope.launch {
-            work?.join()
-            withContext(store.dispatcher) { file(key).delete() }
-        }
+        store.deleteAttachmentFiles(listOf(file(key)), after = work)
     }
 
     fun resume(connection: ChatComposerOwner.Connection) {
@@ -72,27 +73,14 @@ internal class AttachmentUploadCoordinator(
         }
     }
 
-    fun stage(
-        attachment: DraftChatAttachment,
-        source: Uri,
-        permissionRetainer: Any? = null,
-        sniffStagedImage: Boolean = false,
-    ) =
-        stage(attachment, permissionRetainer, sniffStagedImage) { file ->
-            store.contentResolver.stageChatAttachment(source, file)
-        }
-
     fun uploadVoice(attachment: DraftChatAttachment, upload: VoiceOpusUpload?) {
         if (upload != null) voiceUploads[attachment.key] = upload
         uploadConnection()?.let { start(it, attachment) }
     }
 
-    private fun stage(
-        attachment: DraftChatAttachment,
-        permissionRetainer: Any?,
-        sniffStagedImage: Boolean,
-        copy: suspend (File) -> Long,
-    ) {
+    fun stage(metadata: ResolvedAttachmentMetadata) {
+        val attachment = metadata.attachment
+        val permissionRetainer = metadata.source.clip?.permissionRetainer
         val key = attachment.key
         val jobKey = workspaceKey to key
         if (attachment.reference != null || attachment.failure != null || jobKey in jobs) return
@@ -108,18 +96,7 @@ internal class AttachmentUploadCoordinator(
                     try {
                         val file = file(key)
                         if (!active()) return@launch
-                        val size =
-                            try {
-                                copy(file)
-                            } finally {
-                                activeRetainers.remove(key)
-                            }
-                        if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
-                        if (!active()) return@launch
-                        val finalized =
-                            withContext(Dispatchers.IO) {
-                                finalizeStagedAttachment(attachment, file, size, sniffStagedImage)
-                            }
+                        val finalized = store.contentResolver.stageChatAttachment(metadata, file)
                         if (!active()) return@launch
                         stagedForUpload =
                             updateAttachment(null, key) {
@@ -153,7 +130,8 @@ internal class AttachmentUploadCoordinator(
                         jobs.remove(jobKey, self)
                     }
                     val ready = stagedForUpload ?: return@launch
-                    uploadConnection()?.let { start(it, ready) }
+                    // Only this immediate handoff has a byte count from the committed copy.
+                    uploadConnection()?.let { start(it, ready, copiedSize = ready.size) }
                 } finally {
                     releaseLocalWork(self)
                 }
@@ -166,14 +144,8 @@ internal class AttachmentUploadCoordinator(
     fun start(
         connection: ChatComposerOwner.Connection,
         attachment: DraftChatAttachment,
-        source: Uri? = null,
-        permissionRetainer: Any? = null,
-        sniffStagedImage: Boolean = false,
+        copiedSize: Long? = null,
     ) {
-        if (source != null) {
-            stage(attachment, source, permissionRetainer, sniffStagedImage)
-            return
-        }
         val service = connection.service.attachmentService ?: return
         val key = attachment.key
         if (attachment.reference != null || attachment.failure != null) return
@@ -188,10 +160,11 @@ internal class AttachmentUploadCoordinator(
                 val file = file(key)
                 if (!current()) return@launch
                 val size =
-                    withContext(Dispatchers.IO) {
-                        if (!file.isFile) throw AttachmentSourceUnavailable()
-                        file.length()
-                    }
+                    copiedSize
+                        ?: withContext(Dispatchers.IO) {
+                            if (!file.isFile) throw AttachmentSourceUnavailable()
+                            file.length()
+                        }
                 if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
                 if (!current()) return@launch
                 val staged =

@@ -2,11 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.chat.AttachmentMetadataProvider
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.chat.StubContentProvider
 import ai.okou.android.chat.commitImage
 import ai.okou.android.chat.dropPdf
 import ai.okou.android.chat.focusedInputConnection
 import android.content.ClipData
+import android.content.pm.ProviderInfo
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.core.view.inputmethod.InputConnectionCompat
 import org.junit.Assert.assertEquals
@@ -15,11 +18,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowContentResolver
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = ComposerReceiveContentApplication::class)
 internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture() {
     private val providers = mutableMapOf<Uri, AttachmentMetadataProvider>()
+
+    @Test
+    fun pastingAnImageWithACaptionInsertsTextOnceAndKeepsLaterTyping() {
+        val image = registerExternalFile("com.external.ui.paste", "captioned.png")
+        val input = openFocusedInput()
+        val clip =
+            ClipData(
+                "photo",
+                arrayOf("text/plain", "image/png"),
+                ClipData.Item("Notes", null, image),
+            )
+        compose.activity.clipboardManager().setPrimaryClip(clip)
+        input.performSemanticsAction(SemanticsActions.PasteText)
+        input.performTextInput("!")
+        awaitUploadedAttachment("captioned.png")
+        assertEquals("Notes!", draftText())
+        assertProviderCalls(image)
+    }
 
     @Test
     fun imeCommitContentAttachesExternalImageAndRejectsUnsafeUri() {
@@ -41,6 +63,36 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         awaitUploadedAttachment("sticker.png")
         assertProviderCalls(validUri)
         assertEquals(1, checkNotNull(editor).uiState.value.attachments(Target()).size)
+    }
+
+    @Test
+    fun clearingAnUncaptionedImageLetsTheNextMessageSendWhileTheProviderIsStillBusy() {
+        val authority = "com.external.ui.pending"
+        val image = Uri.parse("content://$authority/pending.png")
+        val gate = LatchGate()
+        val provider =
+            object : StubContentProvider() {
+                override fun getType(uri: Uri): String {
+                    gate.hold(30)
+                    return "image/png"
+                }
+            }
+        provider.attachInfo(
+            compose.activity.application,
+            ProviderInfo().apply { this.authority = authority },
+        )
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+        val input = openFocusedInput()
+        releaseLatches(gate.release) {
+            onIdle { assertTrue(focusedInputConnection(compose.activity).commitImage(image)) }
+            awaitConversation { gate.started.count == 0L }
+            tag("chat-options-button").performClick()
+            awaitTagNode("chat-options-clear").performClick()
+            waitGone(hasTestTag("connector-sheet"))
+            input.performTextInput("Next")
+            waitExists(hasContentDescription("Send") and isEnabled())
+            assertEquals("Next", draftText())
+        }
     }
 
     @Test

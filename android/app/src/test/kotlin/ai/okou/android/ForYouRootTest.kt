@@ -5,6 +5,8 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
+import android.content.ClipData
+import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.ui.input.key.Key
@@ -21,6 +23,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
+import org.robolectric.shadows.ShadowContentResolver
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -122,6 +125,41 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         assertTrue(feed.consumes.isEmpty())
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h800dp")
+    fun tappingOutsideKeepsAFileOnlyDirectionOpenDuringAndAfterTheRead() {
+        openFeed()
+        openDirectionEditor()
+        val gate = LatchGate()
+        val provider =
+            object : StubContentProvider() {
+                override fun getType(uri: Uri): String {
+                    gate.hold(30)
+                    return "text/plain"
+                }
+            }
+        fun checkOutsideTap() {
+            input.assertIsFocused().assertRawDraft("")
+            tapBesideCard()
+            input.assertIsDisplayed().assertIsNotFocused()
+            send.assertIsNotEnabled()
+        }
+        addUploadedAttachment { uri ->
+            val authority = checkNotNull(uri.authority)
+            provider.attachInfo(application, ProviderInfo().apply { this.authority = authority })
+            ShadowContentResolver.registerProviderInternal(authority, provider)
+            releaseLatches(gate.release) {
+                compose.activity.clipboardManager().setPrimaryClip(ClipData.newRawUri("notes", uri))
+                input.performSemanticsAction(SemanticsActions.PasteText)
+                waitUntilMainIdle { gate.started.count == 0L }
+                checkOutsideTap()
+            }
+        }
+        input.performClick()
+        checkOutsideTap()
+        notesAttachment.assertIsDisplayed()
+    }
+
     private fun startDirectionDraft(
         destination: String? = "Personal chat",
         withAttachment: Boolean = false,
@@ -131,7 +169,12 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         openDirectionEditor(destination)
         if (checkFocus) input.assertIsFocused()
         input.performTextInput(SUGGESTION_NOTE)
-        if (withAttachment) addUploadedAttachment()
+        if (withAttachment) {
+            val target = ComposerTarget(suggestionId = FIRST_SUGGESTION)
+            addUploadedAttachment { uri ->
+                withComposer { it.addAttachments(DraftInput(target.key), listOf(uri)) }
+            }
+        }
     }
 
     private fun overrideChatResponse(handler: (RecordedRequest) -> MockResponse?): () -> Unit {
@@ -171,7 +214,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             .jsonObject
             .str("text")
 
-    private fun addUploadedAttachment() {
+    private fun addUploadedAttachment(select: (Uri) -> Unit) {
         val upload = feed.composer.chats.server.url("/put/notes")
         val content = "Interview notes".toByteArray()
         val meta =
@@ -187,15 +230,10 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         }
         val uri = Uri.parse("content://test-document/notes.txt")
         shadowOf(application.contentResolver).registerInputStream(uri, content.inputStream())
-        val target = ComposerTarget(suggestionId = FIRST_SUGGESTION)
-        withComposer { it.addAttachments(DraftInput(target.key), listOf(uri)) }
-        val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())
-        compose.waitUntil(10_000) {
-            notesAttachment
-                .fetchSemanticsNodeOrNull()
-                ?.config
-                ?.getOrNull(SemanticsProperties.StateDescription) == size
-        }
+        select(uri)
+        notesAttachment.awaitStateDescription(
+            Formatter.formatShortFileSize(compose.activity, content.size.toLong()),
+        )
         notesAttachment.assertIsDisplayed()
     }
 }

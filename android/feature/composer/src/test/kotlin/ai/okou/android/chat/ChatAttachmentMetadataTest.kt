@@ -15,6 +15,36 @@ import org.robolectric.annotation.*
 @Config(qualifiers = "en-rUS")
 internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     @Test
+    fun freshUploadUsesCopiedBytesAndRetryRechecksTheLocalFile() = check { service, store, create ->
+        val sizes = mutableListOf<Long?>()
+        service.enableAttachments {
+            sizes += it.size
+            if (sizes.size == 1) throw networkError()
+        }
+        val composer = openIdle(create)
+        val authority = "com.external.attachment.size"
+        val uri = store.registerAttachment("notes.txt", "notes", authority)
+        registerStubProvider(authority, AttachmentMetadataProvider("text/plain", "notes.txt", 99L))
+        composer.addAttachments(existing.key, existing.key, listOf(uri))
+        val failed =
+            composer.uiState
+                .first {
+                    it.attachments(existing).singleOrNull()?.failure ==
+                        AttachmentFailure.UploadFailed
+                }
+                .attachments(existing)
+                .single()
+        assertEquals(5L, failed.size)
+
+        composer.attachmentFile(failed.key).writeText("new")
+        composer.retryAttachment(failed.key)
+        val uploaded =
+            composer.uiState.first { it.canSend(existing) }.attachments(existing).single()
+        assertEquals(listOf(5L, 3L), sizes)
+        assertEquals(3L, uploaded.size)
+    }
+
+    @Test
     fun mixedPickerResultsUploadOnlyExternalFilesAndRejectedReplacementsKeepTheDraft() =
         check { service, store, create ->
             val uploads = mutableListOf<String>()
@@ -43,7 +73,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         ) { composer, uri ->
             composer.open(ComposerTarget())
             assertTrue(composer.canStageAttachments)
-            val incoming = listOf(IncomingAttachmentSource(uri, clipMimeHint = "image/png"))
+            val incoming = listOf(IncomingAttachmentSource(uri, ReceivedClip("image/png", null)))
             composer.addAttachmentSources("new:", "new:", incoming)
         }
 
@@ -58,34 +88,5 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         advanceUntilIdle()
 
         assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
-    }
-
-    private fun meta(
-        suffix: String,
-        type: String? = null,
-        streamTypes: Array<String>? = null,
-        displayName: String? = null,
-        size: Long? = null,
-        path: String = "1",
-        clipMimeHint: String? = null,
-        failure: RuntimeException? = null,
-    ): DraftChatAttachment {
-        val uri = metadataUri(suffix, type, displayName, path, streamTypes, size, failure)
-        return app.contentResolver.attachmentMetadata(uri, clipMimeHint)
-    }
-
-    private fun metadataUri(
-        suffix: String,
-        type: String?,
-        displayName: String?,
-        path: String = "1",
-        streamTypes: Array<String>? = null,
-        size: Long? = null,
-        failure: RuntimeException? = null,
-    ): Uri {
-        val authority = "com.external.meta.$suffix"
-        val provider = AttachmentMetadataProvider(type, displayName, size, streamTypes, failure)
-        registerStubProvider(authority, provider)
-        return Uri.parse("content://$authority/$path")
     }
 }

@@ -30,7 +30,7 @@ internal class ServerDraftSynchronizer(
     private val publish: (ComposerJournal?, ThreadDraftFlags) -> Unit,
     private val syncStatus: (String, ComposerSync) -> Unit,
     private val restoreCompatibleDraft: (ComposerTarget) -> Unit,
-    private val discardAttachment: (String) -> Unit,
+    private val discardAttachments: (List<DraftChatAttachment>) -> Unit,
     private val report: (ChatComposerOwner.Connection, Exception) -> Unit,
 ) {
     class Suggestion(val key: String, val option: String, val draft: ComposerDraft)
@@ -161,8 +161,7 @@ internal class ServerDraftSynchronizer(
                 journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries)
             }
         target.publishDraft(changed, read.marker(readOnly = false))
-        if (changed != null)
-            (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
+        if (changed != null) discardAttachments(local.attachments - updated.attachments.toSet())
         if (
             suggestion != null &&
                 state.value.synchronization[target.key] == ComposerSync.Unsupported
@@ -176,7 +175,7 @@ internal class ServerDraftSynchronizer(
                 updated.text.isEmpty() &&
                 !updated.hasContent &&
                 state.value.draftKey(opened) == target.key &&
-                target.key !in state.value.readingAttachmentKeys.values
+                !state.value.isReadingAttachments(opened)
         )
             restoreCompatibleDraft(opened)
         return true

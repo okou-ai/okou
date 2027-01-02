@@ -43,6 +43,59 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun clearingWhileInspectingACaptureDiscardsTheTemporaryPhoto() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val composer = openIdle(create, home, text = "Caption")
+            advanceUntilIdle()
+            val file = createCaptureFile(store.cacheDir)
+            gate.holdingNextRead(
+                start = {
+                    runStep {
+                        assertTrue(composer.addCapturedPhoto(DraftInput(home.key), file, file.name))
+                    }
+                },
+            ) {
+                assertFalse(composer.uiState.value.canSend(home))
+                composer.clearAttachments(home)
+                assertTrue(composer.uiState.value.canSend(home))
+            }
+            advanceUntilIdle()
+            assertTrue(composer.attachments(home).isEmpty())
+            assertFalse(checkNotNull(file.parentFile).exists())
+        }
+    }
+
+    @Test
+    fun clearingAfterACaptureMoveFailsDoesNotRestoreAnErrorChip() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val composer = openIdle(create, home, text = "Caption")
+            advanceUntilIdle()
+            val file = createCaptureFile(store.cacheDir)
+            // A regular file in place of the workspace directory makes staging fail.
+            assertTrue(store.attachmentDirectory(identity).createNewFile())
+            assertTrue(composer.addCapturedPhoto(DraftInput(home.key), file, file.name))
+            // Let the size check finish, then queue Clear after the move but before its return.
+            gate.holdingNextRead(start = { runCurrent() }) { assertFalse(composer.canSend(home)) }
+            launch { composer.clearAttachments(home) }
+            advanceUntilIdle()
+            assertTrue(composer.attachments(home).isEmpty())
+            assertTrue(composer.canSend(home))
+            assertFalse(checkNotNull(file.parentFile).exists())
+
+            val retry = createCaptureFile(store.cacheDir)
+            settleAfter { composer.addCapturedPhoto(DraftInput(home.key), retry, retry.name) }
+            assertEquals(
+                AttachmentFailure.SourceUnavailable,
+                composer.attachments(home).single().failure,
+            )
+        }
+    }
+
+    @Test
     fun zeroByteCapturedPhotoDeletesTempDirectoryAndLeavesDraftUnchanged() =
         assertInvalidPhotoIgnored(bytes = ByteArray(0))
 
