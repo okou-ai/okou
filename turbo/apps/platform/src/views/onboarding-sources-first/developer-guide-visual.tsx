@@ -7,12 +7,26 @@ import {
   developerGuide$,
   type DeveloperClient,
 } from "../../signals/onboarding/developer-guide.ts";
+import { theme$ } from "../../signals/theme.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
 import {
-  computerUseInstallIllustrationImg,
-  connectAgentImg,
-  emptyWorkflowImg,
+  builderAppsDarkImg,
+  builderAppsLightImg,
+  builderCloudDarkImg,
+  builderCloudLightImg,
+  builderDeviceDarkImg,
+  builderDeviceLightImg,
+  builderGoalsDarkImg,
+  builderGoalsLightImg,
+  builderPromptDarkImg,
+  builderPromptLightImg,
+  builderThemeDarkImg,
+  builderThemeLightImg,
+  builderWhoDarkImg,
+  builderWhoLightImg,
+  mcpHeroDemoPosterImg,
+  mcpHeroDemoVideoUrl,
 } from "../okou-page/platform-assets.ts";
 import { stepSurface } from "./onboarding-step-parts.tsx";
 
@@ -50,37 +64,62 @@ export function ClientMark({
 }
 
 /** Illustrations share one height, so the picture stays put between steps. */
-export function GuideScene({ src }: { readonly src: string }) {
+export function GuideScene({
+  light,
+  dark,
+}: {
+  readonly light: string;
+  readonly dark: string;
+}) {
+  const mode = useGet(theme$);
   return (
     <img
       alt=""
-      src={src}
+      src={mode === "dark" ? dark : light}
       className="mx-auto mt-4 hidden max-h-[26dvh] w-auto max-w-full object-contain lg:block lg:h-60"
     />
   );
 }
 
 const scenes = {
-  computer: computerUseInstallIllustrationImg,
-  goals: emptyWorkflowImg,
-  apps: connectAgentImg,
+  cloud: { light: builderCloudLightImg, dark: builderCloudDarkImg },
+  theme: { light: builderThemeLightImg, dark: builderThemeDarkImg },
+  goals: { light: builderGoalsLightImg, dark: builderGoalsDarkImg },
+  who: { light: builderWhoLightImg, dark: builderWhoDarkImg },
+  device: { light: builderDeviceLightImg, dark: builderDeviceDarkImg },
+  apps: { light: builderAppsLightImg, dark: builderAppsDarkImg },
+  prompt: { light: builderPromptLightImg, dark: builderPromptDarkImg },
 } as const;
 
-/** One picture per task. Connecting an agent shows the connection instead. */
-export function TaskScene() {
-  const { goal, stage } = useGet(developerGuide$);
+type SceneKey = keyof typeof scenes;
+
+/** Every Builder onboarding step shows an illustration tailored to that step. */
+export function TaskScene({ scene }: { readonly scene?: SceneKey } = {}) {
+  const { stage } = useGet(developerGuide$);
+  const key: SceneKey = scene ?? (stage === "mcp" ? "apps" : stage);
+  const { light, dark } = scenes[key];
+  return <GuideScene light={light} dark={dark} />;
+}
+
+/** Looping silent Connect MCP demo video shown on the coding-agent step. */
+export function McpDemoVideo() {
+  const { t } = useTranslation();
   return (
-    <GuideScene
-      src={
-        scenes[
-          stage === "goals" || stage === "theme"
-            ? "goals"
-            : stage === "mcp" || goal === "apps"
-              ? "apps"
-              : "computer"
-        ]
-      }
-    />
+    <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+      <video
+        className="block aspect-video w-full object-cover"
+        src={mcpHeroDemoVideoUrl}
+        poster={mcpHeroDemoPosterImg}
+        autoPlay
+        loop
+        muted
+        playsInline
+        controls
+        aria-label={t(($) => {
+          return $.onboarding.developer.agentTitle;
+        })}
+      />
+    </div>
   );
 }
 

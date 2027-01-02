@@ -192,7 +192,7 @@ function PromptStep({
         },
         { client },
       )}
-      illustration={<TaskScene />}
+      illustration={<TaskScene scene="prompt" />}
       primary={{
         label: t(($) => {
           return group === "computer"

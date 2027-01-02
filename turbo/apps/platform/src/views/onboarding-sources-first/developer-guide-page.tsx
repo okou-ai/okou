@@ -36,7 +36,10 @@ import {
 } from "../../signals/onboarding/developer-guide.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
-import { emptyChatImg } from "../okou-page/platform-assets.ts";
+import {
+  builderRoleDarkImg,
+  builderRoleLightImg,
+} from "../okou-page/platform-assets.ts";
 import { DeveloperComputerStep } from "./developer-computers.tsx";
 import {
   GuideCard,
@@ -49,6 +52,7 @@ import {
   ClientMark,
   GuidePath,
   GuideRoute,
+  McpDemoVideo,
   RolePreview,
   GuideScene,
   TaskScene,
@@ -75,7 +79,9 @@ export function OnboardingRolePage() {
       description={t(($) => {
         return $.onboarding.developer.roleHint;
       })}
-      illustration={<GuideScene src={emptyChatImg} />}
+      illustration={
+        <GuideScene light={builderRoleLightImg} dark={builderRoleDarkImg} />
+      }
       primaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.continue;
       })}
@@ -419,7 +425,7 @@ function ClientStep() {
       )}
       illustration={
         <>
-          <TaskScene />
+          <McpDemoVideo />
           <GuidePath />
         </>
       }

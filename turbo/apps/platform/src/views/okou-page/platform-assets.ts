@@ -64,8 +64,59 @@ export const agentConnectEverythingImg = pageAssetUrl(
 export const agentSessionUnavailableImg = pageAssetUrl(
   "assets/agent-session-unavailable-scene-d5bc4b791688.webp",
 );
-export const connectAgentImg = pageAssetUrl(
-  "assets/connect-agent-scene-f17096594a7d.webp",
+export const builderRoleLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/onboarding-choice-da3254a781d8.webp",
+);
+export const builderRoleDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/onboarding-choice-dark-45571ccdddab.webp",
+);
+export const builderCloudLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-cloud-d9d85db27ae7.webp",
+);
+export const builderCloudDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-cloud-dark-bfff49f83888.webp",
+);
+export const builderThemeLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-theme-88ab2377500d.webp",
+);
+export const builderThemeDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-theme-dark-5753e08a4a6e.webp",
+);
+export const builderGoalsLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-goals-335ba3ff878d.webp",
+);
+export const builderGoalsDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-goals-dark-c73f034308d6.webp",
+);
+export const builderWhoLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-who-de36cf862aa5.webp",
+);
+export const builderWhoDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-who-dark-b06e7bd51e80.webp",
+);
+export const builderDeviceLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-device-03b6ddce69a5.webp",
+);
+export const builderDeviceDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-device-dark-d55a8aacdd7e.webp",
+);
+export const builderAppsLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-apps-046762d2ce49.webp",
+);
+export const builderAppsDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-apps-dark-e344efde0f70.webp",
+);
+export const builderPromptLightImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-prompt-6dedddd962f8.webp",
+);
+export const builderPromptDarkImg = platformStaticAssetUrl(
+  "views/okou-page/assets/illustrations/builder-prompt-dark-9763338ad24a.webp",
+);
+export const mcpHeroDemoVideoUrl = platformStaticAssetUrl(
+  "views/okou-page/assets/mcp/hero-demo-507346f61220.mp4",
+);
+export const mcpHeroDemoPosterImg = platformStaticAssetUrl(
+  "views/okou-page/assets/mcp/hero-demo-poster-88d106dfbf31.png",
 );
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
