@@ -19,6 +19,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -432,24 +434,32 @@ internal class ConnectorDirectorySyncTest {
     fun resumingARetryDoesNotLeaveTheForegroundDecisionForALaterChange() = runTest {
         val cache = cache()
         cache.write(serializer, initial)
+        // The workspace's foreground observer need not be the first subscriber to resume.
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { foreground.first { !it } }
         val updated = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
         var decision: ConnectorSyncDecision? = null
         val directory =
             start(cache, { decision.also { decision = null } }) {
                 when (reads.size) {
-                    1 -> throw httpError(429, retryAfter = 9)
-                    2 -> initial
+                    1,
+                    2 -> throw httpError(429, retryAfter = 9)
+                    3 -> initial
                     else -> updated
                 }
             }
         runCurrent()
+        advanceTimeBy(1_000)
         foreground.value = false
-        advanceTimeBy(10_000)
+        advanceTimeBy(1_000)
         decision = current
         foreground.value = true
+        advanceTimeBy(8_000)
+        foreground.value = false
+        advanceTimeBy(10_000)
+        foreground.value = true
         runCurrent()
+        assertEquals(3, reads.size)
         assertEquals(initial, directory.snapshot())
-        assertEquals(2, reads.size)
 
         changes.emit(ChatChanges(connectorPermissions = true))
         runCurrent()

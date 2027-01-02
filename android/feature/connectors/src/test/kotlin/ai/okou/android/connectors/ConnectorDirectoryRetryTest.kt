@@ -12,6 +12,7 @@ import ai.okou.android.requireRequest
 import ai.okou.android.toJsonResponse
 import ai.okou.android.withMockApiTransport
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -62,6 +63,7 @@ internal class ConnectorDirectoryRetryTest {
 
     private fun checkSync(
         response: (Int) -> MockResponse,
+        takeSyncDecision: suspend () -> ConnectorSyncDecision? = { null },
         check: suspend TestScope.(ConnectorDirectory, WorkspaceSnapshot, MockWebServer) -> Unit,
     ) = runTest {
         val cache =
@@ -83,7 +85,7 @@ internal class ConnectorDirectoryRetryTest {
                 }
             }
         withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            val directory = ConnectorService(transport) {}.directory
+            val directory = ConnectorService(transport, {}, takeSyncDecision).directory
             directory.startSync(
                 backgroundScope,
                 "user",
@@ -201,6 +203,30 @@ internal class ConnectorDirectoryRetryTest {
             assertEquals(expected, times)
             assertEquals(3, server.requestCount)
         }
+
+    @Test
+    fun pendingFrontierCannotHideTheNextPauseAndReturn() {
+        val frontier = CompletableDeferred<ConnectorSyncDecision>()
+        checkSync({ limited() }, { if (times.size == 1) frontier.await() else null }) { _, _, server
+            ->
+            checked.first { it == 1 }
+            advanceTimeBy(1_000)
+            foreground.value = false
+            advanceTimeBy(1_000)
+            foreground.value = true
+            checked.first { it == 2 }
+            advanceTimeBy(1_000)
+            foreground.value = false
+            advanceTimeBy(10_000)
+            assertEquals(2, server.requestCount)
+            foreground.value = true
+            runCurrent()
+            frontier.complete(ConnectorSyncDecision(true, true))
+            assertEquals(429, (failures.receive() as ApiFailure.Http).status)
+            assertEquals(listOf(0L, 9_000L, 20_000L), times)
+            repeat(3) { server.requireRequest("GET", path) }
+        }
+    }
 
     @Test
     fun teardownCancelsAParkedReadWithoutPublishingFailure() =
