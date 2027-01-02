@@ -139,7 +139,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(run.reasoningEffort
         ? { OKOU_REASONING_EFFORT: run.reasoningEffort }
         : {}),
-      ...(run.codexServiceTier
+      ...(framework === "codex" && run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
         : {}),
       ...(run.selectedImageModel === null

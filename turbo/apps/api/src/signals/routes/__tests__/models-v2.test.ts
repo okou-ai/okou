@@ -44,7 +44,6 @@ describe("GET /api/v2/models", () => {
         codex: { name: "Codex", version: pinned.codexCliVersion },
         claude: { name: "Claude Code", version: pinned.claudeCodeVersion },
         antigravity: { name: "Antigravity", version: pinned.agyVersion },
-        grok: { name: "Grok", version: pinned.grokVersion },
       },
       preference: {
         selectedModel: null,

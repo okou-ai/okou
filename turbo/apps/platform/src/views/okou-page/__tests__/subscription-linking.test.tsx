@@ -30,7 +30,11 @@ import {
 import { buildRunModel } from "./chat-model-builders.ts";
 import { findComposer } from "./chat-message-experience-test-helpers.ts";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
-import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
+import {
+  closeModelPanel,
+  findModelOption,
+  openModelPanel,
+} from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const subscriptionScopeNotice =
   "Your subscription is used only to run your tasks on your Okou cloud computer.";
@@ -360,20 +364,22 @@ const grokSession = Object.freeze({
   interval: 5,
 });
 
-test("connecting only Grok from the composer keeps the draft and removes unlinked shortcuts without adding a model", async () => {
+test("connecting Grok from the composer makes its models selectable without losing the draft", async () => {
   const approval = context.mocks.deferred<void>();
-  let connected = false;
-  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
-    return respond(200, {
-      modelProviders: connected ? [grokAccount] : [],
-    });
-  });
   context.mocks.api(grokDeviceAuthContract.start, ({ respond }) => {
     return respond(200, grokSession);
   });
   context.mocks.api(grokDeviceAuthContract.complete, async ({ respond }) => {
     await approval.promise;
-    connected = true;
+    context.mocks.data.personalModelProviders([grokAccount]);
+    context.mocks.data.availableRunModels([
+      buildRunModel({
+        model: "grok-4.7",
+        modelLabel: "Grok 4.7",
+        providerType: "grok",
+        modelProviderId: grokAccount.id,
+      }),
+    ]);
     return respond(200, { status: "complete" });
   });
   const composer = await home({
@@ -396,12 +402,14 @@ test("connecting only Grok from the composer keeps the draft and removes unlinke
   );
   approval.resolve();
   await screen.findByText("Grok connected");
-  await waitFor(() => {
-    expect(
-      screen.queryByLabelText("Use more models", { selector: "button" }),
-    ).toBeNull();
-  });
+  const panel = await openModelPanel("Okou");
+  click(await findModelOption("Grok 4.7", panel));
+  await composerModelTrigger("Grok 4.7");
+  await closeModelPanel();
   expect(composer).toHaveTextContent("Keep this draft");
+  expect(
+    screen.queryByLabelText("Use more models", { selector: "button" }),
+  ).toBeNull();
   expect(within(await accountMenu()).queryByText("Use more models")).toBeNull();
 });
 

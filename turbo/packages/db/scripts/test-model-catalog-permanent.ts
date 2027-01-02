@@ -145,7 +145,10 @@ export async function validatePermanentModelCatalogConstraints(
           constraint: "chk_model_routes_service_tiers",
         });
       }
-      await client.query(insertRoute, personalRoute(provider));
+      await client.query(
+        insertRoute,
+        personalRoute(provider, { 5: provider === "grok" ? ["fast"] : [] }),
+      );
     }
     await rejects(
       insertRoute,

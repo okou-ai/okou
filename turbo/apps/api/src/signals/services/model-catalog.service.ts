@@ -1,3 +1,4 @@
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   isBuiltInModelProviderType,
   isPersonalSubscriptionProviderType,
@@ -414,6 +415,7 @@ export function catalogSubscriptionUpstreamModel(
   catalog: ModelCatalog,
   model: string,
   subscriptionType: string,
+  tier?: CodexServiceTier,
 ): string | null {
   const [route] = catalogRoutesFor(
     catalog,
@@ -421,6 +423,13 @@ export function catalogSubscriptionUpstreamModel(
     subscriptionType,
     subscriptionType,
   );
+  // Grok Build selects Fast through the native model ID. Capture it before
+  // persisting the Run so the recorded upstream and CLI always agree.
+  if (subscriptionType === "grok" && tier === "fast") {
+    return route?.serviceTiers.includes("fast")
+      ? `${route.upstreamModel}-build-fast`
+      : null;
+  }
   return route?.upstreamModel ?? null;
 }
 

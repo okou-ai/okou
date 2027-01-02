@@ -8,6 +8,7 @@ import {
   type ModelSettings,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import type { V2ModelTier } from "@okouai/api-contracts/contracts/models";
 import type { CatalogRoute, ModelCatalog } from "./model-catalog.service";
 
 /**
@@ -127,6 +128,16 @@ export function catalogModelReasoningEffort(
   return catalogRouteDefaultEffort(catalog, model, providerType);
 }
 
+/** The picker uses priority for both Codex service and Grok's native Fast model. */
+export function routeSupportsTier(
+  route: Pick<CatalogRoute, "subscriptionType" | "serviceTiers">,
+  tier: V2ModelTier,
+): boolean {
+  const nativeTier =
+    route.subscriptionType === "grok" && tier === "priority" ? "fast" : tier;
+  return route.serviceTiers.includes(nativeTier);
+}
+
 export function isCatalogCodexServiceTierSupported(
   catalog: ModelCatalog,
   model: string | null | undefined,
@@ -134,7 +145,7 @@ export function isCatalogCodexServiceTierSupported(
   providerType?: string | null,
 ): boolean {
   return capabilityRoutes(catalog, model, providerType).some((route) => {
-    return route.serviceTiers.includes(tier === "fast" ? "priority" : tier);
+    return routeSupportsTier(route, tier === "fast" ? "priority" : tier);
   });
 }
 

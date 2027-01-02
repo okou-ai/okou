@@ -23,7 +23,8 @@ import { runModelCatalog } from "./run-model-catalog";
  *   themselves.
  * - `subscription_type` is set only for the personal subscription routes
  *   backed by a member's connected personal subscription.
- * - `service_tiers` lists optional tiers besides the implicit Standard tier.
+ * - `service_tiers` lists optional tiers besides Standard. Grok uses the
+ *   native Fast model variant, distinct from Codex priority service.
  * - `pricing_kind`/`pricing_provider` link a Built-in route to its
  *   `usage_pricing` rows, which remain the billing authority. No foreign key is
  *   possible because `usage_pricing` is keyed by category as well.
@@ -95,7 +96,7 @@ export const modelRoutes = pgTable(
       check("chk_model_routes_priority", sql`${table.priority} >= 0`),
       check(
         "chk_model_routes_service_tiers",
-        sql`${table.serviceTiers} <@ CASE WHEN ${table.subscriptionType} IS NULL THEN ARRAY['priority']::text[] WHEN ${table.subscriptionType} = 'codex-oauth-token' THEN ARRAY['priority', 'ultrafast']::text[] ELSE ARRAY[]::text[] END AND (${table.defaultServiceTier} IS NULL OR ${table.defaultServiceTier} = ANY(${table.serviceTiers}))`,
+        sql`${table.serviceTiers} <@ CASE WHEN ${table.subscriptionType} IS NULL THEN ARRAY['priority']::text[] WHEN ${table.subscriptionType} = 'grok' THEN ARRAY['fast']::text[] WHEN ${table.subscriptionType} = 'codex-oauth-token' THEN ARRAY['priority', 'ultrafast']::text[] ELSE ARRAY[]::text[] END AND (${table.defaultServiceTier} IS NULL OR ${table.defaultServiceTier} = ANY(${table.serviceTiers}))`,
       ),
       check(
         "chk_model_routes_efforts",
