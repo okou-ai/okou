@@ -222,10 +222,11 @@ one, visible without a notice when background refreshes fail together.
   then check whether an empty Inbox needs Projects or the Unread filter
   needs unread status. Keep other requests and server waits intact.
   If personal chats are visible but project information is unavailable,
-  offer `Retry` to reload only Projects. If another filter needs its own
-  first-load error, show the pending Projects action again when returning
-  to Chats. In any filter, offer `Retry` if the app
-  cannot refresh unread status after a successful `Mark all as read`.
+  offer `Retry` to reload only Projects. Show the pending action on return
+  to Chats if Projects failed to load while a conversation was open or
+  another filter showed its own first-load error.
+  In any filter, offer `Retry` if the app cannot refresh unread status
+  after a successful `Mark all as read`.
   Keep that offer across filter changes until dismissal, recovery or leaving
   the list. This `Retry` checks only unread status. If the check fails again,
   offer `Retry` immediately. If the action itself fails, show only its error.
@@ -278,6 +279,5 @@ for confirmed changes.
 - Fail chat, Project and unread refreshes together with populated and empty
   results. Verify quiet recovery and that a failed action still gets feedback.
   Undo disappears when the corresponding change no longer applies.
-- On Android, retry missing Projects and unread confirmation while the chat
-  list is rate limited. Switch filters and verify each retry updates only its
-  own data, the list keeps its place and the write runs once.
+- On Android, check that retrying Projects or unread status preserves the
+  list position and filter without repeating `Mark all as read`.

@@ -918,11 +918,11 @@ internal class ProjectListOwner(
 
     fun refresh(reportFailure: Boolean = true) {
         if (current() && projectsJob?.isActive != true) {
-            val feedbackScope = visibleListFeedbackScope().takeIf { reportFailure }
             state =
                 state.copy(
                     phase = ChatReadPhase.Loading,
                     skeletonStartedAt = markContentReadStart(),
+                    refreshFailureOrder = null,
                 )
             projectsJob = scope.launch {
                 try {
@@ -1029,17 +1029,11 @@ internal class ProjectListOwner(
                                     source = source,
                                     phase = ChatReadPhase.Failed,
                                     skeletonStartedAt = null,
+                                    // The Inbox can still need its first snapshot when the
+                                    // read finishes behind an open conversation.
                                     refreshFailureOrder =
-                                        if (
-                                            source == null &&
-                                                feedbackScope != null &&
-                                                feedbackScope === visibleListFeedbackScope()
-                                        )
-                                            nextPaneFeedbackOrder()
-                                        else
-                                            snapshot.refreshFailureOrder.takeUnless {
-                                                collectionMissing
-                                            },
+                                        if (reportFailure && source == null) nextPaneFeedbackOrder()
+                                        else null,
                                 )
                             if (collectionMissing) {
                                 // Keep the confirmed checkpoint for catch-up and rename receipts.

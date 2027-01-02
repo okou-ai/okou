@@ -1866,6 +1866,10 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
                 reject(snapshot, IOException("offline"), settle = true)
                 assertEquals(Phase.Failed, model.state.projectsPhase)
                 assertEquals("Personal chat", model.singleThread.title)
+                assertNotNull(model.state.projectList.refreshFailureOrder)
+                model.listPaneVisibilityChanged(false)
+                model.listPaneVisibilityChanged(true)
+                assertNull(model.state.projectList.refreshFailureOrder)
             }
         } finally {
             snapshot.cancel()
