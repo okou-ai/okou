@@ -35,6 +35,7 @@ export function readBuildTemplateCliVersions(): Promise<{
   readonly claudeCodeVersion: string;
   readonly codexCliVersion: string;
   readonly agyVersion: string;
+  readonly grokVersion: string;
 }>;
 
 export function readCliVersions(): Promise<{

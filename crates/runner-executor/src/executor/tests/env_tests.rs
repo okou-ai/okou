@@ -92,6 +92,14 @@ fn pi_context_for_test() -> ExecutionContext {
 }
 
 #[test]
+fn direct_grok_cli_does_not_enable_a_fallback_primary_agent() {
+    let mut context = minimal_context();
+    context.cli_agent_type = "grok".into();
+    let error = validate_context_for_test(&context).unwrap_err();
+    assert_eq!(error, "Grok is not supported as a primary agent");
+}
+
+#[test]
 fn effective_cli_framework_matches_guest_agent_fallback_semantics() {
     for (value, framework) in [
         ("claude-code", EffectiveCliFramework::ClaudeCode),

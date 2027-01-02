@@ -45,6 +45,7 @@ mod event_delivery;
 #[cfg(test)]
 mod event_delivery_budget_tests;
 mod exec_boundary;
+pub(crate) mod grok;
 mod heartbeat_monitor;
 mod jsonl_result;
 mod line_reader;
