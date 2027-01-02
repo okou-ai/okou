@@ -16,7 +16,9 @@ use guest_agent::http::HttpClient;
 use guest_agent::paths::GuestPaths;
 use guest_agent::session_metadata::{SessionMetadataStore, SessionSource};
 use guest_agent_tests as common;
-use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
+use guest_contracts::diagnostics::{
+    CliObservedExitDiagnostic, CliTerminationReason, FailureReason,
+};
 use tokio_util::sync::CancellationToken;
 
 const RUN: &str = "cc8ec675-4a68-4bf1-af0d-a3be79807935";
@@ -54,6 +56,14 @@ async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> 
 #[tokio::test]
 async fn grok_queues_follow_ups_and_delivers_cancellation() -> TestResult {
     for mode in ["steer", "cancel", "cancel-steer"] {
+        exercise(mode).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_classifies_only_explicit_model_rejections_at_startup() -> TestResult {
+    for mode in ["unavailable", "startup-error", "prompt-exit"] {
         exercise(mode).await?;
     }
     Ok(())
@@ -206,9 +216,9 @@ async fn exercise(mode: &str) -> TestResult {
         })
         .await?;
     controlled?;
-    if let Some(failure) =
-        guest_agent::failure_diagnostics::select_cli_failure(&config, metadata.captured(), &result)
-    {
+    let run_failure =
+        guest_agent::failure_diagnostics::select_cli_failure(&config, metadata.captured(), &result);
+    if let Some(failure) = &run_failure {
         assert_eq!(
             failure
                 .diagnostic
@@ -288,6 +298,7 @@ async fn exercise(mode: &str) -> TestResult {
             assert!(saved.contains("Hello"));
         }
         assert_eq!(result.exit_code, 0);
+        assert!(run_failure.is_none());
         assert_eq!(
             result.jsonl_result.unwrap().status,
             JsonlResultStatus::Success
@@ -335,6 +346,7 @@ async fn exercise(mode: &str) -> TestResult {
         let diagnostic = result.failure_diagnostic.unwrap();
         assert!(!diagnostic.message.contains("private"));
         let expected = match mode {
+            "unavailable" => Some(FailureReason::UnsupportedModel),
             "auth" => Some(FailureReason::InvalidCredentials),
             "credits" => Some(FailureReason::ProviderInsufficientCredits),
             "restricted" => Some(FailureReason::ProviderModelRestricted),
@@ -349,6 +361,22 @@ async fn exercise(mode: &str) -> TestResult {
             _ => None,
         };
         assert_eq!(diagnostic.failure_reason, expected, "{mode}");
+        let failure = run_failure.ok_or("missing Grok run failure")?;
+        assert_eq!(failure.diagnostic.failure_reason, expected, "{mode}");
+        let terminal = events.last().ok_or("missing Grok terminal event")?;
+        assert_eq!(terminal["result"], failure.message, "{mode}");
+        match expected {
+            Some(reason) => assert_eq!(terminal["failureReason"], reason.as_str(), "{mode}"),
+            None => assert!(terminal.get("failureReason").is_none(), "{mode}"),
+        }
+        if matches!(mode, "unavailable" | "startup-error" | "prompt-exit") {
+            assert_eq!(grok.join("prompted").exists(), mode == "prompt-exit");
+            assert_eq!(
+                failure.diagnostic.cli_observed_exit,
+                Some(CliObservedExitDiagnostic::from_exit_code(1))
+            );
+            assert!(!failure.message.contains("allowed_models"));
+        }
     }
     Ok(())
 }

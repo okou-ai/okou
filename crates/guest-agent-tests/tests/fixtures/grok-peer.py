@@ -12,6 +12,10 @@ mode = os.environ["GROK_TEST_MODE"]
 session = "01a2d534-a687-7371-b877-0c26c709fb84"
 sessions = home / "sessions" / "%2Fhome%2Fuser%2Fworkspace"
 previous = "01a2d5e2-5188-7ba0-be83-bb1f082a9c27"
+model_error = (
+    "None of your models are allowed by allowed_models. "
+    "Broaden it or remove it from your config, then restart."
+)
 
 
 def send(**message):
@@ -70,6 +74,17 @@ for line in sys.stdin:
     method, params = msg["method"], msg["params"]
     if method == "initialize":
         assert params["protocolVersion"] == 1
+        if mode == "unavailable":
+            print("private account details", file=sys.stderr)
+            print(f"    {model_error}", file=sys.stderr)
+            sys.exit(1)
+        if mode == "startup-error":
+            print(
+                f"ERROR ignoring config reload: allowed_models excludes all models error={model_error}",
+                file=sys.stderr,
+            )
+            print("private configuration error", file=sys.stderr)
+            sys.exit(1)
         send(
             id=msg["id"],
             result={
@@ -143,6 +158,9 @@ for line in sys.stdin:
             (home / "ready").touch()
         elif mode == "eof":
             sys.exit(0)
+        elif mode == "prompt-exit":
+            print(model_error, file=sys.stderr)
+            sys.exit(1)
         elif mode == "event-id":
             text("invalid", "unsequenced")
             complete(first)

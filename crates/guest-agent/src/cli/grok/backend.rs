@@ -29,6 +29,9 @@ use crate::error::AgentError;
 use crate::paths::CANONICAL_WORKING_DIR;
 use crate::workload_containment::WorkloadContainment;
 
+const NO_ALLOWED_MODELS: &str = "None of your models are allowed by allowed_models. \
+    Broaden it or remove it from your config, then restart.";
+
 fn launch(
     runtime: &CliRuntimeConfig<'_>,
     model: &str,
@@ -257,7 +260,23 @@ impl Session<'_> {
             Err(TurnError::Acp(AcpError::Rpc { error, .. })) => Some(rpc_failure(&error)),
             Err(TurnError::Acp(AcpError::ChildExited { status, .. })) => {
                 observed = cli_exit_summary_from_status(&status).1;
-                Some(failure("Grok exited without a terminal result", None))
+                // Nonfatal config reload logs can quote the same error inline.
+                if self.messages.session.is_empty()
+                    && status.code().is_some_and(|code| code != 0)
+                    && self
+                        .client
+                        .drain_stderr_tail()
+                        .await
+                        .iter()
+                        .any(|line| line.trim() == NO_ALLOWED_MODELS)
+                {
+                    Some(failure(
+                        "The selected Grok model is unavailable",
+                        Some(FailureReason::UnsupportedModel),
+                    ))
+                } else {
+                    Some(failure("Grok exited without a terminal result", None))
+                }
             }
             Err(TurnError::Acp(error)) => return Err(error.into()),
         };
