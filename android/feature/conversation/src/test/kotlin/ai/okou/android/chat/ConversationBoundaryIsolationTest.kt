@@ -228,7 +228,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                     )
                 }
             }
-            compose.waitUntil("Options check to start", 5_000) { actions.entered.isCompleted }
+            waitIdle("Options check to start", 5_000) { actions.entered.isCompleted }
             if (folded) awaitLabel("Short answer").assertIsDisplayed()
             onIdle { assertNull(bridge.followup) }
             if (layouts != null) {
@@ -324,7 +324,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                     )
                 }
             }
-            compose.waitUntil("linked step to start formatting", 5_000) {
+            waitIdle("linked step to start formatting", 5_000) {
                 actions.entered.isCompleted
             }
             desc(str(R.string.history_loading)).assertIsDisplayed()
@@ -413,7 +413,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                     )
                 }
             }
-            compose.waitUntil("both reply bodies to start formatting", 5_000) {
+            waitIdle("both reply bodies to start formatting", 5_000) {
                 answerLinks.entered.isCompleted && stepLinks.entered.isCompleted
             }
             if (stepFinishesFirst) {
@@ -525,7 +525,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
             }
             awaitLabel(preview.text).assertIsDisplayed()
             history.complete(Unit)
-            compose.waitUntil("off-main reply formatting to start", 5_000) {
+            waitIdle("off-main reply formatting to start", 5_000) {
                 actions.entered.isCompleted
             }
             text(preview.text).assertIsDisplayed()
@@ -573,7 +573,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                 model.open(testConfirmedChat(), refreshIfSame = true)
                 link = ConversationLinkPosition(destination = target)
             }
-            compose.waitUntil("off-main reply formatting to start", 5_000) {
+            waitIdle("off-main reply formatting to start", 5_000) {
                 actions.entered.isCompleted
             }
             text("First reply").assertIsDisplayed()
