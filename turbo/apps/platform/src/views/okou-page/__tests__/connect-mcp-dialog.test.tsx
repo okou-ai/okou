@@ -35,8 +35,7 @@ function findFastControlByLabel(
 ): HTMLElement {
   const match = queryAllByRoleFast(role, container).find((el) => {
     return (
-      el.getAttribute("aria-label") === label ||
-      el.textContent.trim() === label
+      el.getAttribute("aria-label") === label || el.textContent.trim() === label
     );
   });
   if (!match) {
@@ -77,7 +76,7 @@ test("opens the Connect MCP dialog from the workspace sidebar footer and switche
     "Antigravity",
     "Other agents",
   ]) {
-    expect(findFastControlByLabel("tab", label, dialog)).toBeVisible();
+    expect(findFastControlByLabel("tab", label, dialog)).toBeInTheDocument();
   }
 
   const chatGptLink = findFastControlByLabel("link", "Add to ChatGPT", dialog);

@@ -332,7 +332,7 @@ export function ConnectMcpDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent maxWidth={640} contentClassName="p-0">
-        <div className="relative aspect-video w-full overflow-hidden border-b border-border bg-white">
+        <div className="relative aspect-video w-full overflow-hidden border-b border-border bg-[#ffffff]">
           <video
             src={mcpHeroDemoVideo}
             poster={mcpHeroDemoPoster}
@@ -377,7 +377,7 @@ export function ConnectMcpDialog() {
             >
               <TabsList
                 variant="plain"
-                className="flex h-auto w-full justify-start gap-0 overflow-x-auto rounded-none border-b border-border px-2"
+                className="flex h-auto w-full flex-wrap justify-start gap-0 rounded-none border-b border-border px-2"
                 aria-label={t(($) => {
                   return $.mcpConnect.clientsLabel;
                 })}
