@@ -1,6 +1,6 @@
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import { imageModelPreferenceFieldsFor } from "@okouai/api-contracts/contracts/image-models";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
@@ -302,7 +302,7 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   } as const;
   let preference: UserModelPreferenceResponse = stale;
   let reads = 0;
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     reads += 1;
     return respond(200, {
       ...buildMockV2ModelsResponse(),

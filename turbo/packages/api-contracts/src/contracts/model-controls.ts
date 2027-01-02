@@ -12,7 +12,7 @@ import {
 import { runModelsMainContract } from "./run-models";
 import { thirdPartySubscriptionsMainContract } from "./third-party-subscriptions";
 
-// Same operations, with the full provider set for CLI and scoped MCP readers.
+// Full provider set for CLI and scoped MCP readers, plus Web's model list.
 // Consolidate with the installed session contracts once supported native
 // readers accept these enums (#61769, #61895, #61896).
 const { get } = personalSubscriptionsContract;

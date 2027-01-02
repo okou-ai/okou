@@ -48,10 +48,7 @@ type AssistantErrorRecoveryKind =
   | "autonomy-budget-exhausted";
 type AssistantErrorRecoveryWindow =
   "five-hour" | "weekly" | "model" | "unknown";
-type SubscriptionResetWindow = Exclude<
-  AssistantErrorRecoveryWindow,
-  "model" | "unknown"
->;
+type SubscriptionResetWindow = "five-hour" | "weekly" | "monthly";
 
 type AssistantErrorRecoveryFramework = ModelProviderFramework | "antigravity";
 
@@ -301,6 +298,7 @@ function exhaustedUsageWindows(
   const windows = [
     { limitWindow: "five-hour" as const, value: usage.fiveHour },
     { limitWindow: "weekly" as const, value: usage.weekly },
+    { limitWindow: "monthly" as const, value: usage.monthly },
   ];
   return windows.flatMap(({ limitWindow, value }) => {
     return isUsageWindowExhausted(value)
@@ -520,7 +518,11 @@ function recoveryForAccount(
   return {
     ...classified,
     personalSubscription,
-    accountLabel: provider?.accountEmail ?? provider?.workspaceName ?? null,
+    accountLabel:
+      provider?.accountEmail ??
+      provider?.accountLabel ??
+      provider?.workspaceName ??
+      null,
     resetWindows: providerSubscriptionResets(provider, classified.limitWindow),
     actions: {
       tryAgain:

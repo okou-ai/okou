@@ -295,8 +295,21 @@ test("a linked Grok account leaves other subscriptions usable while its route is
     (await accept(installed.list({ headers }), [200])).body.subscriptions,
   ).toMatchObject([{ id: claude.id }]);
   const model = "grok-4.7";
-  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
-  const models = (await accept(v2.list({ headers }), [200])).body;
+  const web = setupApp({ context, routes: modelsV2Routes })(
+    modelControlsContract,
+  );
+  const list = async () => {
+    return (
+      await accept(
+        web.models({ headers, extraHeaders: { "X-Client-Type": "App" } }),
+        [200],
+      )
+    ).body;
+  };
+  const models = await list();
+  expect(models.models).not.toContainEqual(
+    expect.objectContaining({ provider: "grok" }),
+  );
   expect(models.preference.selectedModel).toBe(existing);
   expect(models.preference.modelSettings).toStrictEqual({
     [existing]: { effort: "high" },
@@ -317,7 +330,7 @@ test("a linked Grok account leaves other subscriptions usable while its route is
   );
   const chat = createChatFilesBddApi(context);
   await chat.requestCreateThread(actor, { model }, [400]);
-  const current = (await accept(v2.list({ headers }), [200])).body.preference;
+  const current = (await list()).preference;
   expect(current).toStrictEqual(models.preference);
 
   const thread = await chat.createThread(actor, { model: null });
@@ -347,9 +360,7 @@ test("a linked Grok account leaves other subscriptions usable while its route is
     fixture.accounts.delete({ headers, params: { id: account.id } }),
     [204],
   );
-  expect(
-    (await accept(v2.list({ headers }), [200])).body.preference,
-  ).toStrictEqual(current);
+  expect((await list()).preference).toStrictEqual(current);
 });
 
 test("grok-device-auth-002 preserves slow_down across polls and ends denied sessions", async () => {

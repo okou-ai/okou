@@ -316,11 +316,6 @@ function usePlanGroupTitle() {
   const { t } = useTranslation();
   const providerClis = useLastResolved(userModels$)?.providerClis;
   return (type: SubscriptionLinkingProvider) => {
-    if (type === "grok") {
-      return t(($) => {
-        return $.settings.models.personal.grokGroup;
-      });
-    }
     const cli = providerClis?.[subscriptionTypeToV2ModelProvider(type)];
     if (cli) {
       return `${cli.name} ${cli.version}`;
@@ -339,6 +334,11 @@ function usePlanGroupTitle() {
       case "antigravity": {
         return t(($) => {
           return $.settings.models.personal.antigravityGroup;
+        });
+      }
+      case "grok": {
+        return t(($) => {
+          return $.settings.models.personal.grokGroup;
         });
       }
     }

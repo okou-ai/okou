@@ -122,7 +122,7 @@ const loadIntegrationModelRecovery$ = command(
       ].includes(event.payload?.error ?? "") ||
         (event.payload?.error === "conflict" &&
           isModelAdmissionConflictMessage(event.payload.content ?? "")) ||
-        /(?:personal subscription|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
+        /(?:personal subscription|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI|Grok))/iu.test(
           event.payload?.content ?? "",
         ));
     if (

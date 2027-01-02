@@ -22,7 +22,7 @@ import {
   antigravityAccount,
   providerGroup,
 } from "./personal-account-settings-fixtures.ts";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 
 const context = testContext();
@@ -260,7 +260,7 @@ test("closing before submitting the Google redirect keeps retry available with t
 test("the composer shows CLI names and versions for linked and unlinked groups and the Google icon for Gemini", async () => {
   const account = antigravityAccount();
   context.mocks.data.personalModelProviders([account]);
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: null,
@@ -353,7 +353,7 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
       modelProviders: [antigravityAccount({ needsReconnect })],
     });
   });
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: "gemini-4-neon",

@@ -1,5 +1,5 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -75,7 +75,7 @@ test("chat-run-composer-004 submits the full launch board with the Auto message"
       submitted.resolve(body.userMessage);
     },
   });
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: null,

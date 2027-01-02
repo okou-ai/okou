@@ -1,5 +1,5 @@
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -171,7 +171,7 @@ test("chat-composer-model-panel-003 the model panel groups linked models and lis
 });
 
 test("the composer trigger displays shortName while the panel list keeps the full model name", async () => {
-  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, ({ respond }) => {
     return respond(200, {
       preference: {
         selectedModel: "gemini-4-neon",
@@ -322,7 +322,7 @@ async function openComposer(fast = false) {
 async function holdRefresh() {
   const gate = context.mocks.deferred<void>(),
     arrived = context.mocks.deferred<void>();
-  context.mocks.api(modelsV2Contract.list, async ({ respond }) => {
+  context.mocks.api(modelControlsContract.models, async ({ respond }) => {
     arrived.resolve();
     await gate.promise;
     return respond(500, {

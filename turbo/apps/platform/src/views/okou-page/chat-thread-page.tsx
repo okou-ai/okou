@@ -3597,9 +3597,17 @@ function assistantRecoveryResetTexts(
     return [
       i18n.t(
         ($) => {
-          return window.limitWindow === "five-hour"
-            ? $.chat.errors.recovery.fiveHourReset
-            : $.chat.errors.recovery.weeklyReset;
+          switch (window.limitWindow) {
+            case "five-hour": {
+              return $.chat.errors.recovery.fiveHourReset;
+            }
+            case "weekly": {
+              return $.chat.errors.recovery.weeklyReset;
+            }
+            case "monthly": {
+              return $.chat.errors.recovery.monthlyReset;
+            }
+          }
         },
         { time },
       ),

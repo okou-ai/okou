@@ -14,8 +14,6 @@ import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { command, type Computed } from "ccstate";
 import { isRuntimeModelProviderType } from "../../lib/model-provider-config";
-import { supportsFullProviderSet } from "./personal-subscription-read";
-import type { AuthTokenType } from "../../types/auth";
 
 import {
   memberModelRouteContext,
@@ -156,15 +154,15 @@ function buildSubscriptionV2Models(
   return items;
 }
 
-export function listV2Models(
-  identity$: Computed<
-    MemberModelRouteIdentity & { readonly tokenType: AuthTokenType }
-  >,
-) {
+export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
   const member$ = memberModelRouteContext(identity$);
 
   return command(
-    async ({ get, set }, signal: AbortSignal): Promise<V2ModelsResponse> => {
+    async (
+      { get, set },
+      fullProviderSet: boolean,
+      signal: AbortSignal,
+    ): Promise<V2ModelsResponse> => {
       const params = get(identity$);
       const catalog = await get(modelCatalog$);
       signal.throwIfAborted();
@@ -190,12 +188,10 @@ export function listV2Models(
         providerClis: SUBSCRIPTION_CLIS,
       };
 
-      // A new Runner can ship before installed clients understand its provider.
-      const full = supportsFullProviderSet(params.tokenType);
       const eligible = member.subscriptions.filter((subscription) => {
         return (
           isRuntimeModelProviderType(subscription.type) &&
-          (full ||
+          (fullProviderSet ||
             publishedV2ModelProviderSchema.safeParse(
               subscriptionTypeToV2ModelProvider(subscription.type),
             ).success)
