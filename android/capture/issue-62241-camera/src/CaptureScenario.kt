@@ -8,6 +8,9 @@ import android.content.ContextWrapper
 import android.net.Uri
 import android.os.Debug
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -36,7 +40,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
-private fun now() = System.nanoTime()
+private fun now() = SystemClock.elapsedRealtimeNanos()
 
 private fun allocated() = Debug.getRuntimeStat("art.gc.bytes-allocated")?.toLongOrNull() ?: 0L
 
@@ -79,7 +83,7 @@ private class Trial(val index: Int, val stall: Long) {
             presented.firstOrNull { it >= from }?.let { ms(it - origin) }
         Log.i(
             "CaptureTiming",
-            "trial=$index stall=$stall mainIo=$mainIo handoff=${ms(handoff-tap)} cpu=${ms(mainCpu)} allocated=$allocatedBytes commit=${ms(firstCommit-tap)} ready=${ms(recovered-cancel)} present=${present(firstCommit,tap)} readyPresent=${present(recovered,cancel)}",
+            "trial=$index tap=$tap cancel=$cancel stall=$stall mainIo=$mainIo handoff=${ms(handoff-tap)} cpu=${ms(mainCpu)} allocated=$allocatedBytes commit=${ms(firstCommit-tap)} ready=${ms(recovered-cancel)} present=${present(firstCommit,tap)} readyPresent=${present(recovered,cancel)}",
         )
     }
 }
@@ -125,6 +129,8 @@ private class Camera(context: Context) : ContextWrapper(context), ActivityResult
     fun frame(view: View, busy: Boolean) {
         val t = trial
         if (t.tap == 0L) return
+        Trace.beginSection("camera-${t.index}-$busy")
+        Trace.endSection()
         view.viewTreeObserver.registerFrameCommitCallback {
             if (busy && t.firstCommit == 0L) {
                 t.firstCommit = now()
@@ -211,6 +217,28 @@ class CaptureScenario : DraftComposerFixture {
                         }
                     }
                     nav.await(By.pkg(pkg).textContains(draft))
+                    val (read, write) =
+                        instrumentation.uiAutomation.executeShellCommandRw(
+                            "perfetto --txt -c - -o -",
+                        )
+                    val stream = ParcelFileDescriptor.AutoCloseInputStream(read)
+                    onCleanup { stream.close() }
+                    ParcelFileDescriptor.AutoCloseOutputStream(write).use {
+                        it.write(
+                            """
+                            duration_ms: 18000
+                            buffers { size_kb: 8192 }
+                            data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+                            data_sources { config { name: "linux.ftrace" ftrace_config {
+                                atrace_apps: "$pkg"
+                                atrace_categories: "gfx"
+                                atrace_categories: "view"
+                            } } }
+                        """
+                                .trimIndent()
+                                .toByteArray(),
+                        )
+                    }
                     val layer =
                         device
                             .executeShellCommand("dumpsys SurfaceFlinger --list")
@@ -219,7 +247,7 @@ class CaptureScenario : DraftComposerFixture {
                                 it.contains("ComponentActivity") &&
                                     it.contains(pkg) &&
                                     !it.contains("'") &&
-                                    it.contains("BLAST")
+                                    !it.contains("InputSink")
                             }
                     for (i in 0..11) {
                         val t =
@@ -266,6 +294,7 @@ class CaptureScenario : DraftComposerFixture {
                         t.report(presented)
                     }
                     ScreenCapture.takeScreenshot("restored.png")
+                    TestStorage().openOutputFile("camera.perfetto-trace").use { stream.copyTo(it) }
                 }
             }
         }
