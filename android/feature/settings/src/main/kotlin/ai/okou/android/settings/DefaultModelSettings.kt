@@ -159,6 +159,7 @@ class DefaultModelSettings(
     private var composerOptionsVisible = false
     private var conversationVisible = false
     private var saving: Job? = null
+    private var inFlight: DefaultModelPreferenceUpdate? = null
 
     private val restore = scope.launch {
         if (!authorized()) return@launch
@@ -471,6 +472,17 @@ class DefaultModelSettings(
 
     private fun canSave(): Boolean = authorized() && mutable.value.pending != null
 
+    private fun DefaultModelState.rollBackSave() =
+        copy(save = null, saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack))
+
+    private fun DefaultModelState.excludesPendingModel(): Boolean {
+        val id = pending?.selectedModel ?: return false
+        return options != null && options.selectableChoice(id) == null
+    }
+
+    private fun DefaultModelState.dropExcludedSave(): DefaultModelState =
+        if (pending != inFlight && excludesPendingModel()) rollBackSave() else this
+
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
         while (canSave()) {
@@ -480,36 +492,47 @@ class DefaultModelSettings(
                     canWrite = authorized,
                     isSuperseded = { mutable.value.save !== save },
                     awaitSuperseded = { state.first { it.save !== save } },
-                    onError = { error -> reportCatalogError(error, callerJob) },
+                    onError = { error ->
+                        reportCatalogError(error, callerJob)
+                        // A failed request may have lost eligibility while it was in flight.
+                        mutable.value = mutable.value.dropExcludedSave()
+                    },
                 ) {
                     val current = mutable.value
                     if (!authorized() || current.save !== save) return@attemptCoalescedWrite
                     // The catalog can change while this save is queued or waiting to retry.
+                    if (current.excludesPendingModel()) {
+                        mutable.value = current.rollBackSave()
+                        return@attemptCoalescedWrite
+                    }
                     val supported = save.withSupportedOptions(current.selected)
                     if (supported !== save) {
                         save = supported
                         mutable.value = current.copy(save = save)
                     }
-                    val request = save.request
-                    val remote = service.updateDefaultModelPreference(request)
-                    currentCoroutineContext().ensureActive()
-                    if (authorized()) applySaveResponse(request, remote)
+                    dispatch(save.request)
                 }
             if (
                 outcome is CoalescedWriteAttempt.Rejected ||
                     outcome is CoalescedWriteAttempt.Unresolved
             ) {
                 val current = mutable.value
-                if (current.save === save) {
-                    mutable.value =
-                        current.copy(
-                            save = null,
-                            saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack),
-                        )
-                }
+                if (current.save === save) mutable.value = current.rollBackSave()
             }
         }
         synchronizeAfterSessionFailure(callerJob)
+    }
+
+    private suspend fun dispatch(request: DefaultModelPreferenceUpdate) {
+        // A refreshed catalog can retire a queued edit, but cannot decide this request's outcome.
+        inFlight = request
+        try {
+            val response = service.updateDefaultModelPreference(request)
+            currentCoroutineContext().ensureActive()
+            if (authorized()) applySaveResponse(request, response)
+        } finally {
+            if (inFlight === request) inFlight = null
+        }
     }
 
     private fun applySaveResponse(
@@ -517,13 +540,14 @@ class DefaultModelSettings(
         response: DefaultModelPreference,
     ) {
         val current = mutable.value
-        val latest = checkNotNull(current.save)
-        val fulfilled = latest.request == request
+        val latest = current.save
         val record = checkNotNull(current.record)
         val accepted = acceptPreference(response, saveSinceRead = false)
         if (accepted) confirmedSaves++
         val nextSave =
-            if (fulfilled) null else latest.afterConfirmed(request.modelSettingsPatch, accepted)
+            latest
+                ?.takeUnless { it.request == request }
+                ?.afterConfirmed(request.modelSettingsPatch, accepted)
         publishConfirmed(
             if (accepted) record.confirm(request, response) else record,
             current.copy(save = nextSave),
@@ -546,7 +570,7 @@ class DefaultModelSettings(
                     ?.takeIf { it.confirmed.selectedModel == selectedModel }
                     ?.confirmedLabel
         val updated = record.copy(confirmedLabel = label)
-        mutable.value = state.copy(record = updated)
+        mutable.value = state.copy(record = updated).dropExcludedSave()
         if (updated != state.record) store.save(identity, updated)
     }
 

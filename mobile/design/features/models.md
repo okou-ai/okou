@@ -44,7 +44,9 @@ Grok mark and CLI label only when returned in the catalog. Use each model’s
 availability, effort and speed options.
 
 Save changes immediately with the panel open. Keep the pending selection
-visible. Revert only failed edits with feedback in the panel or at the source.
+visible while choices refresh. If the updated list removes or restricts a
+model before it can be saved as the default, restore the last confirmed
+default. Revert only failed edits with feedback in the panel or at the source.
 If the focused picker disappears move focus to `Model` or Back.
 
 **iOS** places the mark before the mic outside one-line mode and recording. Use
@@ -228,7 +230,8 @@ Replace both chart and breakdown with
 
 - Check restricted and reconnectable choices, effort restoration and Fast cost
   labels.
-- Check independent defaults and drafts, dismissal and failed save recovery.
+- Check independent defaults and drafts, dismissal and failed save recovery,
+  including a pending default that becomes unavailable.
 - Verify account selection, identity changes, reconnect and disconnect with
   new connections enabled and disabled.
 - Check accessible feedback for expired and rejected codes. Verify that a

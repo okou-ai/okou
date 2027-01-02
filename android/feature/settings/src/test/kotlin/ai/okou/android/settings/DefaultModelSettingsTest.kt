@@ -94,6 +94,185 @@ internal abstract class DefaultModelSettingsTestFixture {
         )
 }
 
+internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture() {
+    private val claude = DefaultModelPreferenceUpdate(CLAUDE, null)
+    private val fastUltra =
+        DefaultModelPreferenceUpdate(
+            GPT,
+            ModelServiceTier.PRIORITY,
+            ModelSettingsPatch(GPT, Effort.ULTRA),
+        )
+
+    @Test fun removedModelStopsRetrying() = checkExcluded { onlyAuto = true }
+
+    @Test fun restrictedModelStopsRetrying() = checkExcluded { planRestricted = true }
+
+    @Test
+    fun restrictionDuringTheRequestStopsRetriesOnceTheRejectionArrives() =
+        checkExcluded(holdResponse = true) { planRestricted = true }
+
+    private fun checkExcluded(
+        holdResponse: Boolean = false,
+        change: DefaultModelApiFixture.() -> Unit,
+    ) = withDefaultModel { api, fixture ->
+        val initial = api.service.userModels()
+        fixture.change()
+        val refreshed = api.service.userModels()
+        val response = if (holdResponse) gate() else null
+        val writes = mutableListOf<Pair<Long, DefaultModelPreferenceUpdate>>()
+        var reads = 0
+        val service =
+            api.service
+                .onModels { if (++reads == 1) initial else refreshed }
+                .onUpdate {
+                    writes += currentTime to it
+                    response?.await()
+                    throw httpError(429, retryAfter = 9)
+                }
+        val m = model(api, service = service) { assertEquals(429, (it as ApiFailure.Http).status) }
+        val _ = m.openWithModels()
+        runStep { m.select(CLAUDE) }
+        advanceTimeBy(1_000)
+        runStep { m.invalidateRealtime(true) }
+        if (response != null) {
+            assertEquals(claude, m.ui.pending)
+            runStep { response.complete(Unit) }
+        }
+        val afterRefresh = m.ui
+        advanceAndRun(18_000)
+        assertEquals(listOf(0L to claude), writes)
+        assertEquals(2, reads)
+        assertNull(afterRefresh.pending)
+        assertEquals(GPT, afterRefresh.selectedModel)
+        assertEquals(Notice.SaveRolledBack, afterRefresh.saveFeedback?.value)
+    }
+
+    @Test fun eligibleModelKeepsItsOptionsAndRetryDeadline() = checkRetry(fastUltra) {}
+
+    @Test
+    fun reconnectableModelRemainsEligible() = checkRetry(fastUltra) { reconnectRequired = true }
+
+    @Test
+    fun retryDropsUnsupportedSpeedAndKeepsEffort() =
+        checkRetry(fastUltra.copy(serviceTier = null)) { gptFastAvailable = false }
+
+    @Test
+    fun retryDropsUnsupportedEffortAndKeepsSpeed() =
+        checkRetry(fastUltra.copy(modelSettingsPatch = null)) { gptUltraAvailable = false }
+
+    @Test
+    fun temporaryEvictionKeepsTheExplicitModelAndValidatedEffort() =
+        checkRetry(fastUltra.copy(serviceTier = null), refresh = null)
+
+    private fun checkRetry(
+        retry: DefaultModelPreferenceUpdate,
+        refresh: (DefaultModelApiFixture.() -> Unit)?,
+    ) = withDefaultModel { api, fixture ->
+        fixture.gptUltraAvailable = true
+        var catalog = api.service.userModels()
+        val refreshed = refresh?.let { change ->
+            fixture.change()
+            api.service.userModels()
+        }
+        val writes = mutableListOf<Pair<Long, DefaultModelPreferenceUpdate>>()
+        val service =
+            api.service
+                .onModels { catalog }
+                .onUpdate {
+                    writes += currentTime to it
+                    if (writes.size == 1) throw httpError(429, retryAfter = 9)
+                    api.service.updateDefaultModelPreference(it)
+                }
+        val m = model(api, service = service) { assertEquals(429, (it as ApiFailure.Http).status) }
+        val _ = m.openWithModels()
+        runStep {
+            m.effort(Effort.ULTRA)
+            m.fast(true)
+        }
+        advanceTimeBy(1_000)
+        if (refreshed == null) m.evictCatalogOptions()
+        else {
+            catalog = refreshed
+            runStep { m.invalidateRealtime(true) }
+        }
+        advanceAndRun(8_000)
+        val saved = m.awaitSettled()
+        assertEquals(listOf(0L to fastUltra, 9_000L to retry), writes)
+        assertNull(saved.saveFeedback)
+        assertEquals(retry.serviceTier, saved.record?.confirmed?.serviceTier)
+        assertEquals(
+            retry.modelSettingsPatch?.effort,
+            saved.record?.confirmed?.modelSettings?.get(GPT)?.effort,
+        )
+    }
+
+    @Test
+    fun removedQueuedChoiceCannotReviveOrDiscardAnEarlierReceipt() = withDefaultModel { api, _ ->
+        val initial = api.service.userModels()
+        var catalog = initial
+        val held = SuspendGate()
+        val writes = mutableListOf<DefaultModelPreferenceUpdate>()
+        val service =
+            api.service
+                .onModels { catalog }
+                .onUpdate {
+                    writes += it
+                    held.hold()
+                    api.service.updateDefaultModelPreference(it)
+                }
+        val store = temporary.modelStore(backgroundScope)
+        val m = model(api, store, service = service)
+        val _ = m.openWithModels()
+        completeOnExit(held.release) {
+            m.fast(true)
+            held.started.await()
+            m.select(CLAUDE)
+            catalog = initial.copy(models = emptyList())
+            runStep { m.invalidateRealtime(true) }
+            assertNull(m.ui.pending)
+            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+            catalog = initial
+            runStep { m.invalidateRealtime(true) }
+        }
+        val confirmed = m.await { it.record?.confirmed?.serviceTier != null }
+        assertEquals(listOf(DefaultModelPreferenceUpdate(GPT, ModelServiceTier.PRIORITY)), writes)
+        assertEquals(Notice.SaveRolledBack, confirmed.saveFeedback?.value)
+        assertEquals(ModelServiceTier.PRIORITY, store.load(api.identity).confirmed.serviceTier)
+    }
+
+    @Test
+    fun excludedInFlightChoiceCanStillConfirmBeforeNewerAutoSelection() =
+        withDefaultModel { api, _ ->
+            val initial = api.service.userModels()
+            var catalog = initial
+            val held = SuspendGate()
+            val writes = mutableListOf<DefaultModelPreferenceUpdate>()
+            val service =
+                api.service
+                    .onModels { catalog }
+                    .onUpdate {
+                        writes += it
+                        if (it.selectedModel == CLAUDE) held.hold()
+                        api.service.updateDefaultModelPreference(it)
+                    }
+            val m = model(api, service = service)
+            val _ = m.openWithModels()
+            completeOnExit(held.release) {
+                m.select(CLAUDE)
+                held.started.await()
+                catalog = initial.copy(models = emptyList())
+                runStep { m.invalidateRealtime(true) }
+                assertEquals(claude, m.ui.pending)
+                assertNull(m.ui.saveFeedback)
+                m.select(null)
+            }
+            val saved = m.awaitSettled()
+            assertEquals(listOf(claude, DefaultModelPreferenceUpdate(null, null)), writes)
+            assertEquals("auto", saved.selectedModel)
+            assertNull(saved.saveFeedback)
+        }
+}
+
 internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
     @Test
     fun queuedChangesCoalesceAndReopeningRestoresOnlyConfirmedValues() =
