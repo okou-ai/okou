@@ -173,6 +173,8 @@ internal fun TextMeasurer.conversationTextWidth(
     actions: ConversationLinkActions?,
     layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Int {
+    android.os.Trace.beginSection("benchWidthProbe")
+    android.os.Trace.endSection()
     if (!text.hasWidthAffectingAnnotations(actions != null))
         return measure(
                 text,
