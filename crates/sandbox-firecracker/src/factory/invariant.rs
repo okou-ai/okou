@@ -41,6 +41,9 @@ const HASH_VSOCK_PATH: &str = "/vsock";
 ///   enters the Antigravity ACP server startup path with auto-update,
 ///   telemetry, and default customizations disabled, observes immediate stdin
 ///   EOF (`</dev/null`), and exits cleanly before capture.
+/// - `grok agent --no-leader stdio`: enters Grok ACP startup without a
+///   shared leader or session. Disable remote fetches even without login
+///   because the CLI otherwise tries to refresh the model catalog on startup.
 ///
 /// All warmups exit before VM pause, so restored VMs retain warmed guest
 /// file/page cache rather than live CLI processes or process-local JIT state.
@@ -53,7 +56,9 @@ pub const PREWARM_SCRIPT: &str = "\
         claude --print --verbose --output-format stream-json hi </dev/null >/dev/null 2>&1 || true); \
     (codex -c check_for_update_on_startup=false -c analytics.enabled=false -c features.plugins=false -c features.apps=false -c features.goals=false app-server --listen stdio:// </dev/null >/dev/null 2>&1 || true); \
     (okou __agent-loop --help </dev/null >/dev/null 2>&1 || true); \
-    (AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp --disable-telemetry --include-default-customizations=false </dev/null >/dev/null 2>&1 || true)";
+    (AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp --disable-telemetry --include-default-customizations=false </dev/null >/dev/null 2>&1 || true); \
+    (GROK_DISABLE_AUTOUPDATER=1 GROK_REMOTE_FETCH=0 GROK_MEMORY=0 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 \
+        grok agent --no-leader stdio </dev/null >/dev/null 2>&1 || true)";
 
 /// Invariant configuration shared by all sandboxes.
 ///
