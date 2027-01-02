@@ -198,6 +198,7 @@ export type KotlinApiDomain =
   | "core"
   | "artifacts"
   | "browser"
+  | "composer"
   | "connectors"
   | "mail"
   | "push"
@@ -1459,30 +1460,35 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadRenameContract.rename,
   },
   {
+    domain: "composer",
     name: "uploadVoicePackets",
     request: "VoicePacketRequest",
     response: "VoicePacketReceipt",
     route: uploadsContract.voice,
   },
   {
+    domain: "composer",
     name: "prepareChatUpload",
     request: "PrepareChatUploadRequest",
     response: "PrepareChatUploadResult",
     route: uploadsContract.prepare,
   },
   {
+    domain: "composer",
     name: "completeChatUpload",
     request: "CompleteChatUploadRequest",
     response: "CompleteChatUploadResult",
     route: uploadsContract.complete,
   },
   {
+    domain: "composer",
     name: "completeChatMultipartUpload",
     request: "CompleteChatMultipartUploadRequest",
     response: "CompleteChatMultipartUploadResult",
     route: uploadsContract.completeMultipart,
   },
   {
+    domain: "composer",
     name: "abortChatMultipartUpload",
     request: "AbortChatMultipartUploadRequest",
     response: "AbortChatMultipartUploadResult",
@@ -2586,51 +2592,61 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "composer",
     name: "VoicePacketRequest",
     schema: uploadsContract.voice.body,
     direction: "input",
   },
   {
+    domain: "composer",
     name: "VoicePacketReceipt",
     schema: uploadsContract.voice.responses[200],
     direction: "output",
   },
   {
+    domain: "composer",
     name: "PrepareChatUploadRequest",
     schema: uploadsContract.prepare.body,
     direction: "input",
   },
   {
+    domain: "composer",
     name: "PrepareChatUploadResult",
     schema: uploadsContract.prepare.responses[200],
     direction: "output",
   },
   {
+    domain: "composer",
     name: "CompleteChatUploadRequest",
     schema: uploadsContract.complete.body,
     direction: "input",
   },
   {
+    domain: "composer",
     name: "CompleteChatUploadResult",
     schema: uploadsContract.complete.responses[200],
     direction: "output",
   },
   {
+    domain: "composer",
     name: "CompleteChatMultipartUploadRequest",
     schema: uploadsContract.completeMultipart.body,
     direction: "input",
   },
   {
+    domain: "composer",
     name: "CompleteChatMultipartUploadResult",
     schema: uploadsContract.completeMultipart.responses[200],
     direction: "output",
   },
   {
+    domain: "composer",
     name: "AbortChatMultipartUploadRequest",
     schema: uploadsContract.abortMultipart.body,
     direction: "input",
   },
   {
+    domain: "composer",
     name: "AbortChatMultipartUploadResult",
     schema: uploadsContract.abortMultipart.responses[200],
     direction: "output",

@@ -1,12 +1,23 @@
-package ai.okou.android.api
+package ai.okou.android.chat
 
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.api.ResponseLimitExceeded
+import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.CanonicalTrue
-import ai.okou.android.api.generated.CompleteChatMultipartUploadRequest
-import ai.okou.android.api.generated.CompleteChatUploadRequest
-import ai.okou.android.api.generated.PrepareChatUploadRequest
-import ai.okou.android.api.generated.PrepareChatUploadResultVariant1
-import ai.okou.android.api.generated.PrepareChatUploadResultVariant2
-import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.api.generated.composer.CompleteChatMultipartUploadRequest
+import ai.okou.android.api.generated.composer.CompleteChatUploadRequest
+import ai.okou.android.api.generated.composer.ComposerApi
+import ai.okou.android.api.generated.composer.PrepareChatUploadRequest
+import ai.okou.android.api.generated.composer.PrepareChatUploadResultVariant1
+import ai.okou.android.api.generated.composer.PrepareChatUploadResultVariant2
+import ai.okou.android.api.isTransientHttpStatus
+import ai.okou.android.api.retryAfterDelayMillis
+import ai.okou.android.api.retryAfterSeconds
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -46,35 +57,35 @@ private class StagedAttachmentReadException(message: String, cause: Throwable? =
  * reports `0..99` during byte transfer and `100` only after all storage PUTs succeed and server
  * completion begins.
  */
-suspend fun uploadChatAttachment(
-    api: ApiClient,
+internal suspend fun uploadStagedAttachment(
+    transport: ApiTransport,
+    service: ApiTransport.Service<ComposerApi>,
     transfers: SignedTransferClient,
     file: File,
-    name: String,
-    contentType: String,
-    size: Long,
-    requirePrivateArtifact: Boolean = false,
+    attachment: DraftChatAttachment,
     progress: (Int) -> Unit,
 ): ChatAttachmentReference {
+    val size = checkNotNull(attachment.size)
     require(size in 0..MaxChatAttachmentBytes)
     val request =
         PrepareChatUploadRequest(
-            filename = name,
-            contentType = contentType,
+            filename = attachment.filename,
+            contentType = attachment.contentType,
             size = size,
-            requirePrivateArtifact = true.takeIf { requirePrivateArtifact },
+            requirePrivateArtifact = true.takeIf { attachment.voice },
             multipart = CanonicalTrue.takeIf { size >= MultipartThresholdBytes },
         )
     return try {
-        uploadPreparedFile(api, transfers, file, request, restart = false, progress)
+        uploadPreparedFile(transport, service, transfers, file, request, restart = false, progress)
     } catch (restart: RestartUpload) {
         delay(restart.delayMillis)
-        uploadPreparedFile(api, transfers, file, request, restart = true, progress)
+        uploadPreparedFile(transport, service, transfers, file, request, restart = true, progress)
     }
 }
 
 private suspend fun uploadPreparedFile(
-    api: ApiClient,
+    transport: ApiTransport,
+    service: ApiTransport.Service<ComposerApi>,
     transfers: SignedTransferClient,
     file: File,
     request: PrepareChatUploadRequest,
@@ -84,7 +95,8 @@ private suspend fun uploadPreparedFile(
     currentCoroutineContext().ensureActive()
     val size = request.size
     progress(0)
-    return when (val prepared = retryUploadApi { api.write { prepareChatUpload(it, request) } }) {
+    val prepared = retryUploadApi { transport.write(service) { prepareChatUpload(it, request) } }
+    return when (prepared) {
         is PrepareChatUploadResultVariant1 -> {
             val uploadUrl =
                 prepared.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
@@ -99,7 +111,7 @@ private suspend fun uploadPreparedFile(
             }
             progress(100)
             val confirmed = retryUploadApi {
-                api.write {
+                transport.write(service) {
                     completeChatUpload(
                         it,
                         CompleteChatUploadRequest(prepared.id, prepared.contentType),
@@ -155,7 +167,7 @@ private suspend fun uploadPreparedFile(
             }
             progress(100)
             val confirmed = retryUploadApi {
-                api.write {
+                transport.write(service) {
                     completeChatMultipartUpload(
                         it,
                         CompleteChatMultipartUploadRequest(

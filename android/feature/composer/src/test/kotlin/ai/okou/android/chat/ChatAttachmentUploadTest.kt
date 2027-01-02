@@ -1,7 +1,7 @@
-package ai.okou.android.api
+package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.api.*
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -35,22 +36,31 @@ class ChatAttachmentUploadTest {
             withMockApiTransport(dispatcher = this) { server, transport ->
                 baseUrl = server.url("/").toString().trimEnd('/')
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                    Client(ApiClient(transport), transfers).block()
+                    val service =
+                        CanonicalChatComposerService(
+                            ApiClient(transport),
+                            transfers,
+                            allowLoopbackCleartext = true,
+                            onUploaded = { _, _ -> },
+                        )
+                    Client(service).block()
                 }
             }
 
-        inner class Client(val api: ApiClient, val transfers: SignedTransferClient) {
+        inner class Client(private val service: ChatAttachmentService) {
             suspend fun send(
                 size: Long = file.length(),
                 onProgress: (Int) -> Unit = {},
             ): ChatAttachmentReference =
-                uploadChatAttachment(
-                    api,
-                    transfers,
+                service.uploadChatAttachment(
                     file,
-                    file.name,
-                    "application/octet-stream",
-                    size,
+                    DraftChatAttachment(
+                        file.name,
+                        file.name,
+                        "application/octet-stream",
+                        size,
+                        staged = true,
+                    ),
                 ) { percent ->
                     progress += percent
                     onProgress(percent)
@@ -287,6 +297,34 @@ class ChatAttachmentUploadTest {
         assertEquals(1, upload.prepareCalls.get())
         assertEquals(1, upload.completeCalls.get())
         upload.assertProgress()
+    }
+
+    @Test
+    fun cancellingInFlightPartsSkipsCompletionAndRestart() = runTest {
+        val upload = Multipart("cancel.bin")
+        val first = RequestBarrier()
+        val second = RequestBarrier()
+        upload.part1 = {
+            first.hold()
+            retry()
+        }
+        upload.part2 = {
+            second.hold()
+            okPut()
+        }
+        upload.withClient {
+            releaseLatches(first.latch, second.latch) {
+                val job = async { send() }
+                first.await()
+                second.await()
+                job.cancelAndJoin()
+            }
+        }
+        assertEquals(1, upload.prepareCalls.get())
+        assertEquals(1, upload.part1Calls.get())
+        assertEquals(1, upload.part2Calls.get())
+        assertEquals(0, upload.completeCalls.get())
+        assertFalse(100 in upload.progress)
     }
 
     @Test

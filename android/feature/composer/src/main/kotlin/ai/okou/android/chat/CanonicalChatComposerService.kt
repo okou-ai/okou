@@ -11,7 +11,7 @@ import ai.okou.android.api.generated.InputStatusVariant3
 import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.uploadChatAttachment
+import ai.okou.android.api.generated.composer.ComposerApi
 import java.io.File
 import kotlinx.serialization.json.JsonObject
 
@@ -21,6 +21,8 @@ class CanonicalChatComposerService(
     allowLoopbackCleartext: Boolean,
     private val onUploaded: suspend (ChatAttachmentReference, File) -> Unit,
 ) : ChatComposerService, ChatAttachmentService {
+    private val composer = api.transport.createService<ComposerApi>()
+
     override val attachmentService: ChatAttachmentService
         get() = this
 
@@ -31,7 +33,7 @@ class CanonicalChatComposerService(
         )
 
     override val voiceService: VoiceService =
-        CanonicalVoiceService(api, allowLoopbackCleartext = allowLoopbackCleartext)
+        CanonicalVoiceService(api, composer, allowLoopbackCleartext = allowLoopbackCleartext)
 
     override suspend fun newChatReady(): Boolean = api.onboardingStatus().hasOrg
 
@@ -64,16 +66,7 @@ class CanonicalChatComposerService(
         progress: (Int) -> Unit,
     ): ChatAttachmentReference {
         val uploaded =
-            uploadChatAttachment(
-                api,
-                transfers,
-                file,
-                attachment.filename,
-                attachment.contentType,
-                checkNotNull(attachment.size),
-                requirePrivateArtifact = attachment.voice,
-                progress = progress,
-            )
+            uploadStagedAttachment(api.transport, composer, transfers, file, attachment, progress)
         onUploaded(uploaded, file)
         return uploaded
     }

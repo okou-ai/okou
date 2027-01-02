@@ -5,6 +5,7 @@ import {
   generatedKotlinArtifactsRelativeDirectory,
   generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
+  generatedKotlinComposerRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinMailRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
@@ -98,6 +99,11 @@ describe("Android generated consumption CLI", () => {
       `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,
       '@GET("/api/browser/user-actions/{requestToken}")',
       '@POST("/api/browser/user-actions/{requestToken}")',
+    ],
+    [
+      `${generatedKotlinComposerRelativeDirectory}/ComposerApi.kt`,
+      '@PATCH("/api/uploads/voice")',
+      '@POST("/api/uploads/voice")',
     ],
     [
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,

@@ -7,11 +7,9 @@ import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.rules.TemporaryFolder
 
 /** Generated command DTOs are compiled and exercised at the actual codec and HTTP boundaries. */
 class ChatCommandBindingsTest {
-    @get:Rule val folder = TemporaryFolder()
     private val fixture = CanonicalBindingsFixture("/api-bindings/chat-commands.json")
     private val json
         get() = fixture.json
@@ -222,41 +220,6 @@ class ChatCommandBindingsTest {
             assertEquals("cancelled", runCatching { api.reverify() }.exceptionOrNull()?.message)
             assertEquals(1, server.requestCount)
             assertEquals("/api/org/reverification", server.requireRequest().path)
-        }
-    }
-
-    @Test
-    fun preparesPrivateVoiceWithoutForwardingCredentialsToStorage() = runTest {
-        withMockApiTransport(tokens = { "test-session" }) { server, transport ->
-            val file = folder.newFile("voice.wav").apply { writeBytes(byteArrayOf(1, 2)) }
-            val id = "12345678-1234-4234-8234-123456789abc"
-            val upload = server.url("/storage")
-            val meta =
-                """"id":"$id","filename":"voice.wav","contentType":"audio/wav","size":2,"url":"/private""""
-            server.enqueueBody("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
-            server.enqueue(MockResponse())
-            server.enqueueBody("{$meta}")
-            val api = ApiClient(transport)
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                val result =
-                    uploadChatAttachment(
-                        api,
-                        transfers,
-                        file,
-                        file.name,
-                        "audio/wav",
-                        file.length(),
-                        requirePrivateArtifact = true,
-                    ) {}
-                assertEquals(id, result.id)
-            }
-            val prepare =
-                Json.parseToJsonElement(server.requireRequest().body.readUtf8()).jsonObject
-            assertEquals(JsonPrimitive(true), prepare["requirePrivateArtifact"])
-            val storage = server.requireRequest()
-            assertEquals("/storage", storage.path)
-            assertNull(storage.getHeader("Authorization"))
-            assertEquals("Bearer test-session", server.requireRequest().getHeader("Authorization"))
         }
     }
 }

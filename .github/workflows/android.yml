@@ -397,6 +397,7 @@ jobs:
           android/core/api-artifacts/build/test-results/test
           android/core/api-browser/build/test-results/test
           android/core/api-common/build/test-results/test
+          android/core/api-composer/build/test-results/test
           android/core/api-connectors/build/test-results/test
           android/core/api-mail/build/test-results/test
           android/core/api-push/build/test-results/test

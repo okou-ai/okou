@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.composer.VoicePacketRequest
 import ai.okou.android.httpStatusResponse
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
@@ -103,9 +104,34 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun recordingWritesUseTheWorkspaceTokenAndStopWhenAccessChanges() = withService { service ->
+        var current = true
+        val recording = service.withReadGate { current }
+        val packet = VoicePacketRequest(first, 0, listOf("+P/+"), samples = 320)
+        enqueueJson("""{"offset":1,"fileId":"$second"}""")
+        assertEquals(second, recording.patchVoice(packet).fileId)
+        val request = requireRequest("PATCH", "/api/uploads/voice")
+        assertEquals("Bearer token", request.getHeader("Authorization"))
+        assertEquals(
+            parseJsonObject(
+                """{"recordingId":"$first","offset":0,"packets":["+P/+"],"samples":320}""",
+            ),
+            request.jsonBody(),
+        )
+
+        current = false
+        enqueueJson("""{"offset":0}""")
+        expectFailure<IllegalStateException> {
+            recording.patchVoice(VoicePacketRequest(first, 0, emptyList(), discard = true))
+        }
+        assertEquals(1, requestCount)
+    }
+
+    @Test
     fun resolvedPlaybackKeepsTheRecordedDuration() = withService { service ->
         val signed = enqueueFileUrl(durationSeconds = 308.544)
         assertEquals(VoicePlaybackSource(signed, 308.544), service.resolve(first))
+        requireRequest("GET", "/api/web/file-url?file_id=$first")
     }
 
     @Test
@@ -116,20 +142,15 @@ class VoiceMessageTest {
         assertTrue(resolveUnauthorized.isWorkspaceSessionFailure())
     }
 
-    private fun withService(
-        canRead: () -> Boolean = { true },
-        test: suspend MockWebServer.(VoiceService) -> Unit,
-    ) = runTest {
-        MockWebServer().use { server ->
-            ApiClient(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test-session" },
-                    version = "0.1.0",
+    private fun withService(test: suspend MockWebServer.(CanonicalVoiceService) -> Unit) = runTest {
+        withMockApiTransport { server, transport ->
+            server.test(
+                CanonicalVoiceService(
+                    ApiClient(transport),
+                    transport.createService(),
                     allowLoopbackCleartext = true,
-                )
-                .use { api ->
-                    server.test(CanonicalVoiceService(api, canRead, allowLoopbackCleartext = true))
-                }
+                ),
+            )
         }
     }
 
