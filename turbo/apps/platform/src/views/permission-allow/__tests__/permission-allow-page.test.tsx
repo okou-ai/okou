@@ -57,29 +57,27 @@ test.each(["approve", "deny"] as const)(
   },
 );
 
-test.each([
-  "?orgId=other",
-  "?userId=other",
-  "?duration=always",
-  "?threadId=other",
-  "?connectorSlug=gmail",
-  "#allow",
-])(
-  "an edited request %s cannot change the approver, origin or duration",
-  async (suffix) => {
-    const { path, writes } = installApproval(context, account);
-    let reads = 0;
-    context.mocks.api(chatActionsContract.get, ({ respond }) => {
-      reads++;
-      return respond(200, account);
-    });
-    await standalone(context, path + suffix);
-    expect(screen.queryByText(title)).toBeNull();
-    expect(screen.queryByTestId("chat-action-card")).toBeNull();
-    expect(reads).toBe(0);
-    expect(writes).toStrictEqual([]);
-  },
-);
+test("query parameters and fragments on an action URL load normally and cannot change the approval scope", async () => {
+  const user = userEvent.setup();
+  const { path, writes } = installApproval(context, account);
+  await standalone(
+    context,
+    path +
+      "?utm_source=chatgpt.com&orgId=other&userId=other&duration=always&threadId=other&connectorSlug=gmail#allow",
+  );
+  const card = await approvalCard(title);
+  await user.click(card.getByText("Review"));
+  const modal = within(await screen.findByRole("dialog"));
+  expect(modal.getByText("Slack · Work")).toBeInTheDocument();
+  await user.click(modal.getByText(/1 hour/i));
+  await card.findByText("Approved · Task queued");
+  expect(writes).toStrictEqual([
+    {
+      id: reviewId,
+      decision: { choice: "approve", duration: "1h" },
+    },
+  ]);
+});
 
 test("a member losing chat access after review cannot change an account grant", async () => {
   const user = userEvent.setup();

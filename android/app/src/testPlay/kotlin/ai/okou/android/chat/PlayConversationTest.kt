@@ -108,7 +108,11 @@ class PlayConversationTest {
         val review = action("/actions/$key") as ExternalConversationActionBlock.Approval
         assertEquals(key, review.id)
         assertEquals(CHAT_PERSONAL, review.threadId)
-        assertNull(action("/actions/$key?duration=always"))
+        val tracked =
+            action("/actions/$key?utm_source=chatgpt.com")
+                as ExternalConversationActionBlock.Approval
+        assertEquals(key, tracked.id)
+        assertEquals(CHAT_PERSONAL, tracked.threadId)
         val input = "/browser/actions/vm0_browser_user_action_$suffix"
         assertTrue(
             action("$input?threadId=$CHAT_PERSONAL&callbackPrompt=Continue")

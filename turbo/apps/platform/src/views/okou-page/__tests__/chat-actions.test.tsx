@@ -287,8 +287,6 @@ test("modified action URLs and foreign URLs stay ordinary links without action r
     "https://app.okou.ai:9000" + path,
     "https://other-app.vm7.ai" + path,
     "https://api.okou.ai" + path,
-    url + "?duration=always",
-    url + "#approve",
     "." + path,
     url + ".",
     "https://app.okou.ai/actions/" + id.toUpperCase(),
@@ -312,6 +310,16 @@ test("modified action URLs and foreign URLs stay ordinary links without action r
   }
   expect(screen.queryByTestId("chat-action-card")).toBeNull();
   expect(reads).toBe(0);
+});
+
+test("action URLs with query parameters or fragments still render approval cards", async () => {
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, request());
+  });
+  await chat(`[Approve](${url}?utm_source=chatgpt.com#review)`);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  const heading = await card.findByText("Review access");
+  expect(heading).toBeInTheDocument();
 });
 
 test("a narrowed policy forces a new review before a second submission", async () => {

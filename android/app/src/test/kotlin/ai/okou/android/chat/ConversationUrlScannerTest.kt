@@ -98,13 +98,17 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val card = ExternalBlock.Approval(url, actionId, threadId)
         assertEquals(card, action(path))
         assertEquals(card, action(url))
+        assertEquals(card, action("$url?utm_source=chatgpt.com"))
+        assertEquals(card, action("$url#approve"))
         assertEquals(card.copy(threadId = null), classifyStandaloneConversationAction(url))
+        assertEquals(
+            card.copy(threadId = null),
+            classifyStandaloneConversationAction("$url?utm_source=chatgpt.com"),
+        )
         for (invalid in
             listOf(
                 "https://other.example$path",
                 "https://user@app.okou.ai$path",
-                "$url?duration=1h",
-                "$url#approve",
                 "$path/",
                 "/actions/not-a-uuid",
                 ".$path",

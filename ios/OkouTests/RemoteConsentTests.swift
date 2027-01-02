@@ -25,10 +25,12 @@ final class RemoteConsentTests: XCTestCase {
     }
     XCTAssertEqual(blocks(path), [.chatAction(id, url)])
     XCTAssertEqual(blocks(absolute), [.chatAction(id, url)])
+    XCTAssertEqual(blocks(absolute + "?utm_source=chatgpt.com"), [.chatAction(id, url)])
+    XCTAssertEqual(blocks(absolute + "#allow"), [.chatAction(id, url)])
     XCTAssertEqual(blocks(absolute, streaming: true), [.markdown(AttributedString(absolute))])
     for text in [
       "https://app.okou.ai.evil.test" + path, "https://user@app.okou.ai" + path,
-      "." + path, absolute + "?duration=24h", absolute + "#allow", path + "/", "/actions/invalid",
+      "." + path, path + "/", "/actions/invalid",
       "/actions/00000000-0000-0000-0000-000000000000"
     ] {
       XCTAssertEqual(blocks(text), [.markdown(AttributedString(text))], text)

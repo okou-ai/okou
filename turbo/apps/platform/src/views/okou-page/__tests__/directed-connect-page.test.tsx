@@ -852,14 +852,29 @@ test("An unavailable authorization can return to its verified conversation", asy
   expect(getConnectorAction("button", "Switch account")).toBeEnabled();
 });
 
-test("An amended action URL cannot set the return destination", async () => {
+test("Query parameters on an action URL are ignored and cannot override the return destination", async () => {
   const path = mockReview(
     context,
-    { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
+    {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: "google-sheets" },
+    },
     reviewId,
-    { threadId: RUN_THREAD_ID },
+    { threadId: RUN_THREAD_ID, status: "completed" },
   );
-  await setupPage({ context, path: path + "?threadId=" + RUN_THREAD_ID });
+  await setupPage({
+    context,
+    path: path + "?utm_source=chatgpt.com&threadId=" + crypto.randomUUID(),
+  });
+  await screen.findByRole("heading", { name: "Connection request completed" });
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
+});
+
+test("A malformed action path shows the invalid link page", async () => {
+  await setupPage({ context, path: "/actions/not-a-uuid" });
   await screen.findByRole("heading", { name: "Invalid link" });
   expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
     "href",
