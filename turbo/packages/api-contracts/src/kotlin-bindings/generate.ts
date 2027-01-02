@@ -85,6 +85,8 @@ export const generatedKotlinRemoteDevicesRelativeDirectory =
   "android/core/api-remote-devices/src/main/kotlin/ai/okou/android/api/generated/remotedevices";
 export const generatedKotlinSettingsRelativeDirectory =
   "android/core/api-settings/src/main/kotlin/ai/okou/android/api/generated/settings";
+export const generatedKotlinUpdatesRelativeDirectory =
+  "android/core/api-updates/src/main/kotlin/ai/okou/android/api/generated/updates";
 export const generatedKotlinWorkflowsRelativeDirectory =
   "android/core/api-workflows/src/main/kotlin/ai/okou/android/api/generated/workflows";
 
@@ -161,6 +163,14 @@ const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "SettingsModels.kt",
     apiFile: "SettingsApi.kt",
     interfaceName: "SettingsApi",
+  },
+  {
+    domain: "updates",
+    directory: generatedKotlinUpdatesRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.updates`,
+    modelsFile: "UpdatesModels.kt",
+    apiFile: "UpdatesApi.kt",
+    interfaceName: "UpdatesApi",
   },
   {
     domain: "workflows",

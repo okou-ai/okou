@@ -728,11 +728,11 @@ androidComponents.onVariants { variant ->
                 "Play must not include native banking dependencies"
             }
         }
-        val updateModules = modules.filter {
-            it == ":feature:updates" || it == ":feature:play-updates"
-        }
-        val expected = if (buildType == "play") ":feature:play-updates" else ":feature:updates"
-        check(updateModules == listOf(expected)) {
+        val apkUpdates = setOf(":feature:updates", ":core:api-updates")
+        val playUpdates = setOf(":feature:play-updates")
+        val updateModules = modules.intersect(apkUpdates + playUpdates)
+        val expected = if (buildType == "play") playUpdates else apkUpdates
+        check(updateModules == expected) {
             "Expected only $expected on the $buildType runtime classpath, found $updateModules"
         }
     }

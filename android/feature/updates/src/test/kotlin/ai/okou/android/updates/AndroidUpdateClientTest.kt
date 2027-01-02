@@ -11,6 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.*
 import org.junit.*
@@ -21,6 +22,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
+import retrofit2.Response
+import retrofit2.http.GET
+import retrofit2.http.Header
+
+private interface BusinessService {
+    @GET("/business")
+    suspend fun businessRead(@Header("Authorization") token: String): Response<JsonObject>
+}
 
 @Implements(PackageInstaller.SessionInfo::class)
 class UpdateSessionInfoShadow {
@@ -133,13 +142,14 @@ class AndroidUpdateClientTest {
                 server.enqueue(
                     MockResponse()
                         .setResponseCode(426)
+                        .setHeader("Set-Cookie", "workspace=private; Path=/")
                         .setBody(
                             """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.13.0"}""",
                         ),
                 )
                 server.enqueueBody(Json.encodeToString(UpdateInfo("0.13.0", release)))
                 val requirements = mutableListOf<String?>()
-                ApiClient(
+                ApiTransport(
                         server.url("/"),
                         WorkspaceTokenProvider { "workspace-secret" },
                         version = "0.12.0",
@@ -147,22 +157,25 @@ class AndroidUpdateClientTest {
                         allowLoopbackCleartext = true,
                     )
                     .use { business ->
+                        val service = business.createService<BusinessService>()
                         expectFailure<ApiFailure.UpdateRequired>("Expected exclusion") {
-                            business.organization()
+                            business.read(service) { businessRead(it) }
                         }
                         updateClient(server, directory, useServerArtifacts = true).use { updater ->
                             assertEquals(UpdateInfo("0.13.0", release), updater.check())
                         }
                         assertEquals(listOf("0.13.0"), requirements)
-                        val actual = server.requireRequest().getHeader("Authorization")
-                        assertEquals("Bearer workspace-secret", actual)
-                        val request = server.requireRequest()
-                        assertEquals("/api/android/updates", request.path)
+                        val first = server.requireRequest("GET", "/business")
+                        assertEquals("Bearer workspace-secret", first.getHeader("Authorization"))
+                        val request = server.requireRequest("GET", "/api/android/updates")
                         assertNull(request.getHeader("Authorization"))
                         assertNull(request.getHeader("Cookie"))
                         assertEquals("Android", request.getHeader("X-Client-Type"))
+                        assertEquals("0.12.0", request.getHeader("X-Client-Version"))
+                        assertNotNull(request.getHeader("X-Client-Session-Id"))
+                        assertNotNull(request.getHeader("X-Client-Request-Id"))
                         expectFailure<ApiFailure.UpdateRequired>("Expected retained exclusion") {
-                            business.organization()
+                            business.read(service) { businessRead(it) }
                         }
                         assertEquals(2, server.requestCount)
                     }

@@ -82,6 +82,8 @@ include(":core:api-remote-devices")
 
 include(":core:api-settings")
 
+include(":core:api-updates")
+
 include(":core:api-workflows")
 
 include(":core:auth")

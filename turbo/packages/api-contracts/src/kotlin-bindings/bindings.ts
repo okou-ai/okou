@@ -203,6 +203,7 @@ export type KotlinApiDomain =
   | "push"
   | "remote-devices"
   | "settings"
+  | "updates"
   | "workflows";
 
 export interface KotlinRouteBinding {
@@ -1162,6 +1163,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     name: "androidUpdates",
+    domain: "updates",
     response: "AndroidUpdates",
     authenticated: false,
     route: androidUpdatesContract.get,
@@ -3095,6 +3097,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     name: "AndroidUpdates",
+    domain: "updates",
     schema: androidUpdatesContract.get.responses[200],
     direction: "output",
   },

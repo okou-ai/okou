@@ -6,7 +6,7 @@ import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.bounded
 import ai.okou.android.api.closeTransport
 import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.api.generated.CanonicalApi
+import ai.okou.android.api.generated.updates.UpdatesApi
 import ai.okou.android.api.httpClient
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.retryAfter
@@ -70,7 +70,7 @@ class AndroidUpdateClient(
                 response.newBuilder().body(response.body.bounded(65_536)).build()
             }
             .build()
-    private val api: CanonicalApi
+    private val api: UpdatesApi
 
     init {
         validateTransportUrl(origin, allowLoopbackCleartext = allowLoopbackCleartext)
@@ -87,7 +87,7 @@ class AndroidUpdateClient(
                 .addConverterFactory(OkouJson.asConverterFactory("application/json".toMediaType()))
                 .client(http)
                 .build()
-                .create(CanonicalApi::class.java)
+                .create(UpdatesApi::class.java)
     }
 
     override suspend fun check(): UpdateInfo =

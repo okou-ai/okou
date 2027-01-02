@@ -4984,22 +4984,6 @@ data class RealtimeJwt(
 )
 
 @Serializable
-data class AndroidUpdatesRelease(
-    val `version`: String,
-    val `minimumSdk`: Long,
-    val `size`: Long,
-    val `sha256`: String,
-    val `url`: String,
-    val `notes`: String,
-)
-
-@Serializable
-data class AndroidUpdates(
-    val `minimumSupportedVersion`: String?,
-    val `release`: AndroidUpdatesRelease,
-)
-
-@Serializable
 data class CreateThreadRequestWorkspace(
     val `deviceId`: String,
     val `path`: String,
