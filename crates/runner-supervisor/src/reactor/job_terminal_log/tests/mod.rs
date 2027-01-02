@@ -946,6 +946,28 @@ fn diagnostic_failure_logs_cli_termination_fields() {
 }
 
 #[test]
+fn tool_timeout_logs_both_the_run_reason_and_watchdog_evidence() {
+    let termination = CliTerminationDiagnostic::new(CliTerminationReason::StuckToolWatchdog)
+        .record_signal(CliTerminationSignal::Sigterm, Some(1401), Some(10_000))
+        .with_observed_exit_code(143);
+    let diagnostic = FailureDiagnostic::new(
+        FailureClass::CliExecutionError,
+        AgentFramework::ClaudeCode,
+        PromptMetadata::from_prompt("plain prompt"),
+    )
+    .with_failure_reason(FailureReason::ToolTimeout)
+    .with_cli_termination(termination);
+    let failure = executor::ExecutionFailure::new(1, "Tool timeout: WebSearch", Some(diagnostic));
+
+    let event = capture_job_failure_log(&failure);
+
+    assert_eq!(event.level, Level::ERROR);
+    assert_field_eq(&event, "failure_reason", "tool_timeout");
+    assert_field_eq(&event, "cli_termination_reason", "stuck_tool_watchdog");
+    assert_field_eq(&event, "cli_termination_observed_exit_code", "143");
+}
+
+#[test]
 fn diagnostic_failure_logs_cli_observed_exit_fields() {
     let diagnostic = job_failure_diagnostic(None)
         .with_cli_exit_code(137)
@@ -1454,6 +1476,11 @@ fn deferred_guest_failure_reason_aligns_terminal_log_without_diagnostic() {
             RequestFailureReason::HeartbeatFailed,
             Level::ERROR,
             Some("heartbeat_failed"),
+        ),
+        (
+            RequestFailureReason::ToolTimeout,
+            Level::ERROR,
+            Some("tool_timeout"),
         ),
         (
             RequestFailureReason::GuestMemoryOomKilled,

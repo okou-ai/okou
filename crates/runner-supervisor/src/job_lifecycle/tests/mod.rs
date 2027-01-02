@@ -42,6 +42,12 @@ fn completion_reason_uses_diagnostic_for_generic_failure() {
             FailureReason::HeartbeatFailed,
             RequestFailureReason::HeartbeatFailed,
         ),
+        (
+            AgentFramework::ClaudeCode,
+            FailureClass::CliExecutionError,
+            FailureReason::ToolTimeout,
+            RequestFailureReason::ToolTimeout,
+        ),
     ] {
         let diagnostic = FailureDiagnostic::new(
             class,

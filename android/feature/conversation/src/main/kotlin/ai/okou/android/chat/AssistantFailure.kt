@@ -185,6 +185,7 @@ fun classifyRunFailure(
         KnownRunFailureReason.UNKNOWN,
         KnownRunFailureReason.FINALIZATION_FAILED,
         KnownRunFailureReason.HEARTBEAT_FAILED,
+        KnownRunFailureReason.TOOL_TIMEOUT,
         KnownRunFailureReason.PROVIDER_STREAM_ERROR,
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED,
         KnownRunFailureReason.GOOGLE_ACCOUNT_VERIFICATION_REQUIRED,

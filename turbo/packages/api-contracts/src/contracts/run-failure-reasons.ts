@@ -11,6 +11,7 @@ export const knownRunFailureReasonSchema = zEnum([
   "unknown",
   "finalization_failed",
   "heartbeat_failed",
+  "tool_timeout",
   "session_history_limit",
   "guest_root_filesystem_full",
   "guest_home_filesystem_full",

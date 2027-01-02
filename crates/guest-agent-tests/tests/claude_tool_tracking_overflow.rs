@@ -1,9 +1,10 @@
 //! Claude tool tracking must reject an over-capacity call while preserving
 //! watchdog coverage for a later call admitted into a freed slot.
 
+use guest_agent::failure_diagnostics::select_cli_failure;
 use guest_agent_tests as common;
 
-use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
+use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal, FailureReason};
 use serde_json::json;
 use std::time::Duration;
 
@@ -111,7 +112,15 @@ async fn claude_tool_tracking_overflow_preserves_later_watchdog_coverage()
             .contains("Tool timeout: WebSearch exceeded 1s"),
         "expected the later WebSearch to remain tracked, got {error}"
     );
-    let termination = execution
+    let failure = select_cli_failure(&runtime.config, None, &Ok(execution))
+        .expect("the watchdog must fail the run");
+    assert_eq!(failure.exit_code, 1);
+    assert_eq!(
+        failure.diagnostic.failure_reason,
+        Some(FailureReason::ToolTimeout)
+    );
+    let termination = failure
+        .diagnostic
         .cli_termination
         .expect("stuck-tool timeout should attach CLI termination diagnostics");
     assert_eq!(termination.reason, CliTerminationReason::StuckToolWatchdog);

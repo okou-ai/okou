@@ -872,6 +872,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   it.each([
     "unknown",
     "heartbeat_failed",
+    "tool_timeout",
     "sandbox_dns_readiness_failed",
   ] as const)(
     "run-lifecycle-completion.bdd-009 preserves an explicit %s terminal reason with no provider error text",

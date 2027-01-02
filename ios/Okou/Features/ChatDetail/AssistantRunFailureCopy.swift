@@ -24,6 +24,7 @@ extension AssistantFailureCopy {
     unknown: genericCopy,
     finalizationFailed: genericCopy,
     heartbeatFailed: genericCopy,
+    toolTimeout: genericCopy,
     sessionHistoryLimit: (
       "This chat has reached its limit",
       "Start a new chat and include any important details you want to carry over."

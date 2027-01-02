@@ -371,6 +371,9 @@ fn with_cli_termination(
         CliTerminationReason::ExecutionTimeout => {
             diagnostic.with_failure_reason(FailureReason::ExecutionTimeout)
         }
+        CliTerminationReason::StuckToolWatchdog => {
+            diagnostic.with_failure_reason(FailureReason::ToolTimeout)
+        }
         CliTerminationReason::HeartbeatError => {
             diagnostic.with_failure_reason(FailureReason::HeartbeatFailed)
         }
