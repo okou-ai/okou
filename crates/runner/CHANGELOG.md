@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.289.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.66...runner-rs-v0.289.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.66](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.65...runner-rs-v0.288.66) (2027-01-02)
 
 ### Release Dependencies

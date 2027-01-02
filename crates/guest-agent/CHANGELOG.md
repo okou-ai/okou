@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.148.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.3...guest-agent-v0.148.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+
 ## [0.147.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.2...guest-agent-v0.147.3) (2027-01-01)
 
 ## [0.147.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.1...guest-agent-v0.147.2) (2026-12-31)
