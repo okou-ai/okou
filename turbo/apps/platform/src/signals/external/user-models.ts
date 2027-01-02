@@ -31,6 +31,7 @@ import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+import { createDeferredPromise } from "../utils.ts";
 
 const internalReloadUserModels$ = state(0);
 const reloadSubscriptions$ = state(0);
@@ -38,11 +39,39 @@ export const subscriptionReload$ = computed((get) => {
   return get(reloadSubscriptions$);
 });
 
-export const invalidateSubscriptions$ = command(({ set }) => {
+const subscriptionReloadWaiters$ = state<readonly (() => void)[]>([]);
+
+export const invalidateSubscriptions$ = command(({ get, set }) => {
   set(reloadSubscriptions$, (value) => {
     return value + 1;
   });
+  for (const wake of get(subscriptionReloadWaiters$)) {
+    wake();
+  }
 });
+
+// A switch can be waiting for a list that a realtime event supersedes.
+// Wake the command on invalidation without cancelling the shared read.
+export const waitForSubscriptionReadOrReload$ = command(
+  async ({ get, set }, read: Promise<unknown>, signal: AbortSignal) => {
+    const reloaded = createDeferredPromise<void>(signal);
+    const wake = () => {
+      if (!reloaded.settled()) {
+        reloaded.resolve();
+      }
+    };
+    set(subscriptionReloadWaiters$, [...get(subscriptionReloadWaiters$), wake]);
+    await Promise.race([read, reloaded.promise]).finally(() => {
+      set(subscriptionReloadWaiters$, (waiters) => {
+        return waiters.filter((waiter) => {
+          return waiter !== wake;
+        });
+      });
+      wake();
+    });
+    signal.throwIfAborted();
+  },
+);
 
 const refreshedUserModels$ = state<{
   readonly sessionKey: string | null;

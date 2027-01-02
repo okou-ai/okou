@@ -561,77 +561,93 @@ test("Models keeps the reported Grok period, reset and update time without assum
   );
 });
 
-test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
-  const refreshing = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  let notified = false;
-  let activeId: string = account.id;
-  context.mocks.api(
-    personalModelProvidersMainContract.list,
-    async ({ respond }) => {
-      if (activeId === second.id) {
-        // Selection also publishes runModelsChanged. Supersede the switch's
-        // read before it returns, then hold the list the page will display.
-        if (!notified) {
-          notified = true;
-          context.mocks.ably.trigger("runModelsChanged");
-          await refreshing.promise;
-        } else {
-          if (!refreshing.settled()) {
-            refreshing.resolve();
+test.each(["finished", "failed", "pending"] as const)(
+  "grok-sign-in-007 switching with additions off follows the new list when the superseded read is %s",
+  async (firstRead) => {
+    const refreshing = context.mocks.deferred<void>();
+    const release = context.mocks.deferred<void>();
+    const obsolete = context.mocks.deferred<void>();
+    let notified = false;
+    let activeId: string = account.id;
+    context.mocks.api(
+      personalModelProvidersMainContract.list,
+      async ({ respond }) => {
+        if (activeId === second.id) {
+          // Selection also publishes runModelsChanged. Supersede the switch's
+          // read before it returns, then hold the list the page will display.
+          if (!notified) {
+            notified = true;
+            context.mocks.ably.trigger("runModelsChanged");
+            await refreshing.promise;
+            if (firstRead === "pending") {
+              await obsolete.promise;
+            }
+            if (firstRead === "failed") {
+              return respond(401, {
+                error: { code: "UNAUTHORIZED", message: "Session expired" },
+              });
+            }
+          } else {
+            if (!refreshing.settled()) {
+              refreshing.resolve();
+            }
+            await release.promise;
           }
-          await release.promise;
         }
-      }
-      return respond(200, {
-        modelProviders: [account, second].map((item) => {
-          const remaining = item.id === account.id ? 8 : 63;
-          return {
-            ...item,
-            isActive: item.id === activeId,
-            subscriptionUsage: {
-              fiveHour: null,
-              weekly: usageWindow(remaining, 604_800),
-            },
-          };
-        }),
-      });
-    },
-  );
-  context.mocks.api(
-    personalModelProviderAccountsByIdContract.select,
-    ({ params, respond }) => {
-      activeId = params.id;
-      return respond(204);
-    },
-  );
-  await openModels(false);
-  const group = await providerGroup("Grok");
-  await userEvent.click(group.button("Use: second@example.com"));
-  await refreshing.promise;
-  try {
-    expect(group.button("Use: second@example.com")).toBeDisabled();
-    expect(screen.queryByText("Active account switched")).toBeNull();
-  } finally {
-    release.resolve();
-  }
-  await screen.findByText("Active account switched");
-  await waitFor(() => {
-    expect(group.button("Active: second@example.com")).toHaveAttribute(
-      "aria-pressed",
-      "true",
+        return respond(200, {
+          modelProviders: [account, second].map((item) => {
+            const remaining = item.id === account.id ? 8 : 63;
+            return {
+              ...item,
+              isActive: item.id === activeId,
+              subscriptionUsage: {
+                fiveHour: null,
+                weekly: usageWindow(remaining, 604_800),
+              },
+            };
+          }),
+        });
+      },
     );
-  });
-  expect(group.button("Use: tester@example.com")).toBeEnabled();
-  expect(group.getAllByText("Connected")).toHaveLength(2);
-  click(
-    getAction(
-      "button",
-      "Close",
-      screen.getByRole("dialog", { name: "Settings" }),
-    ),
-  );
-  await expect(
-    findAction("button", "Subscription usage"),
-  ).resolves.toHaveAccessibleDescription("Grok: 63% left");
-});
+    context.mocks.api(
+      personalModelProviderAccountsByIdContract.select,
+      ({ params, respond }) => {
+        activeId = params.id;
+        return respond(204);
+      },
+    );
+    await openModels(false);
+    const group = await providerGroup("Grok");
+    try {
+      await userEvent.click(group.button("Use: second@example.com"));
+      await refreshing.promise;
+      expect(group.button("Use: second@example.com")).toBeDisabled();
+      expect(screen.queryByText("Active account switched")).toBeNull();
+      release.resolve();
+      await screen.findByText("Active account switched");
+    } finally {
+      if (!release.settled()) {
+        release.resolve();
+      }
+      obsolete.resolve();
+    }
+    await waitFor(() => {
+      expect(group.button("Active: second@example.com")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+    expect(group.button("Use: tester@example.com")).toBeEnabled();
+    expect(group.getAllByText("Connected")).toHaveLength(2);
+    click(
+      getAction(
+        "button",
+        "Close",
+        screen.getByRole("dialog", { name: "Settings" }),
+      ),
+    );
+    await expect(
+      findAction("button", "Subscription usage"),
+    ).resolves.toHaveAccessibleDescription("Grok: 63% left");
+  },
+);

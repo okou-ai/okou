@@ -14,6 +14,7 @@ import {
 import { i18n } from "../../../i18n/index.ts";
 import { monotonicNow, now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
+import { waitForSubscriptionReadOrReload$ } from "../../external/user-models.ts";
 
 // ---------------------------------------------------------------------------
 // Account dialogs
@@ -247,7 +248,7 @@ export const activatePersonalOAuthCredentialAccount$ = command(
     let providers;
     do {
       providers = get(personalConfiguredProviders$);
-      await providers;
+      await set(waitForSubscriptionReadOrReload$, providers, signal);
       signal.throwIfAborted();
     } while (providers !== get(personalConfiguredProviders$));
     toast.success(
