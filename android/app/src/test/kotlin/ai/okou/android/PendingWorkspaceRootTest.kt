@@ -404,6 +404,30 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = HeldConversationStartupApplication::class)
+    fun reopeningBeforeHistoryArrivesKeepsTheDraftWhenLoadingFails() {
+        awaitCachedRow()
+        val chat = tag("chat_$CHAT_PERSONAL")
+        val loading = desc(str(ConversationR.string.history_loading))
+        chat.performClick()
+        loading.assertIsDisplayed()
+        clickBack()
+        chat.performClick()
+        complete(auth = true, org = true, prefs = true, list = true, waitReady = true)
+        loading.assertIsDisplayed()
+        val input = tag("message_input")
+        val draft = "Keep this reply"
+        val selection = TextRange(2, 8)
+        input.performClick().performTextReplacement(draft)
+        input.performTextInputSelection(selection)
+
+        onIdle { app.historyResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
+        waitExists(hasText(str(ConversationR.string.conversation_load_failed)))
+        loading.assertDoesNotExist()
+        assertDraftState(input, draft, selection)
+    }
+
+    @Test
+    @Config(application = HeldConversationStartupApplication::class)
     fun uncachedConversationKeepsItsEditorWhileHistoryWaitsAndClosesOnDenial() {
         awaitCachedRow()
         tag("chat_$CHAT_PERSONAL").performClick()

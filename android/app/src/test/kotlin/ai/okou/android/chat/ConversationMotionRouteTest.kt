@@ -141,9 +141,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             assertArrayEquals(rest, avatarPixels(previous))
 
             updateAndSettle { scale.floatValue = 0f }
+            nextFrameAndSettle()
             assertArrayEquals(rest, checkAvatarMotion(latest, moving = false))
             assertArrayEquals(rest, avatarPixels(previous))
             updateAndSettle { scale.floatValue = 1f }
+            nextFrameAndSettle()
             assertAvatarAnimates(latest)
         }
 
