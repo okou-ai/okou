@@ -23,6 +23,9 @@ internal class ArtifactCatalogListTest : ArtifactPreviewFixture() {
     private val second = ArtifactItem("b", "Report", ArtifactKind.File, 1_000L)
     private val added = ArtifactItem("c", "Summary", ArtifactKind.File, 3_000L)
     private var rows by mutableStateOf(listOf(first, second))
+    private var nextCursor by mutableStateOf<String?>(null)
+    private var reading by mutableStateOf<ArtifactCatalogRead?>(null)
+    private var failure by mutableStateOf<ArtifactCatalogFailure?>(null)
     private var composing by mutableStateOf(false)
     private var owner by mutableStateOf<ArtifactCatalogModel?>(null)
     private var opened: ArtifactPreviewVisit? = null
@@ -36,7 +39,9 @@ internal class ArtifactCatalogListTest : ArtifactPreviewFixture() {
                 state =
                     ArtifactCatalogState(
                         query = query,
-                        catalog = ConfirmedArtifactCatalog(ArtifactPage(rows, null), 1L),
+                        catalog = ConfirmedArtifactCatalog(ArtifactPage(rows, nextCursor), 1L),
+                        reading = reading,
+                        failedRead = failure,
                     ),
                 refreshSnackbar = remember { SnackbarHostState() },
                 query = query,
@@ -138,13 +143,36 @@ internal class ArtifactCatalogListTest : ArtifactPreviewFixture() {
         }
 
     @Test
+    fun composingClearsTheFailedTailWhenRefreshConfirmsAnEmptyCatalog() {
+        nextCursor = "owned:2"
+        failure = ArtifactCatalogFailure.More
+        showCatalog()
+        text("Couldn’t load more").assertIsDisplayed()
+        updateAndSettle {
+            composing = true
+            rows = emptyList()
+            nextCursor = null
+            failure = null
+        }
+        text("No artifacts yet").assertIsDisplayed()
+        text("Couldn’t load more").assertDoesNotExist()
+        tag("artifact_row_skeleton").assertDoesNotExist()
+    }
+
+    @Test
     fun losingEveryHeldRowDoesNotAnnounceAnEmptyCatalogWithNewResults() {
+        nextCursor = "owned:2"
+        reading = ArtifactCatalogRead.More
         showCatalog()
         text(second.title).assertIsDisplayed()
+        tag("artifact_row_skeleton").assertIsDisplayed()
         updateAndSettle {
             composing = true
             rows = listOf(added)
+            nextCursor = null
+            reading = null
         }
+        tag("artifact_row_skeleton").assertDoesNotExist()
         text(first.title).assertDoesNotExist()
         text(second.title).assertDoesNotExist()
         text(added.title).assertDoesNotExist()

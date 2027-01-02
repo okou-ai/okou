@@ -80,12 +80,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
-private data class ArtifactCatalogListState(
-    val page: ArtifactPage?,
-    val failure: ArtifactCatalogFailure?,
-    val reading: ArtifactCatalogRead?,
-)
-
 private fun ArtifactPage.whileComposing(latest: ArtifactPage): ArtifactPage {
     // Edits and withdrawals keep the latest IDs in their committed order.
     var matched = 0
@@ -176,19 +170,20 @@ fun ArtifactCatalogBody(
     val favoriteFailure = stringResource(R.string.artifact_favorite_failed)
     val returnRequest = returnFocus.pending
     val current = state.takeIf { it.query == query }
-    val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
-    val (displayedPage, failure, reading) =
-        when (state.failedRead) {
+    val latest = current?.page
+    val failure = current?.failedRead
+    val reading = current?.reading
+    // Hold only the committed rows. Paging and its feedback follow the current catalog.
+    val displayedPage =
+        when (failure) {
             ArtifactCatalogFailure.Denied,
             ArtifactCatalogFailure.Missing,
-            ArtifactCatalogFailure.ChatUnavailable -> listState
+            ArtifactCatalogFailure.ChatUnavailable -> latest
             else ->
                 key(model, query) {
-                    retainSearchResultsWhileComposing(listState, hasPendingInput)
+                    retainSearchResultsWhileComposing(latest, hasPendingInput)
                 }
         }
-    // Hold the order while the IME composes, but only show rows the current catalog allows.
-    val latest = current?.page
     val page =
         when {
             latest == null || displayedPage == null -> null
@@ -216,7 +211,7 @@ fun ArtifactCatalogBody(
     if (model != null) {
         LoadNextArtifactPage(
             position,
-            page.takeIf { failure == null && reading == null },
+            latest.takeIf { failure == null && reading == null },
             model::loadNext,
         )
     }
@@ -239,7 +234,7 @@ fun ArtifactCatalogBody(
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (page == null && failure != null) {
+        if (latest == null && failure != null) {
             ArtifactInitialReadFailure(
                 failure,
                 Modifier.fillMaxWidth().weight(1f).pageBottomInset(),
@@ -254,7 +249,8 @@ fun ArtifactCatalogBody(
         val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
             // While composing, every held row may disappear before new matches are shown.
-            val empty = page != null && latest?.items?.isEmpty() == true && page.nextCursor == null
+            val empty =
+                page != null && latest?.items?.isEmpty() == true && latest.nextCursor == null
             val bottomPadding =
                 if (empty) workspaceSearchEmptyBottomPadding else workspaceHubListBottomPadding
             val viewport = (maxHeight - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
@@ -349,7 +345,7 @@ fun ArtifactCatalogBody(
                 if (
                     failure == ArtifactCatalogFailure.More ||
                         reading == ArtifactCatalogRead.More ||
-                        page?.items?.isEmpty() == true && page.nextCursor != null
+                        latest?.items?.isEmpty() == true && latest.nextCursor != null
                 ) {
                     item(key = "catalog-page-feedback") {
                         val lastRowsSize = groups.values.lastOrNull()?.size ?: 0
