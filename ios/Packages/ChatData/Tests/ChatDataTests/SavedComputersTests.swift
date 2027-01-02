@@ -26,9 +26,11 @@ final class SavedComputersTests: XCTestCase {
           body: """
             {"userId":"\(owner)","orgId":"\(workspace)","reset":true,"throughSeq":2,"more":false,
             "upserts":[{"id":"\(id)","displayName":"Studio","osVersion":"macOS 15",
-            "hostKind":"desktop"}],"deletes":[],
-            "live":{"owned":[{"id":"\(id)","connections":[{"id":"\(id)","kind":"desktop"}]}],
-            "shared":[{"id":"\(shared)","displayName":"Lab","connections":[],"sharedWithMe":true}]}}
+            "hostKind":"desktop","appVersion":"1.0.0","supportedCapabilities":[]}],"deletes":[],
+            "live":{"owned":[{"id":"\(id)","accessAllowed":true,"accessExpiresAt":null,
+            "connections":[{"id":"\(id)","kind":"desktop","lastSeenAt":null}]}],
+            "shared":[{"id":"\(shared)","displayName":"Lab","accessAllowed":true,"accessExpiresAt":null,
+            "connections":[],"sharedWithMe":true}]}}
             """)
       }
       if request.url?.query?.contains("since=2") == true {

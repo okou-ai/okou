@@ -128,6 +128,74 @@ public enum ConnectorHTTPFixtures {
       && query.first(where: { $0.name == "connectorSlug" })?.value == slug
   }
 
+  public static func syncedAccount(
+    id: String, slug: String, label: String, authMethod: String = "oauth",
+    isDefault: Bool = true, allowed: Bool = true, expiresAt: String? = nil,
+    createdAt: String = "2026-01-01T00:00:00Z"
+  ) throws -> String {
+    try JSONSerialization.string(withJSONObject: [
+      "id": id, "connectorSlug": slug, "displayName": label, "authMethod": authMethod,
+      "externalEmail": NSNull(), "externalUsername": NSNull(), "externalId": NSNull(),
+      "isDefault": isDefault, "chatAccessAllowed": allowed,
+      "chatAccessExpiresAt": expiresAt as Any? ?? NSNull(),
+      "needsReconnect": false, "reconnectReason": NSNull(),
+      "createdAt": createdAt, "updatedAt": createdAt
+    ])
+  }
+
+  public static func permissionCatalog(
+    slug: String, label: String, permissions: [[String: String]], unknownPolicy: String = "ask"
+  ) throws -> ChatHTTPResponse {
+    let detail: [String: Any] = [
+      "connectorSlug": slug, "label": label,
+      "icon": ["url": "https://icons.example.invalid/\(slug).svg", "invertInDarkMode": false],
+      "permissionCount": permissions.count, "permissions": permissions, "categories": NSNull(),
+      "defaultPolicy": ["permissionDefault": "ask", "unknownPolicy": unknownPolicy]
+    ]
+    return ChatHTTPResponse(
+      body: try JSONSerialization.string(withJSONObject: ["permissions": detail]))
+  }
+
+  /// A single-account scenario must not acknowledge a different selection or an extra one.
+  public static func inspectAccount(
+    _ request: URLRequest, id: String, slug: String, authMethod: String = "oauth",
+    scopeMismatch: Bool? = nil
+  ) throws -> ChatHTTPResponse {
+    let target = ["kind": "builtin", "connectorSlug": slug]
+    let selection: [String: Any] = ["connectionId": id, "target": target]
+    let query = scopeMismatch == nil ? [:] : ["includeSetup": "true"]
+    guard
+      matchesChatRequest(
+        request, method: "POST", path: "/api/connector-accounts/inspect", query: query),
+      let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary,
+      body.isEqual(to: ["selections": [selection]])
+    else { throw URLError(.unsupportedURL) }
+    let result = availableInspection(
+      id: id, target: target, authMethod: authMethod, scopeMismatch: scopeMismatch)
+    return ChatHTTPResponse(
+      body: try JSONSerialization.string(withJSONObject: ["results": [result]]))
+  }
+
+  static func availableInspection(
+    id: String, target: [String: String], authMethod: String, scopeMismatch: Bool?,
+    displayName: String? = nil
+  ) -> [String: Any] {
+    var result: [String: Any] = [
+      "kind": "available", "connectionId": id, "target": target, "authMethod": authMethod,
+      "displayName": displayName as Any? ?? NSNull(),
+      "externalId": NSNull(), "externalUsername": NSNull(), "externalEmail": NSNull(),
+      "connectionStatus": "connected", "reconnectReason": NSNull(),
+      "missingRequiredFields": [], "configuredFieldKeys": []
+    ]
+    if let scopeMismatch {
+      result["setup"] =
+        [
+          "scopeMismatch": scopeMismatch, "tokenExpiresAt": NSNull(), "oauthScopes": NSNull()
+        ] as [String: Any]
+    }
+    return result
+  }
+
   public static func validateManagedInspection(_ request: URLRequest) throws {
     struct Selection: Decodable {
       let target: [String: String]
