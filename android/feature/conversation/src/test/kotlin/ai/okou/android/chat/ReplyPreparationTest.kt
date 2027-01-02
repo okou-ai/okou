@@ -58,6 +58,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         val needed = 3 * source.length + "Done.".length
         val tight = ReplyMarkdownCache(maxSourceChars = needed - 1)
         val exact = ReplyMarkdownCache(maxSourceChars = needed)
+        val stepOnly = ReplyMarkdownCache(maxEntries = 1, maxSourceChars = source.length)
         var active by mutableStateOf(tight)
         var ready: ReplyMarkdownCache? = null
         compose.setContent {
@@ -81,6 +82,14 @@ internal class ReplyPreparationTest : LongReplyFixture() {
             assertNotNull(exact.get(answer))
             assertNotNull(exact.get(target))
             assertNull(exact.get(config.key(other, emptyList())))
+            active = stepOnly
+        }
+        waitIdle("the step fits even though the answer alone exceeds the budget") {
+            ready === stepOnly
+        }
+        onIdle {
+            assertNull(stepOnly.get(answer))
+            assertNotNull(stepOnly.get(target))
         }
     }
 

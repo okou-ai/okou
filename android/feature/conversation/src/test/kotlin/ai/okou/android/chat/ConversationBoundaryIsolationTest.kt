@@ -232,19 +232,53 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
-    fun aLinkIntoFoldedWorkPreparesTheLongTargetBeforeRevealingIt() {
+    fun aLinkIntoFoldedWorkPreparesTheLongTargetBeforeRevealingIt() =
+        openFoldedStep(streamingAnswer = false)
+
+    @Test
+    fun aLinkIntoFoldedWorkPreparesTheSavedStepWhileTheAnswerStreams() =
+        openFoldedStep(streamingAnswer = true)
+
+    private fun openFoldedStep(streamingAnswer: Boolean) {
         val body =
             "Linked step\\n\\n" +
                 "Earlier work. ".repeat(1200) +
                 "\\n\\n[Guide](https://example.org/step)"
         val step = testHistoryEvent(eventId(1), 1, payload = """{"content":"$body"}""")
         val answer = testHistoryEvent(eventId(2), 2, payload = """{"content":"Short answer"}""")
-        val model = createIsolatedModel(IsolatedConversationService(listOf(step, answer)))
+        val history = if (streamingAnswer) listOf(step) else listOf(step, answer)
+        val model = createIsolatedModel(IsolatedConversationService(history))
         val target = ConversationFindTarget(step.id, "0")
         val link = ConversationLinkPosition(destination = target)
         val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
+            if (streamingAnswer) {
+                // Reopen a chat that retained an unsaved output block from its previous visit.
+                val visit = compose.runOnUiThread { model.beginCurrentVisit() }
+                compose.waitUntil("live run to accept output", 5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.output.target.value != null
+                }
+                compose.runOnUiThread {
+                    val delta =
+                        SessionOutputDelta(
+                            CHAT_PERSONAL,
+                            HISTORY_RUN,
+                            answer.id,
+                            "part",
+                            CHAT_DATE,
+                            0,
+                            "Short answer",
+                        )
+                    model.output.receive(
+                        checkNotNull(model.output.target.value),
+                        RunOutputSignal.Delta(delta),
+                    )
+                    model.endVisit(visit)
+                    assertTrue(model.output.state.value.messages.single().streaming)
+                }
+            }
             compose.setOkouContent {
                 CompositionLocalProvider(
                     LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),

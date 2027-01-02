@@ -354,12 +354,16 @@ class ReplyMarkdownCache(
     private val pending = mutableMapOf<Key, Job>()
 
     internal fun canPrepare(key: Key, alongside: Key?): Boolean {
-        if (!isCacheable(key, key.threadId)) return false
-        val chars = key.estimatedSourceChars()
+        val chars = retainedChars(key) ?: return false
         if (chars < LargeReplyChars && key !in pending) return false
-        if (alongside == null) return chars <= maxSourceChars
-        // Preparing a folded target must not evict the answer needed to position the turn.
-        return maxEntries > 1 && chars + alongside.estimatedSourceChars() <= maxSourceChars
+        // Reserve space for the answer only if the cache can actually keep it.
+        val answerChars = alongside?.let { retainedChars(it) } ?: return true
+        return maxEntries > 1 && chars + answerChars <= maxSourceChars
+    }
+
+    private fun retainedChars(key: Key, threadId: String? = key.threadId): Long? {
+        if (!isCacheable(key, threadId)) return null
+        return key.estimatedSourceChars().takeIf { it <= maxSourceChars }
     }
 
     internal suspend fun load(
@@ -396,9 +400,7 @@ class ReplyMarkdownCache(
 
     fun put(key: Key, layout: ReplyMarkdown, threadId: String? = key.threadId) {
         val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
-        if (!isCacheable(key, ownerThreadId)) return
-        val sourceChars = key.estimatedSourceChars()
-        if (sourceChars > maxSourceChars.toLong()) return
+        val sourceChars = retainedChars(key, ownerThreadId) ?: return
         synchronized(lock) {
             if (ownerThreadId != null && isThreadUnavailable(ownerThreadId)) return
             entries.put(key, Entry(layout, sourceChars, ownerThreadId))?.let { previous ->
@@ -565,8 +567,7 @@ internal fun preparingOpeningReply(
     targetMessageId: String? = null,
 ): Boolean {
     val cache = LocalReplyMarkdownCache.current ?: return false
-    if (entry == null || entry.message.role != HistoryRole.Assistant || entry.message.streaming)
-        return false
+    if (entry == null || entry.message.role != HistoryRole.Assistant) return false
     val answer = remember(entry, rendering) { rendering.key(entry.message, entry.work) }
     val preparingAnswer = cache.preparingLayout(answer, rendering)
     if (targetMessageId == null || targetMessageId == entry.message.id) return preparingAnswer
