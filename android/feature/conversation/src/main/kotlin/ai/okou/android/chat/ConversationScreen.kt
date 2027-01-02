@@ -73,8 +73,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -424,7 +424,10 @@ fun ConversationRoute(
                     onDispose { runControlHost.publish(null, null) }
                 }
             }
-            val saved = transcript?.savedConversation?.takeIf { it.content === presentation }
+            val saved =
+                transcript?.savedConversation?.takeIf {
+                    activity == null && it.content === presentation
+                }
             val incomingTimeline =
                 saved?.timeline
                     ?: rememberConversationTimeline(
@@ -645,14 +648,9 @@ fun ConversationRoute(
                         ?.terminatedRunIds
                         ?.takeIf { usageStore != null && remoteAccessVerified && !missing }
                         .orEmpty()
-                val usageAnchors =
-                    rememberRunUsageAnchors(
-                        visibleTimeline = visibleTimeline,
-                        terminatedRuns = terminatedRuns,
-                        shareSelectionActive = shareSelectionActive,
-                        saved = saved,
-                    )
-                val latestUsageAnchors by rememberUpdatedState(usageAnchors)
+                val usageRows = visibleTimeline.structuralTimeline() as? ConversationTimeline
+                val latestUsageRows by rememberUpdatedState(usageRows)
+                val latestTerminatedRuns by rememberUpdatedState(terminatedRuns)
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 LaunchedWhileInteractive(
                     usageStore,
@@ -668,10 +666,16 @@ fun ConversationRoute(
                         val viewport = Any()
                         try {
                             snapshotFlow {
-                                if (latestUsageAnchors.isEmpty()) emptyList()
+                                val rows = latestUsageRows
+                                if (rows == null || latestTerminatedRuns.isEmpty()) emptyList()
                                 else
-                                    position.layoutInfo.visibleItemsInfo.mapNotNull {
-                                        latestUsageAnchors[it.key]
+                                    position.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                                        // TimelineEnd precedes the rows. Layout can still report
+                                        // the previous keys until the next measurement.
+                                        val row = rows.getOrNull(item.index - 1)
+                                        if (row != null && row.key == item.key)
+                                            rows.usageRunId(row, latestTerminatedRuns)
+                                        else null
                                     }
                             }
                                 .collect { usageStore.show(threadId, viewport, it) }
@@ -696,7 +700,8 @@ fun ConversationRoute(
                 val baseTurnActionsFor: (ConversationTimelineRow) -> ResolvedTurnActions? =
                     remember(
                         transcript,
-                        usageAnchors,
+                        terminatedRuns,
+                        usageRows,
                         debugRunLinksEnabled,
                         shareSelectionActive,
                         canShareReply,
@@ -708,7 +713,7 @@ fun ConversationRoute(
                             resolveTurnActions(
                                 row = row,
                                 transcript = transcript,
-                                usageAnchors = usageAnchors,
+                                usageRunId = usageRows?.usageRunId(row, terminatedRuns),
                                 debugRunLinksEnabled = debugRunLinksEnabled,
                                 shareSelectionActive = shareSelectionActive,
                                 canShareReply = canShareReply,
@@ -1334,15 +1339,25 @@ fun ConversationRoute(
                                     .drawWithContent {
                                         if (visibleTimeline.isEmpty()) drawContent()
                                         else {
-                                            val words = output.messages.lastOrNull()?.blocks?.firstOrNull()?.text?.length ?: 0
-                                            val stage = when {
-                                                previewId != null -> "local"
-                                                completion != null -> "done"
-                                                transcript?.pendingInputIds?.isNotEmpty() == true -> "queued"
-                                                words > 0 -> "text$words"
-                                                else -> "prompt"
-                                            }
-                                            android.os.Trace.beginSection("live:draw:$stage:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}")
+                                            val words =
+                                                output.messages
+                                                    .lastOrNull()
+                                                    ?.blocks
+                                                    ?.firstOrNull()
+                                                    ?.text
+                                                    ?.length ?: 0
+                                            val stage =
+                                                when {
+                                                    previewId != null -> "local"
+                                                    completion != null -> "done"
+                                                    transcript?.pendingInputIds?.isNotEmpty() ==
+                                                        true -> "queued"
+                                                    words > 0 -> "text$words"
+                                                    else -> "prompt"
+                                                }
+                                            android.os.Trace.beginSection(
+                                                "live:draw:$stage:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}",
+                                            )
                                             drawContent()
                                             android.os.Trace.endSection()
                                         }
@@ -1855,89 +1870,81 @@ fun ConversationRoute(
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
 
-class ConversationTimelineLayout(
-    val rows: List<ConversationTimelineRow>,
-    val completionIndex: Int,
-    val activityIndex: Int,
-)
+/** A reversed view of the messages with at most one activity or completion row. */
+internal class ConversationTimeline(
+    private val messages: List<ConversationMessage>,
+    private val status: ConversationTimelineRow?,
+    private val position: Int,
+    val base: ConversationTimeline? = null,
+) : AbstractList<ConversationTimelineRow>(), RandomAccess {
+    override val size = messages.size + if (status == null) 0 else 1
 
-internal fun conversationTimelineLayout(
-    content: List<ConversationMessage>,
-    @StringRes activity: Int?,
-    activeMessageKey: String?,
-    replying: Boolean,
-    completion: ConversationCompletion?,
-    summarizeRun: String?,
-): ConversationTimelineLayout {
-    android.os.Trace.beginSection("live:layout:${content.size}")
-    val messages = content.asReversed()
-    var completionIndex = -1
-    var activityIndex = -1
-    val capacity =
-        messages.size + (if (completion != null) 1 else 0) + (if (activity != null) 1 else 0)
-    val rows =
-        buildList(capacity) {
-            addAll(messages)
-            if (completion != null) {
-                completionIndex =
-                    messages.indexOfFirst { it.key == completion.anchorKey }.coerceAtLeast(0)
-                add(completionIndex, completion)
-            }
-            if (activity != null) {
-                // Reverse layout places the status below its owning message.
-                val anchorIndex = indexOfFirst { row ->
-                    row is ConversationMessage &&
-                        (row.key == activeMessageKey ||
-                            (summarizeRun != null &&
-                                row.message.runId == summarizeRun &&
-                                row.message.isTurnFeedback()))
-                }
-                val anchor = getOrNull(anchorIndex) as? ConversationMessage
-                val activityRow =
-                    ConversationActivityRow(
-                        activity,
-                        showHeader = !replying && anchor?.feedbackHeaderPhase == null,
-                        summarizeRun,
-                    )
-                activityIndex = anchorIndex.coerceAtLeast(0)
-                add(activityIndex, activityRow)
-            }
+    override fun get(index: Int): ConversationTimelineRow =
+        when {
+            status == null || index < position -> messages[messages.lastIndex - index]
+            index == position -> status
+            else -> messages[messages.size - index]
         }
-    android.os.Trace.endSection()
-    return ConversationTimelineLayout(rows, completionIndex, activityIndex)
+
+    fun usageRunId(row: ConversationTimelineRow, terminatedRuns: Set<String>): String? {
+        val run = row.turnActions?.takeIf { it.usageAnchor }?.runId ?: return null
+        // An empty final turn owns usage only while its completion is actually displayed.
+        if (
+            row is ConversationMessage &&
+                status is ConversationCompletion &&
+                status.turnActions?.runId == run
+        )
+            return null
+        return run.takeIf { it in terminatedRuns }
+    }
+
+    fun withText(updated: List<ConversationMessage>) =
+        ConversationTimeline(updated, status, position, this)
+
+    override fun equals(other: Any?): Boolean =
+        if (other is ConversationTimeline && base != null && base === other.base)
+            messages == other.messages
+        else super.equals(other)
+
+    override fun hashCode() = super.hashCode()
 }
 
-fun conversationTimeline(
+internal fun conversationTimeline(
     content: List<ConversationMessage>,
     @StringRes activity: Int?,
     activeMessage: ConversationMessage?,
     replying: Boolean,
     completion: ConversationCompletion?,
     summarizeRun: String?,
-): List<ConversationTimelineRow> =
-    conversationTimelineLayout(
-            content = content,
-            activity = activity,
-            activeMessageKey = activeMessage?.key,
-            replying = replying,
-            completion = completion,
-            summarizeRun = summarizeRun,
-        )
-        .rows
-
-/** The timeline is newest first, including any status or completion row at the end of a turn. */
-fun runUsageAnchors(
-    timeline: List<ConversationTimelineRow>,
-    terminatedRuns: Set<String>,
-): Map<Any, String> = buildMap {
-    android.os.Trace.beginSection("live:usage:${timeline.size}")
-    val anchored = hashSetOf<String>()
-    for (row in timeline) {
-        if (row is ConversationActivityRow) continue
-        val run = row.turnActions?.runId ?: continue
-        if (run in terminatedRuns && anchored.add(run)) put(row.key, run)
+): ConversationTimeline {
+    android.os.Trace.beginSection("live:layout:${content.size}")
+    val messages = content.asReversed()
+    val index: Int
+    val status: ConversationTimelineRow?
+    if (activity != null) {
+        // Reverse layout places the status below its owning message.
+        val anchorIndex = messages.indexOfFirst { row ->
+            row.key == activeMessage?.key ||
+                (summarizeRun != null &&
+                    row.message.runId == summarizeRun &&
+                    row.message.isTurnFeedback())
+        }
+        val anchor = messages.getOrNull(anchorIndex)
+        status =
+            ConversationActivityRow(
+                activity,
+                showHeader = !replying && anchor?.feedbackHeaderPhase == null,
+                summarizeRun,
+            )
+        index = anchorIndex.coerceAtLeast(0)
+    } else {
+        status = completion
+        index =
+            if (completion == null) -1
+            else messages.indexOfFirst { it.key == completion.anchorKey }.coerceAtLeast(0)
     }
     android.os.Trace.endSection()
+    return ConversationTimeline(content, status, index)
 }
 
 /** iOS marks the avatar of the newest answer; a prompt after it leaves none to animate. */

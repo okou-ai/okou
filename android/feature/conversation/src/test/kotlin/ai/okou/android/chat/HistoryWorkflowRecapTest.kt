@@ -44,7 +44,7 @@ class HistoryWorkflowRecapTest {
             resolveTurnActions(
                 conversationTurns(history.messages, emptySet()).messages.last(),
                 history,
-                emptyMap(),
+                null,
                 emptyMap(),
                 debugRunLinksEnabled = false,
                 shareSelectionActive = false,

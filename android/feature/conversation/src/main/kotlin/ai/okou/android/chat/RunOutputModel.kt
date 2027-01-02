@@ -205,17 +205,14 @@ class RunOutputModel(
 fun HistoryTranscript.liveRunsIncluding(retained: Iterable<String>): List<String> =
     (liveRunIds + retained.filterNot { it in terminatedRunIds }).distinct()
 
-private fun HistoryTranscript.settlesOutput(eventId: String, runId: String?): Boolean =
-    eventId in persistedIds ||
-        (runId != null &&
-            runId in terminatedRunIds &&
-            messages.any { it.runId == runId && it.status == "run.completed" })
+internal fun HistoryTranscript.settlesOutput(eventId: String, runId: String?): Boolean =
+    eventId in persistedIds || (runId != null && runId in completedRunIds)
 
-/** Confirmed history wins even when Compose observes the two StateFlows in different frames. */
-fun HistoryTranscript.withOutput(output: RunOutputState, threadId: String): List<HistoryMessage> {
-    if (output.threadId != threadId) return messages
-    val extra = output.messages.filterNot { settlesOutput(it.id, it.runId) }.groupBy { it.runId }
-    if (extra.isEmpty()) return messages
+/** The caller has already removed persisted blocks and blocks from completed runs. */
+internal fun List<HistoryMessage>.withOutput(output: List<HistoryMessage>): List<HistoryMessage> {
+    if (output.isEmpty()) return this
+    val messages = this
+    val extra = output.groupBy { it.runId }
     val positions = mutableMapOf<String, Int>()
     for (index in messages.indices.reversed()) {
         val message = messages[index]

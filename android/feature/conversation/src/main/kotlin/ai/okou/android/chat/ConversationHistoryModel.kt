@@ -742,7 +742,9 @@ class ConversationHistoryModel(
             android.os.Trace.endSection()
             ensureActive()
             // Finish the first display on this dispatcher before publishing or retaining it.
+            android.os.Trace.beginSection("live:prepare")
             transcript.savedConversation
+            android.os.Trace.endSection()
             ConfirmedTimeline(thread, history, transcript, cost)
         }
 

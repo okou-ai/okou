@@ -243,12 +243,15 @@ writes per chat and schedules automatic retries. `:feature:chat-list` submits
 the writes and reconciles receipts with unread indicators.
 
 The workspace retains the confirmed checkpoint and projected timeline for the
-active conversation and up to three recent inactive conversations. For a
-transcript without live runs or pending inputs, the history dispatcher also
-prepares display turns, timeline rows and usage anchors. These references
-live with that transcript. Local previews and live output use the current
-inputs instead. A revisit can display retained rows before Room or network
-work. If a background sync changed the history, the reader reloads the
+active conversation and up to three recent inactive conversations. The
+history dispatcher prepares display turns for each confirmed revision,
+including live runs and queued inputs. Local previews and new output blocks
+reuse earlier rows up to a delivered prompt that starts a run. An earlier
+unclaimed prompt or retained partial reply can extend the range to regroup.
+Later text updates overlay the same rows. The timeline reads them in reverse
+with an activity or completion row. Visible action rows identify the runs
+eligible for usage lookup. A revisit can display retained rows before Room
+or network work. If a background sync changed the history, the reader reloads the
 committed rows. When opening a chat during its warm write, the reader also
 checks for the commit alongside the foreground request, so an offline
 refresh can still show the new rows.
