@@ -28,6 +28,23 @@ import org.robolectric.annotation.*
 internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun openingSettingsBlocksTheOldSendBeforeTheSameChatRecomposes() {
+        app.contextGate.countDown()
+        openChat("Personal chat", waitJournal = true)
+        waitTag("conversation")
+        val draft = "Keep this while in settings"
+        input().performTextInput(draft)
+        openSettingsBefore(sendButton())
+        input().assertTextContains(draft)
+        assertTrue(app.fixture.inputs.isEmpty())
+        app.sendGate.countDown()
+        sendButton().assertEnabledAndClick()
+        awaitConversation { receipt(ComposerTarget(CHAT_PERSONAL)) != null }
+        assertEquals(1, app.fixture.inputs.size)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun coveringTheConversationBlocksRetryUntilTheUserReturns() {
         val fixture = app.fixture
         fixture.rejectSend = true

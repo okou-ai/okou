@@ -98,15 +98,25 @@ internal abstract class DefaultModelSettingsTestFixture {
 }
 
 internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
-    @Test fun removalDuringTokenRenewalWithdrawsTheRejectedChoice() = checkTokenWait(remove = true)
+    @Test
+    fun removalDuringTokenLookupWithdrawsTheUnsentChoice() =
+        checkTokenWait(renew = false, remove = true)
 
-    @Test fun renewalStillSendsAReconnectableChoice() = checkTokenWait(remove = false)
+    @Test
+    fun removalDuringTokenRenewalWithdrawsTheRejectedChoice() =
+        checkTokenWait(renew = true, remove = true)
+
+    @Test fun renewalStillSendsAReconnectableChoice() = checkTokenWait(renew = true, remove = false)
 
     private class GatedTokens : WorkspaceTokenProvider {
         val held = SuspendGate()
+        val holdLookup = AtomicBoolean(false)
         @Volatile private var current = "fixture-token"
 
-        override suspend fun token(): String = current
+        override suspend fun token(): String {
+            if (holdLookup.getAndSet(false)) held.hold()
+            return current
+        }
 
         override suspend fun renew(rejectedToken: String): String {
             held.hold()
@@ -115,13 +125,13 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
         }
     }
 
-    private fun checkTokenWait(remove: Boolean) {
+    private fun checkTokenWait(renew: Boolean, remove: Boolean) {
         val tokens = GatedTokens()
         val fixture = DefaultModelApiFixture(MockApiCommands())
         val attempts = CopyOnWriteArrayList<JsonElement>()
         fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
             attempts += it.jsonBody().getValue("selectedModel")
-            if (attempts.size == 1) {
+            if (attempts.size == 1 && renew) {
                 "{}".toJsonResponse(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1")
             } else null
         }
@@ -129,6 +139,7 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
             val m = model(api)
             val _ = m.openWithModels()
             completeOnExit(tokens.held.release) {
+                tokens.holdLookup.set(!renew)
                 m.select(CLAUDE)
                 tokens.held.started.await()
                 fixture.onlyAuto = remove
@@ -148,7 +159,7 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
             }
             val saved = m.awaitSettled()
             val selected = if (remove) JsonNull else jp(CLAUDE)
-            assertEquals(listOf(jp(CLAUDE), selected), attempts)
+            assertEquals(if (renew) listOf(jp(CLAUDE), selected) else listOf(selected), attempts)
             assertEquals(selected, fixture.writes.single()["selectedModel"])
             assertEquals(if (remove) "auto" else CLAUDE, saved.selectedModel)
             assertNull(saved.saveFeedback)
@@ -216,6 +227,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
     private enum class Rejection {
         BeforeRefresh,
         AfterRefresh,
+        AfterEviction,
     }
 
     private val claude = DefaultModelPreferenceUpdate(CLAUDE, null)
@@ -242,11 +254,17 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
         }
 
+    @Test fun removedModelStopsRetrying() = checkExcluded { onlyAuto = true }
+
     @Test fun restrictedModelStopsRetrying() = checkExcluded { planRestricted = true }
 
     @Test
     fun restrictionDuringTheRequestStopsRetriesOnceTheRejectionArrives() =
         checkExcluded(Rejection.AfterRefresh) { planRestricted = true }
+
+    @Test
+    fun evictionDoesNotReviveRetriesForARestrictedModel() =
+        checkExcluded(Rejection.AfterEviction) { planRestricted = true }
 
     private fun checkExcluded(
         rejection: Rejection = Rejection.BeforeRefresh,
@@ -272,6 +290,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
         advanceTimeBy(1_000)
         runStep { m.invalidateRealtime(true) }
         if (response != null) {
+            if (rejection == Rejection.AfterEviction) m.evictCatalogOptions()
             assertEquals(claude, m.ui.pending)
             assertNull(m.ui.saveFeedback)
             runStep { response.complete(Unit) }
@@ -294,8 +313,19 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
     fun retryDropsUnsupportedSpeedAndKeepsEffort() =
         checkRetry(fastUltra.copy(serviceTier = null)) { gptFastAvailable = false }
 
+    @Test
+    fun retryDropsUnsupportedEffortAndKeepsSpeed() =
+        checkRetry(fastUltra.copy(modelSettingsPatch = null)) { gptUltraAvailable = false }
+
+    @Test
+    fun evictionDoesNotRestoreAnUnsupportedEffortOnRetry() =
+        checkRetry(DefaultModelPreferenceUpdate(GPT, null), evict = true) {
+            gptUltraAvailable = false
+        }
+
     private fun checkRetry(
         retry: DefaultModelPreferenceUpdate,
+        evict: Boolean = false,
         refresh: (DefaultModelApiFixture.() -> Unit)? = null,
     ) = withDefaultModel { api, fixture ->
         fixture.gptUltraAvailable = true
@@ -325,6 +355,7 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             catalog = refreshed
             runStep { m.invalidateRealtime(true) }
         }
+        if (evict) m.evictCatalogOptions()
         advanceAndRun(8_000)
         val saved = m.awaitSettled()
         assertEquals(listOf(0L to fastUltra, 9_000L to retry), writes)
@@ -334,6 +365,40 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             retry.modelSettingsPatch?.effort,
             saved.record?.confirmed?.modelSettings?.get(GPT)?.effort,
         )
+    }
+
+    @Test
+    fun removedQueuedChoiceCannotReviveOrDiscardAnEarlierReceipt() = withDefaultModel { api, _ ->
+        val initial = api.service.userModels()
+        var catalog = initial
+        val held = SuspendGate()
+        val writes = mutableListOf<DefaultModelPreferenceUpdate>()
+        val service =
+            api.service
+                .onModels { catalog }
+                .onUpdate {
+                    writes += it
+                    held.hold()
+                    api.service.updateDefaultModelPreference { it }
+                }
+        val store = temporary.modelStore(backgroundScope)
+        val m = model(api, store, service = service)
+        val _ = m.openWithModels()
+        completeOnExit(held.release) {
+            m.fast(true)
+            held.started.await()
+            m.select(CLAUDE)
+            catalog = initial.copy(models = emptyList())
+            runStep { m.invalidateRealtime(true) }
+            assertNull(m.ui.pending)
+            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+            catalog = initial
+            runStep { m.invalidateRealtime(true) }
+        }
+        val confirmed = m.await { it.record?.confirmed?.serviceTier != null }
+        assertEquals(listOf(DefaultModelPreferenceUpdate(GPT, ModelServiceTier.PRIORITY)), writes)
+        assertEquals(Notice.SaveRolledBack, confirmed.saveFeedback?.value)
+        assertEquals(ModelServiceTier.PRIORITY, store.load(api.identity).confirmed.serviceTier)
     }
 
     @Test

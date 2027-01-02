@@ -155,6 +155,67 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {
+        openFeed()
+        val chat = awaitTagNode("chat_$CHAT_PERSONAL")
+        val preset = text("Start a new chat and send")
+        val oldSend = preset.performScrollTo().clickAction()
+        val openChat = chat.clickAction()
+        compose.runOnIdle {
+            assertTrue(openChat())
+            assertTrue(oldSend())
+        }
+        waitDesc(str(ComposerR.string.composer_message))
+        assertAllTrue(feed.composer.inputs.isEmpty(), feed.consumes.isEmpty())
+
+        tag("for_you_entry").clickAndExpect { awaitText(FIRST_SUGGESTION_TITLE) }
+        preset.scrollAndClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEachCount(1, feed.consumes.size, feed.composer.created.size)
+        val actual = feed.composer.inputs.values.single().str("prompt")
+        assertEquals("Organize the interview notes.", actual)
+    }
+
+    @Test
+    fun hiddenCardActionsCannotReplaceOrDiscardTheDirectionDraft() {
+        openFeed()
+        val card = compose.runOnIdle { forYouModel().state.value }
+        val preset = card.presetAction(CHAT_PERSONAL)
+        val later = card.laterAction()
+        openDirectionEditor()
+        input.performTextInput("Write a different note")
+        // Deliver the actions after the editor has removed the original buttons.
+        compose.runOnIdle {
+            val model = forYouModel()
+            model.preset()
+            model.later()
+        }
+        send.assertIsEnabled().clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
+        assertAllTrue(feed.consumes.isEmpty(), feed.feedback.isEmpty())
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals("Write a different note", accepted.str("prompt"))
+    }
+
+    @Test
+    fun cancellingFeedbackKeepsTheDraftWhenAReasonArrivesLate() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput("Keep my note")
+        closeDirection()
+        dockDismiss.performClick()
+        val done = text(str(ForYouR.string.for_you_feedback_done)).performScrollTo().clickAction()
+        compose.runOnIdle {
+            forYouModel().cancelFeedback(FIRST_SUGGESTION)
+            assertTrue(done())
+        }
+        openDirectionEditor()
+        input.assertTextContains("Keep my note")
+        assertTrue(feed.feedback.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun switchingBetweenChatAndItsDirectionKeepsBothDraftsAndIgnoresTheDepartingSend() {
         openFeed()
         openDirectionEditor()

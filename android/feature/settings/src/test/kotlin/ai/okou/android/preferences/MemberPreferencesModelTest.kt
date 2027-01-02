@@ -98,10 +98,16 @@ private class PreferencesService(private val now: () -> Long) : MemberPreference
         return gate
     }
 
-    fun failWithConflict() {
+    fun failWithConflict(
+        predicate: (MemberPreferencesUpdate) -> Boolean = { true },
+        before: suspend () -> Unit = {},
+    ) {
         write = { request ->
-            val _ = persist(request)
-            throw httpError(409, "CONFLICT")
+            if (predicate(request)) {
+                before()
+                val _ = persist(request)
+                throw httpError(409, "CONFLICT")
+            } else persist(request)
         }
     }
 
@@ -180,6 +186,12 @@ private class PreferencesEnv(
         api.failWithConflict()
         pickTimezone(timezone)
     }
+
+    fun holdTimezoneConflict(timezone: String) =
+        CompletableDeferred<Unit>().also { gate ->
+            api.failWithConflict(predicate = { it.timezone == timezone }) { gate.await() }
+            pickTimezone(timezone)
+        }
 
     fun assertStatus(expected: PreferenceStatus) = assertEquals(expected, state.status)
 
@@ -416,6 +428,47 @@ class MemberPreferencesModelTest {
         assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
         assertEquals(0, api.reads)
         assertEquals(1, model.notices.value.size)
+    }
+
+    @Test
+    fun newerTimezoneSavesAfterAnEarlierScheduleConflict() = check {
+        val gate = holdTimezoneConflict("Asia/Tokyo")
+        model.selectTimezone("Asia/Seoul")
+        model.selectTimezone("Asia/Shanghai")
+        complete(gate)
+        assertTimezoneRequests("Asia/Tokyo", "Asia/Shanghai")
+        assertEquals("Asia/Shanghai", api.stored.timezone)
+        assertEquals("Asia/Shanghai", state.confirmed.timezone)
+        assertNull(state.pending)
+    }
+
+    @Test
+    fun appearanceEditCanProceedAfterAnOlderScheduleRepairIsThrottled() = check {
+        triggerTimezoneConflict("Asia/Tokyo")
+        val throttle =
+            api.holdWrite({ it.timezone != null }) {
+                throw httpError(429, retryAfter = 10)
+            }
+        pickTimezone(state.timezone)
+        model.selectTheme(Theme.DARK)
+        complete(throttle)
+        assertEquals(3, api.requests.size)
+        assertEquals(patch(theme = Theme.DARK), api.requests.last())
+        assertEquals(Theme.DARK, state.confirmed.theme)
+        assertTrue(state.timezoneScheduleUpdatePending)
+        advance(10_000)
+        assertEquals(3, api.requests.size)
+    }
+
+    @Test
+    fun timezoneConflictRetryRespectsANewerSavedTimezone() = check {
+        triggerTimezoneConflict("Asia/Tokyo")
+        assertStatus(PreferenceStatus.SaveFailed)
+        api.updateStored { copy(timezone = "Asia/Shanghai") }
+        api.resetWrite()
+        pickTimezone(state.timezone)
+        assertEquals(listOf(patch(timezone = "Asia/Tokyo")), api.requests)
+        assertReadyTimezone("Asia/Shanghai")
     }
 
     @Test
