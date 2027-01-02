@@ -1,7 +1,7 @@
 import { PersonalSubscriptionDialogs } from "../okou-page/subscription-linking.tsx";
 import type { ReactNode } from "react";
 import { Button, cn, IconButton } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import {
   canSkipPreviewOnboarding$,
   skipPreviewOnboarding$,
 } from "../../signals/onboarding/onboarding-actions.ts";
+import { developerTasksEnabled$ } from "../../signals/onboarding/developer-guide.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   paletteColorTheme$,
@@ -20,6 +21,20 @@ import {
 } from "../../signals/theme.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
+
+/** The guide lets people pick a theme, so its pages show it right away. */
+function useGuideTheme() {
+  const enabled = useLastResolved(developerTasksEnabled$) === true;
+  const palette = useGet(paletteColorTheme$);
+  const ref = useSet(shellDocumentAttributesRef$);
+  return enabled
+    ? {
+        ref,
+        "data-gradient-color-themes": palette === undefined ? undefined : true,
+        "data-color-theme": palette,
+      }
+    : {};
+}
 
 /** One track that fills with the flow, or one segment per step in the guide. */
 function OnboardingStepProgress({
@@ -426,8 +441,7 @@ export function OnboardingStepLayout({
     />
   ) : null;
   const canSkipPreview = useGet(canSkipPreviewOnboarding$);
-  const paletteColorTheme = useGet(paletteColorTheme$);
-  const shellDocumentAttributesRef = useSet(shellDocumentAttributesRef$);
+  const theme = useGuideTheme();
   const pageSignal = useGet(pageSignal$);
   const [skipLoadable, skipPreview] = useLoadableSet(skipPreviewOnboarding$);
   const skipping = canSkipPreview && skipLoadable.state === "loading";
@@ -444,11 +458,7 @@ export function OnboardingStepLayout({
 
   return (
     <div
-      ref={shellDocumentAttributesRef}
-      data-gradient-color-themes={
-        paletteColorTheme === undefined ? undefined : true
-      }
-      data-color-theme={paletteColorTheme}
+      {...theme}
       className="relative box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-sidebar pb-safe text-foreground max-sm:bg-background"
     >
       <SettingsDialogMount />

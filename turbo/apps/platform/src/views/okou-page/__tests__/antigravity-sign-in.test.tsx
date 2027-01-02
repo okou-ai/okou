@@ -5,7 +5,7 @@ import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/valid
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   click,
@@ -83,16 +83,160 @@ function serveSignIn() {
   return calls;
 }
 
-async function openModels() {
+async function openModels(
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
   await setupPage({
     context,
     path: "/?settings=model",
+    featureSwitches,
   });
 }
 
 test("connects a Google AI account by pasting the redirect address", async () => {
   const calls = serveSignIn();
   await openModels();
+  const group = await providerGroup("Google AI");
+  await group.findByText("No accounts connected.");
+  click(group.button("Connect account"));
+
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect your Gemini plan",
+  });
+  const signIn = await findAction("link", "Continue with Google", dialog);
+  expect(
+    within(dialog).getByText("agy login --no-browser"),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("signin to okou cloud sandbox"),
+  ).toBeInTheDocument();
+  expect(signIn).toHaveAttribute("href", browserUrl);
+  expect(signIn).toHaveAttribute("rel", "noopener noreferrer");
+  expect(calls.start).toStrictEqual([{ mode: "add" }]);
+
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  expect(signIn).toHaveAttribute("target", "_blank");
+  click(within(dialog).getByText("How do I copy the URL?"));
+  expect(
+    within(dialog).getByText("This site can’t be reached"),
+  ).toBeInTheDocument();
+  signIn.addEventListener(
+    "click",
+    (event) => {
+      event.preventDefault();
+    },
+    { once: true },
+  );
+  click(signIn);
+  const address = within(dialog).getByRole("textbox", {
+    name: "Address from your browser",
+  });
+  expect(getAction("link", "Open again", dialog)).toHaveAttribute(
+    "href",
+    browserUrl,
+  );
+  await fill(address, browserUrl);
+  click(getAction("button", "Connect Gemini", dialog));
+  await within(dialog).findByText(
+    /Copy the full localhost URL after approving/,
+  );
+  await fill(address, redirect.replace("state-1", "other"));
+  click(getAction("button", "Connect Gemini", dialog));
+  await within(dialog).findByText(/This URL belongs to another sign-in/);
+  expect(calls.complete).toStrictEqual([]);
+
+  await fill(address, redirect + "&retry=1");
+  click(getAction("button", "Connect Gemini", dialog));
+  await within(dialog).findByText(
+    "The pasted address belongs to another sign-in",
+  );
+
+  await fill(address, redirect);
+  click(getAction("button", "Connect Gemini", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+  const connected = await providerGroup("Google AI");
+  await connected.findByText("pilot@gmail.com");
+  expect(connected.queryByText("Connect account")).toBeNull();
+  expect(calls.cancel).toBe(0);
+});
+
+async function startPaste() {
+  const calls = serveSignIn();
+  await openModels();
+  const group = await providerGroup("Google AI");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect your Gemini plan",
+  });
+  click(await findAction("button", "Already copied it? Paste it here", dialog));
+  return {
+    calls,
+    dialog,
+    paste: getAction("button", "Paste and connect Gemini", dialog),
+  };
+}
+
+test("reads the clipboard only on request and submits the matching callback once", async () => {
+  const read = vi
+    .spyOn(navigator.clipboard, "readText")
+    .mockResolvedValueOnce(redirect);
+  const { calls, dialog, paste } = await startPaste();
+  expect(read).not.toHaveBeenCalled();
+  click(paste);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(calls.complete).toStrictEqual([redirect]);
+});
+
+test("keeps unrelated clipboard contents out of the field and API", async () => {
+  vi.spyOn(navigator.clipboard, "readText").mockResolvedValueOnce(
+    "unrelated clipboard text",
+  );
+  const { calls, dialog, paste } = await startPaste();
+  click(paste);
+  await within(dialog).findByText(
+    /Copy the full localhost URL after approving/,
+  );
+  expect(within(dialog).getByRole("textbox")).toHaveValue("");
+  expect(calls.complete).toStrictEqual([]);
+});
+
+test("lets the member paste manually after clipboard access is denied", async () => {
+  vi.spyOn(navigator.clipboard, "readText").mockRejectedValueOnce(
+    new DOMException("Denied", "NotAllowedError"),
+  );
+  const { calls, dialog, paste } = await startPaste();
+  click(paste);
+  await within(dialog).findByText(/Clipboard access is blocked/);
+  expect(getAction("button", "Connect Gemini", dialog)).toBeDisabled();
+  await fill(within(dialog).getByRole("textbox"), redirect);
+  click(getAction("button", "Connect Gemini", dialog));
+  await waitFor(() => {
+    expect(calls.complete).toStrictEqual([redirect]);
+  });
+});
+
+test("closing the dialog ignores an outstanding clipboard read", async () => {
+  const read = context.mocks.deferred<string>();
+  vi.spyOn(navigator.clipboard, "readText").mockReturnValueOnce(read.promise);
+  const { calls, dialog, paste } = await startPaste();
+  click(paste);
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(calls.cancel).toBe(1);
+  });
+  read.resolve(redirect);
+  await read.promise;
+  expect(calls.complete).toStrictEqual([]);
+});
+
+test("with the Builder onboarding switch on, one screen connects a Google AI account", async () => {
+  const calls = serveSignIn();
+  await openModels({ [FeatureSwitchKey.DeveloperTaskOnboarding]: true });
   const group = await providerGroup("Google AI");
   await group.findByText("No accounts connected.");
   click(group.button("Connect account"));
@@ -153,7 +297,7 @@ test("closing before submitting the Google redirect keeps retry available with t
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
-  await findAction("link", "Open Google approval page", dialog);
+  await findAction("link", "Continue with Google", dialog);
   context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
     return respond(500, {
       error: { code: "INTERNAL_SERVER_ERROR", message: "Accounts unavailable" },
@@ -303,17 +447,18 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
   const dialog = await screen.findByRole("dialog", {
     name: "Reconnect Gemini",
   });
-  const signIn = await findAction("link", "Open Google approval page", dialog);
+  const signIn = await findAction("link", "Continue with Google", dialog);
   expect(signIn).toHaveAttribute("href", browserUrl);
+  click(getAction("button", "Already copied it? Paste it here", dialog));
   expect(calls.start).toStrictEqual([
     { mode: "reconnect", modelProviderId: staleAccount.id },
   ]);
 
   await fill(
-    within(dialog).getByRole("textbox", { name: "Page address" }),
+    within(dialog).getByRole("textbox", { name: "Address from your browser" }),
     redirect,
   );
-  click(getAction("button", "Connect", dialog));
+  click(getAction("button", "Connect Gemini", dialog));
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
   });
@@ -408,14 +553,15 @@ test.each([
     const dialog = await screen.findByRole("dialog", {
       name: "Connect your Gemini plan",
     });
-    await findAction("link", "Open Google approval page", dialog);
+    await findAction("link", "Continue with Google", dialog);
+    click(getAction("button", "Already copied it? Paste it here", dialog));
     await fill(
       within(dialog).getByRole("textbox", {
-        name: "Page address",
+        name: "Address from your browser",
       }),
       redirect,
     );
-    click(getAction("button", "Connect", dialog));
+    click(getAction("button", "Connect Gemini", dialog));
 
     await expect(
       within(dialog).findByText(message),
@@ -423,19 +569,20 @@ test.each([
     const restart = await findAction("button", "Sign in with Google", dialog);
     expect(
       queryAllByRoleFast("button", dialog).find((button) => {
-        return button.textContent?.trim() === "Connect";
+        return button.textContent?.trim() === "Connect Gemini";
       }),
     ).toBeUndefined();
 
     click(restart);
-    await findAction("link", "Open Google approval page", dialog);
+    await findAction("link", "Continue with Google", dialog);
+    click(getAction("button", "Already copied it? Paste it here", dialog));
     expect(calls.start).toStrictEqual([{ mode: "add" }, { mode: "add" }]);
     const freshAddress = within(dialog).getByRole("textbox", {
-      name: "Page address",
+      name: "Address from your browser",
     });
     expect(freshAddress).toHaveValue("");
     await fill(freshAddress, redirect);
-    click(getAction("button", "Connect", dialog));
+    click(getAction("button", "Connect Gemini", dialog));
 
     await waitFor(() => {
       return expect(dialog).not.toBeInTheDocument();
@@ -482,12 +629,13 @@ test("refreshes the Google AI account list when sign-in completion hits a 409 co
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
-  await findAction("link", "Open Google approval page", dialog);
+  await findAction("link", "Continue with Google", dialog);
+  click(getAction("button", "Already copied it? Paste it here", dialog));
   await fill(
-    within(dialog).getByRole("textbox", { name: "Page address" }),
+    within(dialog).getByRole("textbox", { name: "Address from your browser" }),
     redirect,
   );
-  click(getAction("button", "Connect", dialog));
+  click(getAction("button", "Connect Gemini", dialog));
 
   await expect(
     within(dialog).findByText(
@@ -553,12 +701,13 @@ test("closing the dialog while completion is in flight reloads Google AI account
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
-  await findAction("link", "Open Google approval page", dialog);
+  await findAction("link", "Continue with Google", dialog);
+  click(getAction("button", "Already copied it? Paste it here", dialog));
   await fill(
-    within(dialog).getByRole("textbox", { name: "Page address" }),
+    within(dialog).getByRole("textbox", { name: "Address from your browser" }),
     redirect,
   );
-  click(getAction("button", "Connect", dialog));
+  click(getAction("button", "Connect Gemini", dialog));
   await completeStarted.promise;
 
   click(getAction("button", "Close", dialog));
@@ -678,13 +827,14 @@ test("editing the address clears an unexpected submit error banner and re-arms e
   const dialog = await screen.findByRole("dialog", {
     name: "Connect your Gemini plan",
   });
-  await findAction("link", "Open Google approval page", dialog);
+  await findAction("link", "Continue with Google", dialog);
+  click(getAction("button", "Already copied it? Paste it here", dialog));
   const address = within(dialog).getByRole("textbox", {
-    name: "Page address",
+    name: "Address from your browser",
   });
 
   await fill(address, redirect);
-  click(getAction("button", "Connect", dialog));
+  click(getAction("button", "Connect Gemini", dialog));
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Google sign-in failed. Try again.",
   );
@@ -692,7 +842,7 @@ test("editing the address clears an unexpected submit error banner and re-arms e
   await fill(address, `${redirect}&retry=1`);
   expect(within(dialog).queryByRole("alert")).toBeNull();
 
-  click(getAction("button", "Connect", dialog));
+  click(getAction("button", "Connect Gemini", dialog));
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Google sign-in failed. Try again.",
   );
@@ -700,7 +850,7 @@ test("editing the address clears an unexpected submit error banner and re-arms e
   await fill(address, redirect);
   expect(within(dialog).queryByRole("alert")).toBeNull();
 
-  click(getAction("button", "Connect", dialog));
+  click(getAction("button", "Connect Gemini", dialog));
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
   });

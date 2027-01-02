@@ -25,6 +25,7 @@ interface SignInSession {
 
 const internalDialog$ = state<SignInDialog | null>(null);
 const internalSession$ = state<SignInSession | null>(null);
+const internalStep$ = state<"start" | "paste" | "manual">("start");
 const internalAddress$ = state("");
 const internalError$ = state<string | null>(null);
 const internalStart$ = state<Promise<void> | null>(null);
@@ -35,6 +36,14 @@ export const antigravitySignInDialog$ = computed((get) => {
 });
 export const antigravitySignInSession$ = computed((get) => {
   return get(internalSession$);
+});
+export const antigravitySignInStep$ = computed((get) => {
+  return get(internalStep$);
+});
+export const showAntigravitySignInAddress$ = command(({ get, set }) => {
+  if (get(internalStep$) === "start") {
+    set(internalStep$, "paste");
+  }
 });
 export const antigravitySignInAddress$ = computed((get) => {
   return get(internalAddress$);
@@ -106,6 +115,7 @@ const beginSession$ = command(
     const dialog = { ...current };
     set(internalDialog$, dialog);
     set(internalSession$, null);
+    set(internalStep$, "start");
     set(internalAddress$, "");
     set(internalSubmission$, null);
     const started = set(startSession$, dialog, signal);
@@ -152,6 +162,7 @@ export const setAntigravitySignInAddress$ = command(
 const clearSignIn$ = command(({ set }) => {
   set(internalDialog$, null);
   set(internalSession$, null);
+  set(internalStep$, "start");
   set(internalAddress$, "");
   set(internalError$, null);
   set(internalStart$, null);
@@ -176,81 +187,99 @@ const checkSession$ = command(({ get, set }, session: SignInSession) => {
   return false;
 });
 
-const completeSignIn$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const session = get(internalSession$);
-  if (!session || !set(checkSession$, session)) {
-    return;
-  }
-  const address = get(internalAddress$).trim();
-  const problem = checkGeminiCallback(address, session.browserUrl);
-  if (problem) {
-    set(
-      internalError$,
-      problem === "wrongSession"
-        ? i18n.t(($) => {
-            return $.settings.models.deviceAuth.antigravity.wrongSession;
-          })
-        : problem === "notApproved"
-          ? i18n.t(($) => {
-              return $.settings.models.deviceAuth.antigravity.notApproved;
-            })
-          : i18n.t(($) => {
-              return $.settings.models.deviceAuth.antigravity.invalidAddress;
-            }),
-    );
-    return;
-  }
-  set(internalAddress$, address);
-  set(internalError$, null);
-  const submitted = { ...session, submitted: true };
-  set(internalSession$, submitted);
-  const client = get(apiClient$)(antigravityDeviceAuthContract);
-  const completed = await accept(
-    client.complete({
-      body: {
-        sessionToken: session.sessionToken,
-        authorizationCode: address,
-      },
-      fetchOptions: { signal },
-    }),
-    [200, 400, 404, 409, 503],
-  );
-  signal.throwIfAborted();
-  if (
-    completed.status === 200 ||
-    completed.status === 404 ||
-    completed.status === 409
-  ) {
-    set(reloadThirdPartySubscriptions$);
-  }
-  if (get(internalSession$) !== submitted) {
-    return;
-  }
-  if (completed.status !== 200) {
-    const sessionEnded =
-      completed.status !== 400 ||
-      completed.body.error.code ===
-        ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED;
-    if (sessionEnded) {
-      // The server ended this sign-in; the member starts a new one.
-      set(internalSession$, null);
+/** The one-screen form explains a bad address in its own words. */
+type SubmitSource = "paste" | "manual" | "form";
+
+const completeSignIn$ = command(
+  async ({ get, set }, source: SubmitSource, signal: AbortSignal) => {
+    const session = get(internalSession$);
+    if (!session || !set(checkSession$, session)) {
+      return;
     }
-    set(internalError$, completed.body.error.message);
-    return;
-  }
-  set(clearSignIn$);
-  toast.success(
-    i18n.t(($) => {
-      return $.settings.models.deviceAuth.antigravity.connectedToast;
-    }),
-  );
-});
+    let address = get(internalAddress$).trim();
+    if (source === "paste") {
+      // A denied read is surfaced by the form's submission loadable.
+      const read = await navigator.clipboard.readText();
+      signal.throwIfAborted();
+      if (!set(checkSession$, session)) {
+        return;
+      }
+      address = read.trim();
+    }
+    const problem = checkGeminiCallback(address, session.browserUrl);
+    if (problem) {
+      set(internalStep$, "manual");
+      set(
+        internalError$,
+        problem === "wrongSession"
+          ? i18n.t(($) => {
+              return $.settings.models.deviceAuth.antigravity.wrongSession;
+            })
+          : problem === "notApproved"
+            ? i18n.t(($) => {
+                return $.settings.models.deviceAuth.antigravity.notApproved;
+              })
+            : i18n.t(($) => {
+                return source === "form"
+                  ? $.settings.models.deviceAuth.antigravity.codeForm
+                      .invalidAddress
+                  : $.settings.models.deviceAuth.antigravity.invalidAddress;
+              }),
+      );
+      return;
+    }
+    set(internalAddress$, address);
+    set(internalError$, null);
+    const submitted = { ...session, submitted: true };
+    set(internalSession$, submitted);
+    const client = get(apiClient$)(antigravityDeviceAuthContract);
+    const completed = await accept(
+      client.complete({
+        body: {
+          sessionToken: session.sessionToken,
+          authorizationCode: address,
+        },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 404, 409, 503],
+    );
+    signal.throwIfAborted();
+    if (
+      completed.status === 200 ||
+      completed.status === 404 ||
+      completed.status === 409
+    ) {
+      set(reloadThirdPartySubscriptions$);
+    }
+    if (get(internalSession$) !== submitted) {
+      return;
+    }
+    if (completed.status !== 200) {
+      const sessionEnded =
+        completed.status !== 400 ||
+        completed.body.error.code ===
+          ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED;
+      if (sessionEnded) {
+        // The server ended this sign-in; the member starts a new one.
+        set(internalSession$, null);
+      }
+      set(internalError$, completed.body.error.message);
+      return;
+    }
+    set(clearSignIn$);
+    toast.success(
+      i18n.t(($) => {
+        return $.settings.models.deviceAuth.antigravity.connectedToast;
+      }),
+    );
+  },
+);
 
 // The form observes this promise with useLoadable. Editing the URL or
 // restarting the session clears both the request and any prior rejection.
 export const submitAntigravitySignIn$ = command(
-  ({ set }, signal: AbortSignal) => {
-    set(internalSubmission$, set(completeSignIn$, signal));
+  ({ set }, source: SubmitSource, signal: AbortSignal) => {
+    set(internalSubmission$, set(completeSignIn$, source, signal));
   },
 );
 

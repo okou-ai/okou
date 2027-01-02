@@ -1,5 +1,8 @@
+import { Button, buttonVariants } from "@okouai/ui/components/ui/button";
+import { Input } from "@okouai/ui/components/ui/input";
 import { useGet, useLoadable, useSet, type Loadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { brandName$ } from "../../../../signals/branding.ts";
@@ -16,10 +19,12 @@ import {
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
-  DeviceAuthCodeForm,
   DeviceAuthDialogShell,
   DeviceAuthStartContent,
+  DeviceAuthTerminal,
+  useOneScreenSignIn,
 } from "./device-auth-dialog-shell.tsx";
+import { DeviceAuthCodeForm } from "./device-auth-code-form.tsx";
 
 type ClaudeCodeDeviceAuthDialogState = {
   open: boolean;
@@ -137,6 +142,7 @@ function ClaudeCodeDeviceAuthBody({
   setAuthorizationCode: (value: string) => void;
   submitting: boolean;
 }) {
+  const oneScreen = useOneScreenSignIn();
   const { t } = useTranslation();
   if (
     startLoadable.state !== "loading" &&
@@ -159,8 +165,11 @@ function ClaudeCodeDeviceAuthBody({
       />
     );
   }
+  const Form = oneScreen
+    ? ClaudeCodeDeviceAuthCodeForm
+    : ClaudeCodeDeviceAuthPendingForm;
   return (
-    <ClaudeCodeDeviceAuthPendingForm
+    <Form
       flow={flow.status === "pending" ? flow : null}
       onSubmit={onSubmit}
       setAuthorizationCode={setAuthorizationCode}
@@ -170,6 +179,102 @@ function ClaudeCodeDeviceAuthBody({
 }
 
 function ClaudeCodeDeviceAuthPendingForm({
+  flow,
+  onSubmit,
+  setAuthorizationCode,
+  submitting,
+}: {
+  flow: Extract<ClaudeCodeDeviceAuthFlowState, { status: "pending" }> | null;
+  onSubmit: () => void;
+  setAuthorizationCode: (value: string) => void;
+  submitting: boolean;
+}) {
+  const brandName = useGet(brandName$);
+  const { t } = useTranslation();
+  return (
+    <form
+      className="min-w-0"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <DeviceAuthTerminal
+        cli="claude"
+        loading={!flow}
+        fallback={
+          <p>
+            {t(
+              ($) => {
+                return $.settings.models.deviceAuth.claude.instructions;
+              },
+              { brandName },
+            )}
+          </p>
+        }
+        input={
+          <Input
+            id="claude-code-device-auth-code"
+            aria-label={t(($) => {
+              return $.settings.models.deviceAuth.claude.authorizationCode;
+            })}
+            value={flow?.authorizationCode ?? ""}
+            placeholder={t(($) => {
+              return $.settings.models.deviceAuth.claude.codePlaceholder;
+            })}
+            readOnly={submitting}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            className="shrink-0 select-text font-mono"
+            onChange={(event) => {
+              setAuthorizationCode(event.target.value);
+            }}
+            data-testid="claude-code-device-auth-code"
+          />
+        }
+      >
+        <div className="space-y-3">
+          {flow?.errorMessage && (
+            <p className="text-xs text-destructive" role="alert">
+              {flow.errorMessage}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <a
+              href={flow?.browserUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: "outline" })}
+              data-testid="claude-code-device-auth-open"
+            >
+              {t(($) => {
+                return $.settings.models.deviceAuth.claude.openApproval;
+              })}
+            </a>
+            <Button
+              type="submit"
+              className="gap-2"
+              disabled={submitting}
+              data-testid="claude-code-device-auth-submit"
+            >
+              {submitting && <Loader2 size={14} className="animate-spin" />}
+              {submitting
+                ? t(($) => {
+                    return $.settings.shared.connecting;
+                  })
+                : t(($) => {
+                    return $.settings.models.deviceAuth.claude.submit;
+                  })}
+            </Button>
+          </div>
+        </div>
+      </DeviceAuthTerminal>
+    </form>
+  );
+}
+
+function ClaudeCodeDeviceAuthCodeForm({
   flow,
   onSubmit,
   setAuthorizationCode,
