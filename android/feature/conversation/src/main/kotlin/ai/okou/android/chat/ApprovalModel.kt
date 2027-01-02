@@ -312,7 +312,7 @@ class ApprovalModel(
             if (!active) return
             active = false
             resumed.leave(key)
-            if (key !in resumed && !current.busy) reads[key]?.pause()
+            if (key !in resumed && !current.submitting) reads[key]?.pause()
         }
 
         fun refresh() {
@@ -508,7 +508,7 @@ class ApprovalModel(
         val check =
             CoalescedRead(
                 scope = this,
-                canRead = { states.value[key]?.busy == true },
+                canRead = { stateFor(key).submitting },
                 read = { service.read(key.actionId) },
                 onSuccess = { next -> acceptRead(key, next, conflict) },
                 onFailure = { failure, _ -> readFailed(key, failure, conflict) },
@@ -569,7 +569,7 @@ class ApprovalModel(
 
     private fun prune(key: Key) {
         val state = states.value[key]
-        if (scope.isActive && (mounted.isVisible(key) || state?.busy == true)) return
+        if (scope.isActive && (mounted.isVisible(key) || state?.submitting == true)) return
         reads.remove(key)?.cancel()
 
         // Only a successful read can restore access or show a pending decision again.

@@ -1301,6 +1301,93 @@ class ApprovalVerificationTest {
     }
 
     @Test
+    fun verificationKeepsTheRetryDeadlineOnAnEarlyReturn() =
+        checkPausedRefresh(1_000, 2_000, listOf(0L, 9_000L, 18_000L))
+
+    @Test
+    fun verificationKeepsTheRetryBudgetOnALateReturn() =
+        checkPausedRefresh(1_000, 11_000, listOf(0L, 11_000L, 20_000L))
+
+    @Test
+    fun verificationHasOnlyOneAttemptLeftAfterTheSecondRead() =
+        checkPausedRefresh(10_000, 20_000, listOf(0L, 9_000L, 20_000L))
+
+    private fun checkPausedRefresh(pauseAt: Long, resumeAt: Long, expected: List<Long>) = runTest {
+        val attempts = mutableListOf<Long>()
+        var loaded = false
+        val tokens = WorkspaceTokenProvider {
+            if (loaded) {
+                attempts.add(currentTime)
+                throw httpError(429, retryAfter = 9)
+            }
+            "token"
+        }
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueueJson(view())
+            ApiTransport(
+                    server.url("/"),
+                    tokens,
+                    "0.1.0",
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val verification = SuspendGate()
+                    val owner = model(transport) { verification.hold() }
+                    val first = owner.mount()
+                    val copy = owner.mount()
+                    first.selectDuration(first.awaitView(), "24h")
+                    loaded = true
+                    val decision = async { first.decide(first.current, allow = true) }
+                    completeOnExit(verification.release) {
+                        verification.started.await()
+                        owner.onChatChanges(resolution)
+                        advanceTimeBy(pauseAt)
+                        first.pause()
+                        copy.pause()
+                        advanceTimeBy(resumeAt - pauseAt)
+                        copy.resume()
+                        owner.onChatChanges(ChatChanges(resync = true))
+                    }
+                    assertFalse(decision.await())
+                    assertEquals(expected, attempts)
+                    assertEquals(ApprovalError.RefreshFailed, copy.current.error)
+                    assertEquals("24h", copy.current.duration)
+                    assertTrue(copy.isCurrent(copy.current))
+                    assertEquals(1, server.requestCount)
+                }
+        }
+    }
+
+    @Test
+    fun removingTheLastCopyRetiresVerificationEvenWhenTheSameRequestReturns() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view(), view(), view(status = "approved"))
+            val verification = SuspendGate()
+            val owner = model(transport) { verification.hold() }
+            val first = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            val decision = async { first.decide(first.current, allow = true) }
+            val replacement = owner.Card(id, thread)
+            completeOnExit(verification.release) {
+                verification.started.await()
+                val verifying = first.current
+                first.unmount()
+                replacement.mount()
+                replacement.resume()
+                replacement.state.first { it.pending != null && it !== verifying }
+            }
+            assertFalse(decision.await())
+            assertEquals(2, server.requestCount)
+            assertTrue(replacement.decide(replacement.current, allow = true))
+            repeat(2) { server.requireRequest("GET", readPath) }
+            assertEquals("1h", server.requireRequest("POST", writePath).jsonBody().str("duration"))
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
     fun cancellingVerificationUnlocksCopiesWhileThePolicyRefreshContinues() = runTest {
         val refresh = SuspendGate()
         val identity = SuspendGate()
