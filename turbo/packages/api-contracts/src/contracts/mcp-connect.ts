@@ -1,4 +1,5 @@
 import {
+  boolean,
   enum as zEnum,
   number,
   object,
@@ -57,7 +58,8 @@ export const mcpConnectContract = initContract().router({
     ...post,
     path: "/internal/mcp/connector/search",
     body: object({
-      query: string().trim().min(1).max(128),
+      query: string().trim().max(128).optional(),
+      connectedOnly: boolean().optional(),
       limit: number().int().min(1).max(20).optional(),
     }).strict(),
   },

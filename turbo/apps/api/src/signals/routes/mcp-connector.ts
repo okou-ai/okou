@@ -1,5 +1,6 @@
 import { createChatAction$ } from "../services/chat-actions";
 import type { ChatAction } from "@okouai/api-contracts/contracts/chat-actions";
+import type { BuiltinConnectorSearchResponse } from "@okouai/api-contracts/contracts/connectors";
 import { mcpConnectContract } from "@okouai/api-contracts/contracts/mcp-connect";
 import {
   extractFirewallTemplateReferences,
@@ -13,7 +14,7 @@ import { contentBundleKey } from "@okouai/core/content-bundle";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { command, computed } from "ccstate";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { infer as Infer } from "zod";
 import { env } from "../../lib/env";
 import { badRequestMessage, providerUnavailable } from "../../lib/error";
@@ -65,7 +66,7 @@ const skill$ = connectedSkillBundle(
   organizationAuthContext$,
   computed(async (get) => {
     const body = await get(searchBody$);
-    return { slug: body.ok ? body.data.query : "" };
+    return { slug: body.ok ? (body.data.query ?? "") : "" };
   }),
 );
 const authorize$ = command(
@@ -85,48 +86,146 @@ function setup(slug: string, connectionId?: string): ChatAction {
     arguments: { connectorSlug: slug, connectionId },
   };
 }
+interface ConnectorAccountRow {
+  readonly slug: string | null;
+  readonly id: string;
+  readonly email: string | null;
+  readonly username: string | null;
+  readonly needsReconnect: boolean;
+}
+
+const connectorAccountColumns = Object.freeze({
+  slug: connectors.connectorSlug,
+  id: connectors.id,
+  email: connectors.externalEmail,
+  username: connectors.externalUsername,
+  needsReconnect: connectors.needsReconnect,
+});
+
+function connectorAccountsWhere(
+  userId: string,
+  orgId: string,
+  slugs?: readonly string[],
+) {
+  return and(
+    eq(connectors.userId, userId),
+    eq(connectors.orgId, orgId),
+    slugs
+      ? inArray(connectors.connectorSlug, [...slugs])
+      : isNotNull(connectors.connectorSlug),
+    memberConnectorAccountAllowedSql(),
+  );
+}
+
+function formatSearchConnectors(
+  items: BuiltinConnectorSearchResponse["connectors"],
+  accounts: readonly ConnectorAccountRow[],
+  links: ReadonlyMap<string, string>,
+  query: string | undefined,
+  skill:
+    ({ readonly downloadUrl: string } & Record<string, unknown>) | undefined,
+) {
+  return items.map(({ slug, label, description, skillAvailable }) => {
+    const matches = accounts.filter((a) => {
+      return a.slug === slug;
+    });
+    const connected = matches.some((a) => {
+      return !a.needsReconnect;
+    });
+    const authorizationUrl = links.get(slug);
+    return {
+      slug,
+      label,
+      description,
+      connected,
+      accounts: matches.map(({ id, username, email, needsReconnect }) => {
+        return {
+          id,
+          username,
+          email,
+          needsReconnect,
+          ...(needsReconnect ? { authorizationUrl: links.get(id) } : {}),
+        };
+      }),
+      ...(authorizationUrl ? { authorizationUrl } : {}),
+      skillAvailable: skillAvailable && connected,
+      ...(slug === query && skill ? { skill } : {}),
+    };
+  });
+}
+
 const search$ = command(async ({ get, set }, signal: AbortSignal) => {
   const parsed = await get(searchBody$);
   signal.throwIfAborted();
   if (!parsed.ok) {
     return parsed.response;
   }
-  const { query, limit } = parsed.data;
+  const query = parsed.data.query || undefined;
+  const connectedOnly = parsed.data.connectedOnly ?? !query;
+  const { limit } = parsed.data;
   const { userId, orgId } = get(organizationAuthContext$);
-  const result = await set(builtinConnectorSearch$, {
-    keyword: query,
-    limit: limit ?? 8,
-    custom: [],
-    features: await get(features$),
-    skillSlugs: await get(skills$),
-  });
+  const features = await get(features$);
   signal.throwIfAborted();
+  const skillSlugs = await get(skills$);
+  signal.throwIfAborted();
+  let accounts: ConnectorAccountRow[];
+  let result: BuiltinConnectorSearchResponse;
+  if (connectedOnly) {
+    accounts = await get(db$)
+      .select(connectorAccountColumns)
+      .from(connectors)
+      .where(connectorAccountsWhere(userId, orgId));
+    signal.throwIfAborted();
+    const connectedSlugs = [
+      ...new Set(
+        accounts.flatMap((account) => {
+          return account.slug && !account.needsReconnect ? [account.slug] : [];
+        }),
+      ),
+    ];
+    result = await set(builtinConnectorSearch$, {
+      keyword: query,
+      limit,
+      custom: [],
+      features,
+      skillSlugs,
+      connectorSlugs: connectedSlugs,
+    });
+    signal.throwIfAborted();
+  } else {
+    result = await set(builtinConnectorSearch$, {
+      keyword: query,
+      limit: limit ?? 8,
+      custom: [],
+      features,
+      skillSlugs,
+    });
+    signal.throwIfAborted();
+    accounts = await get(db$)
+      .select(connectorAccountColumns)
+      .from(connectors)
+      .where(
+        connectorAccountsWhere(
+          userId,
+          orgId,
+          result.connectors.map((c) => {
+            return c.slug;
+          }),
+        ),
+      );
+    signal.throwIfAborted();
+  }
   const slugs = result.connectors.map((c) => {
     return c.slug;
   });
-  const accounts = await get(db$)
-    .select({
-      slug: connectors.connectorSlug,
-      id: connectors.id,
-      email: connectors.externalEmail,
-      username: connectors.externalUsername,
-      needsReconnect: connectors.needsReconnect,
+  const slugSet = new Set(slugs);
+  const bundle =
+    query &&
+    accounts.some((a) => {
+      return a.slug === query && !a.needsReconnect;
     })
-    .from(connectors)
-    .where(
-      and(
-        eq(connectors.userId, userId),
-        eq(connectors.orgId, orgId),
-        inArray(connectors.connectorSlug, slugs),
-        memberConnectorAccountAllowedSql(),
-      ),
-    );
-  signal.throwIfAborted();
-  const bundle = accounts.some((a) => {
-    return a.slug === query && !a.needsReconnect;
-  })
-    ? await get(skill$)
-    : undefined;
+      ? await get(skill$)
+      : undefined;
   const skill = bundle
     ? {
         ...bundle,
@@ -141,16 +240,22 @@ const search$ = command(async ({ get, set }, signal: AbortSignal) => {
     : undefined;
   signal.throwIfAborted();
   const links = new Map<string, string>();
-  for (const slug of slugs) {
-    const url = await set(authorize$, setup(slug), signal);
-    signal.throwIfAborted();
-    if (!url) {
-      return providerUnavailable("Cannot issue a connection request");
+  if (!connectedOnly) {
+    for (const slug of slugs) {
+      const url = await set(authorize$, setup(slug), signal);
+      signal.throwIfAborted();
+      if (!url) {
+        return providerUnavailable("Cannot issue a connection request");
+      }
+      links.set(slug, url);
     }
-    links.set(slug, url);
   }
   for (const account of accounts) {
-    if (!account.needsReconnect || !account.slug) {
+    if (
+      !account.needsReconnect ||
+      !account.slug ||
+      !slugSet.has(account.slug)
+    ) {
       continue;
     }
     const url = await set(authorize$, setup(account.slug, account.id), signal);
@@ -164,33 +269,12 @@ const search$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       total: result.total,
-      connectors: result.connectors.map(
-        ({ slug, label, description, skillAvailable }) => {
-          const matches = accounts.filter((a) => {
-            return a.slug === slug;
-          });
-          const connected = matches.some((a) => {
-            return !a.needsReconnect;
-          });
-          return {
-            slug,
-            label,
-            description,
-            connected,
-            accounts: matches.map(({ id, username, email, needsReconnect }) => {
-              return {
-                id,
-                username,
-                email,
-                needsReconnect,
-                ...(needsReconnect ? { authorizationUrl: links.get(id) } : {}),
-              };
-            }),
-            authorizationUrl: links.get(slug),
-            skillAvailable: skillAvailable && connected,
-            ...(slug === query && skill ? { skill } : {}),
-          };
-        },
+      connectors: formatSearchConnectors(
+        result.connectors,
+        accounts,
+        links,
+        query,
+        skill,
       ),
     },
   };

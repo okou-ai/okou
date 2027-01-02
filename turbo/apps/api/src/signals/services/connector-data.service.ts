@@ -74,6 +74,7 @@ import { connectorAccountReconciliationIdentity as connectionIdentity } from "./
 import { normalizeManualGrantSubmittedValuesWithMethod } from "./connector-catalog-form-fields.service";
 import {
   connectorCatalogSearchFromSnapshot,
+  loadAcceptedConnectedSearchCatalogSnapshot$,
   loadAcceptedSearchConnectorCatalogSnapshot$,
 } from "./connector-catalog-external-reader.service";
 import { isConnectorCatalogUnavailableError } from "./connector-catalog-reader.service";
@@ -2164,9 +2165,31 @@ export const builtinConnectorSearch$ = command(
       readonly limit: number | undefined;
       readonly custom: readonly SearchableConnector[];
       readonly skillSlugs: ReadonlySet<string>;
+      readonly connectorSlugs?: readonly string[];
     },
   ): Promise<BuiltinConnectorSearchResponse> => {
     const featureStates = getAllFeatureStates(args.features);
+    if (args.connectorSlugs !== undefined) {
+      const { catalog, catalogTotal } = await set(
+        loadAcceptedConnectedSearchCatalogSnapshot$,
+        {
+          connectorSlugs: args.connectorSlugs,
+          keyword: args.keyword,
+        },
+      );
+      const result = connectorCatalogSearchFromSnapshot({
+        keyword: args.keyword,
+        custom: args.custom,
+        skillSlugs: args.skillSlugs,
+        limit: args.limit ?? Math.max(args.connectorSlugs.length, 1),
+        featureStates,
+        catalog,
+      });
+      return {
+        ...result,
+        total: args.keyword?.trim() ? result.total : catalogTotal,
+      };
+    }
     const catalog = await set(
       loadAcceptedSearchConnectorCatalogSnapshot$,
       args.keyword,

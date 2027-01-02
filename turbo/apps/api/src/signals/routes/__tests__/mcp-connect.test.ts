@@ -3,7 +3,7 @@ import { chatActionsRoutes } from "../chat-actions";
 import { createHash, randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { object, string, number } from "zod";
+import { boolean, object, string, number } from "zod";
 import {
   computerUseSessionHostsContract,
   deviceNodeContract,
@@ -76,6 +76,12 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
         { name: "remote_connect" },
         {
           name: "connector_search",
+          inputSchema: {
+            properties: {
+              query: { type: "string" },
+              connectedOnly: { type: "boolean" },
+            },
+          },
           annotations: {
             readOnlyHint: true,
             destructiveHint: false,
@@ -836,4 +842,154 @@ test("returns capability-scoped browser deep links from APP_URL in remote_list",
       },
     ],
   });
+});
+
+test("lists all connected connectors and catalog total when connector_search omits query or sets connectedOnly", async () => {
+  const actor = bdd.user({ orgRole: "org:member" });
+  const connectors = createConnectorBddApi(context);
+  const token = mcp.authorize(actor)({ scope });
+  const searchResultSchema = object({
+    total: number(),
+    connectors: object({
+      slug: string(),
+      connected: boolean(),
+      authorizationUrl: string().optional(),
+      accounts: object({ id: string() }).array(),
+    }).array(),
+  });
+
+  const empty = searchResultSchema.parse(
+    (await mcp.call(token, "connector_search")).structuredContent,
+  );
+  expect(empty.connectors).toStrictEqual([]);
+  expect(empty.total).toBeGreaterThan(2);
+
+  const blank = searchResultSchema.parse(
+    (await mcp.call(token, "connector_search", { query: "   " }))
+      .structuredContent,
+  );
+  expect(blank).toStrictEqual(empty);
+
+  mockGitHubConnectorOAuth();
+  const githubStart = await connectors.startOauth(actor, "github", "oauth");
+  const githubState = new URL(githubStart.authorizationUrl).searchParams.get(
+    "state",
+  );
+  if (!githubState) {
+    throw new Error("Missing GitHub OAuth state");
+  }
+  const githubDone = await connectors.completeOauthCallbackResult("github", {
+    state: githubState,
+    code: randomUUID(),
+  });
+  expect(githubDone.body.status).toBe("success");
+  const githubAccount = await connectors.readDefaultBuiltinAccount(
+    actor,
+    "github",
+  );
+
+  mockSlackConnectorOAuth();
+  const slackStart = await connectors.startOauth(actor, "slack", "oauth");
+  const slackState = new URL(slackStart.authorizationUrl).searchParams.get(
+    "state",
+  );
+  if (!slackState) {
+    throw new Error("Missing Slack OAuth state");
+  }
+  const slackDone = await connectors.completeOauthCallbackResult("slack", {
+    state: slackState,
+    code: randomUUID(),
+  });
+  expect(slackDone.body.status).toBe("success");
+  const slackAccount = await connectors.readDefaultBuiltinAccount(
+    actor,
+    "slack",
+  );
+
+  const listed = searchResultSchema.parse(
+    (await mcp.call(token, "connector_search")).structuredContent,
+  );
+  expect(listed.total).toBe(empty.total);
+  expect(listed.connectors).toHaveLength(2);
+  expect(listed.connectors).toStrictEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        slug: "github",
+        connected: true,
+        accounts: [expect.objectContaining({ id: githubAccount.id })],
+      }),
+      expect.objectContaining({
+        slug: "slack",
+        connected: true,
+        accounts: [expect.objectContaining({ id: slackAccount.id })],
+      }),
+    ]),
+  );
+  for (const item of listed.connectors) {
+    expect(item.authorizationUrl).toBeUndefined();
+  }
+
+  const explicit = searchResultSchema.parse(
+    (await mcp.call(token, "connector_search", { connectedOnly: true }))
+      .structuredContent,
+  );
+  expect(explicit).toStrictEqual(listed);
+
+  const filtered = searchResultSchema.parse(
+    (
+      await mcp.call(token, "connector_search", {
+        query: "git",
+        connectedOnly: true,
+      })
+    ).structuredContent,
+  );
+  expect(filtered.total).toBe(1);
+  expect(
+    filtered.connectors.map((item) => {
+      return item.slug;
+    }),
+  ).toStrictEqual(["github"]);
+
+  const limited = searchResultSchema.parse(
+    (
+      await mcp.call(token, "connector_search", {
+        connectedOnly: true,
+        limit: 1,
+      })
+    ).structuredContent,
+  );
+  expect(limited.connectors).toHaveLength(1);
+  expect(limited.total).toBe(empty.total);
+
+  await createChatConnectorAccessApi(context).setPolicy(
+    actor,
+    {
+      connectionId: githubAccount.id,
+      target: { kind: "builtin", connectorSlug: "github" },
+    },
+    false,
+  );
+  const afterRevoke = searchResultSchema.parse(
+    (await mcp.call(token, "connector_search")).structuredContent,
+  );
+  expect(
+    afterRevoke.connectors.map((item) => {
+      return item.slug;
+    }),
+  ).toStrictEqual(["slack"]);
+  expect(JSON.stringify(afterRevoke)).not.toContain(githubAccount.id);
+
+  const catalogBrowse = searchResultSchema.parse(
+    (
+      await mcp.call(token, "connector_search", {
+        connectedOnly: false,
+        limit: 3,
+      })
+    ).structuredContent,
+  );
+  expect(catalogBrowse.connectors).toHaveLength(3);
+  expect(catalogBrowse.total).toBeGreaterThan(2);
+  for (const item of catalogBrowse.connectors) {
+    expect(item.authorizationUrl).toStrictEqual(expect.any(String));
+  }
 });
