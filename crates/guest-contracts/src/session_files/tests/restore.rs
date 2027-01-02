@@ -45,6 +45,22 @@ fn grok_restore_requires_a_bound_conversation_at_the_managed_path() {
         (path, format!("{header}\n{prompt}\n"), "grok"),
         (
             path,
+            valid.replace(
+                &prompt.to_string(),
+                r#"{"type":"user","prompt_index":0,"content":[]}"#,
+            ),
+            "grok",
+        ),
+        (path, valid.replace("\"ask\"", "42"), "grok"),
+        (path, valid.replace("ask", ""), "grok"),
+        (path, valid.replace("reply", ""), "grok"),
+        (
+            path,
+            valid.replace("\"reply\"", r#""reply","model_id":3"#),
+            "grok",
+        ),
+        (
+            path,
             format!("{header}\n{prompt}\n{call}\n{reply}\n"),
             "grok",
         ),

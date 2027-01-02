@@ -46,6 +46,7 @@ impl<R: BufRead> Read for Line<'_, R> {
 pub(super) enum Field {
     Text(String),
     Number(u64),
+    StringLen(u64),
     Kind(ValueType),
     Payload(Record),
     ToolCalls(BTreeSet<String>),
@@ -116,6 +117,26 @@ fn read_id(reader: &mut impl JsonReader) -> io::Result<Field> {
     ))
 }
 
+// Grok can silently skip an invalid message and still report a successful
+// resume. The Guest submits text blocks. Never buffer the prompt itself.
+fn text_blocks(reader: &mut impl JsonReader, allowance: &Cell<usize>) -> io::Result<Field> {
+    reader.begin_array().map_err(|_| invalid())?;
+    let mut found = false;
+    while reader.has_next().map_err(|_| invalid())? {
+        let block = project(reader, allowance, &["type", "text"])?;
+        if block.get("type").and_then(Field::text) != Some("text")
+            || !matches!(block.get("text"), Some(Field::StringLen(1..)))
+        {
+            return Err(invalid());
+        }
+        found = true;
+    }
+    reader.end_array().map_err(|_| invalid())?;
+    found
+        .then_some(Field::Kind(ValueType::Array))
+        .ok_or_else(invalid)
+}
+
 // One Grok assistant record can issue several tools. Retain only their IDs
 // until the matching results, bounding the whole batch like other metadata.
 fn tool_calls(reader: &mut impl JsonReader, allowance: &Cell<usize>) -> io::Result<Field> {
@@ -162,6 +183,11 @@ fn project(
                 Field::Payload(project(reader, allowance, CODEX_HEADER)?)
             }
             ("tool_calls", ValueType::Array) => tool_calls(reader, allowance)?,
+            ("content", ValueType::Array) => text_blocks(reader, allowance)?,
+            ("content" | "text", ValueType::String) => {
+                let mut text = reader.next_string_reader().map_err(|_| invalid())?;
+                Field::StringLen(io::copy(&mut text, &mut io::sink()).map_err(|_| invalid())?)
+            }
             ("ordinal" | "version" | "prompt_index", ValueType::Number) => {
                 Field::Number(reader.next_number_int().map_err(|_| invalid())?)
             }

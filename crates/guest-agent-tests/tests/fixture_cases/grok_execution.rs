@@ -75,7 +75,8 @@ async fn exercise(mode: &str) -> TestResult {
         r#"{"type":"assistant","content":"old reply"}"#,
     );
     if mode == "corrupt" {
-        fs::write(&transcript, format!("{previous}{{"))?;
+        // Grok silently drops this question and retains its answer on resume.
+        fs::write(&transcript, previous.replace("\"old prompt\"", "42"))?;
     } else if mode != "missing" {
         fs::write(&transcript, &previous)?;
     }

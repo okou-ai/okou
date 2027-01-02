@@ -54,13 +54,14 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
             &[
                 "type",
                 "content",
+                "model_id",
                 "prompt_index",
                 "tool_calls",
                 "tool_call_id",
             ],
         )?;
+        let content = record.remove("content");
         let kind = record.get("type").and_then(Field::text);
-        let content = record.get("content");
         complete = match (kind, content) {
             (Some("user"), Some(Field::Kind(ValueType::Array))) => {
                 if !started && !matches!(record.get("prompt_index"), Some(Field::Number(_))) {
@@ -69,18 +70,25 @@ fn conversation(input: &mut impl BufRead) -> io::Result<()> {
                 started = true;
                 false
             }
-            (Some("assistant"), Some(Field::Kind(ValueType::String)))
-                if started && pending.is_empty() =>
-            {
+            (Some("assistant"), Some(Field::StringLen(len))) if started && pending.is_empty() => {
+                if !matches!(
+                    record.get("model_id"),
+                    None | Some(Field::Kind(ValueType::String))
+                ) {
+                    return Err(invalid());
+                }
                 if let Some(calls) = record.remove("tool_calls") {
                     let Field::ToolCalls(ids) = calls else {
                         return Err(invalid());
                     };
                     pending = ids;
                 }
+                if pending.is_empty() && len == 0 {
+                    return Err(invalid());
+                }
                 pending.is_empty()
             }
-            (Some("tool_result"), Some(Field::Kind(ValueType::String | ValueType::Array))) => {
+            (Some("tool_result"), Some(Field::StringLen(_) | Field::Kind(ValueType::Array))) => {
                 let id = record
                     .get("tool_call_id")
                     .and_then(Field::text)
