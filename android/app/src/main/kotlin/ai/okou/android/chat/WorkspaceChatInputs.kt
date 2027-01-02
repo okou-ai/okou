@@ -17,6 +17,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -259,17 +260,22 @@ internal fun composerMentions(
             },
         rankArtifacts =
             switches.snapshot.map { it["artifactMentionRanking"] == true }.distinctUntilChanged(),
+        artifactInvalidations = artifacts?.mentionInvalidations ?: emptyFlow(),
         loadArtifacts =
             artifacts?.let { service ->
                 { keyword, destination, ranked ->
+                    val threads = chats.value.confirmedThreads
                     service
                         .mentionCandidates(keyword, localOnly) {
-                            chats.value.confirmedThreads.artifactMentionContext(destination, ranked)
+                            threads.artifactMentionContext(destination, ranked)
                         }
                         .mapNotNull {
                             val target = ComposerMentionTarget.Artifact(it.id, it.title)
                             if (target.isValidMention())
-                                ComposerArtifactMention(target, it.sourceChatTitle)
+                                ComposerArtifactMention(target, it.sourceChatTitle) {
+                                    service.isCurrentMention(it) &&
+                                        chats.value.confirmedThreads == threads
+                                }
                             else null
                         }
                 }

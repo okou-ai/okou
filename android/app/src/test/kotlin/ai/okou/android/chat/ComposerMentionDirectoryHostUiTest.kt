@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.artifacts.refreshArtifactDirectory
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -24,6 +26,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -191,6 +194,64 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         } finally {
             old.complete(Unit)
             latest.complete(Unit)
+        }
+    }
+
+    @Test
+    fun artifactsFollowSourceVisibilityAndDirectoryRemovalWithoutAnotherEdit() {
+        ChatListApiFixture().use { api ->
+            val files = ArtifactApiFixture(api)
+            files.install()
+            assertTrue(runBlocking { api.refreshArtifactDirectory() })
+            val source = testConfirmedChat(CHAT_PERSONAL, "Source")
+            val local = testConfirmedChat(CHAT_IN_PROJECT, "Product chat")
+            val visible = ChatListUiState(confirmedThreads = listOf(source, local))
+            val chats = MutableStateFlow(visible)
+            val mentions =
+                composerMentions(
+                    chats = chats,
+                    computers = null,
+                    artifacts = api.service.artifacts,
+                    switches = WorkspaceFeatureSwitches({ emptySet() }),
+                    invalidations = emptyFlow(),
+                    authorized = { true },
+                    sessionFailure = { throw it },
+                )
+            val target = ComposerTarget()
+            withDraftComposer(mentionSource = mentions) { model ->
+                openComposerField(model, target)
+                waitMainIdle { model.uiState.value.journal != null }
+                val input = tag("message_input")
+                input.performClick().performTextInput("@Product")
+                val summary = "${files.summary.title}, Artifact · Source"
+                val site = "${files.site.title}, Artifact · Source"
+                waitDesc(summary)
+                val queued = desc(summary).clickAction()
+                onIdle {
+                    chats.value =
+                        ChatListUiState(
+                            confirmedThreads = listOf(source.copy(hidden = true), local),
+                        )
+                    assertTrue(queued())
+                }
+                waitGone(hasContentDescription(summary))
+                waitGone(hasContentDescription(site))
+                input.assertTextContains("@Product")
+                waitDesc("Product chat, chat")
+
+                chats.value = visible
+                waitDesc(summary)
+                files.removedCatalogIds = setOf(files.summary.id)
+                assertTrue(runBlocking { api.refreshArtifactDirectory() })
+                waitGone(hasContentDescription(summary))
+                waitDesc(site)
+                input.assertIsFocused().assertTextContains("@Product")
+                desc("Product chat, chat").performClick()
+                assertEquals(
+                    ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "Product chat"),
+                    model.uiState.value.mentions(target).single().target,
+                )
+            }
         }
     }
 

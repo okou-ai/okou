@@ -41,6 +41,7 @@ data class ComposerMentionCatalog(
 data class ComposerArtifactMention(
     val target: ComposerMentionTarget.Artifact,
     val sourceChat: String?,
+    val current: () -> Boolean,
 )
 
 class ComposerMentionCatalogObservation(
@@ -62,6 +63,7 @@ class ComposerMentions(
     val sessionFailure: (Exception) -> Unit,
     val chromeProfiles: ComposerChromeProfiles? = null,
     val rankArtifacts: Flow<Boolean> = emptyFlow(),
+    val artifactInvalidations: Flow<Unit> = emptyFlow(),
     val loadArtifacts:
         (suspend (String, MentionDestination, Boolean) -> List<ComposerArtifactMention>)? =
         null,
@@ -168,8 +170,12 @@ internal fun currentComposerMentionSource(
                 ?.let { search ->
                     val ranked by
                         inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
-                    key(query, ranked) {
-                        mentionRead(emptyFlow(), inputs.authorized, inputs.sessionFailure) {
+                    key(query, ranked, local) {
+                        mentionRead(
+                            inputs.artifactInvalidations,
+                            inputs.authorized,
+                            inputs.sessionFailure,
+                        ) {
                             if (!ranked) delay(180)
                             search(query, destination, ranked)
                         }
@@ -208,7 +214,10 @@ internal fun currentComposerMentionSource(
                         devices?.value === deviceSnapshot &&
                             deviceSnapshot?.result?.getOrNull()?.contains(item) == true
                     is ComposerMentionTarget.Artifact ->
-                        results?.value === artifactSnapshot && item in source.artifacts
+                        results?.value === artifactSnapshot &&
+                            artifactSnapshot?.result?.getOrNull()?.any {
+                                it.target == item && it.current()
+                            } == true
                     is ComposerMentionTarget.Chat -> inputs.directory.containsChat(item)
                     else -> false
                 }
