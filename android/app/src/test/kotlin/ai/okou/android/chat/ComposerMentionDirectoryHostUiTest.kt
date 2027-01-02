@@ -5,14 +5,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +35,144 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 ChatComposerField(model, target)
             }
+        }
+    }
+
+    private fun localMentions(): ComposerMentions {
+        val chats = listOf(testConfirmedChat(CHAT_PERSONAL, "Alpha chat"))
+        return ComposerMentions(
+            directory =
+                MutableStateFlow(ChatListUiState(confirmedThreads = chats))
+                    .composerMentionDirectory(),
+            loadComputers = null,
+            invalidations = emptyFlow(),
+            authorized = { true },
+            sessionFailure = { throw it },
+        )
+    }
+
+    @Test
+    fun dismissedRowCannotEditTheDraftOrTheSameQueryInANewVisit() {
+        val target = ComposerTarget()
+        withDraftComposer(mentionSource = localMentions()) { model ->
+            openComposerField(model, target)
+            waitMainIdle { model.uiState.value.journal != null }
+            val input = tag("message_input")
+            input.performClick().performTextInput("@al")
+            waitDesc("Alpha chat, chat")
+            val row = desc("Alpha chat, chat")
+            val oldTap = row.clickAction()
+            clickBeforeNextFrame(tag("dismiss-suggestions"), row)
+            waitGone(hasTestTag("composer-mention-popup"))
+            input.assertTextContains("@al")
+            input.performTextReplacement("/al")
+            input.performTextReplacement("@al")
+            waitDesc("Alpha chat, chat")
+            onIdle { oldTap() }
+            input.assertTextContains("@al")
+            clickBeforeNextFrame(row, row)
+            assertEquals(
+                ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat"),
+                model.uiState.value.mentions(target).single().target,
+            )
+        }
+    }
+
+    @Test
+    fun aChatTapBelongsToTheActiveQuoteAndDestination() {
+        val target = ComposerTarget()
+        val draft =
+            EditableComposerDraft(
+                dirty = true,
+                textGaps = listOf(ComposerTextGap("body", "@al"), ComposerTextGap("end")),
+                feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Quote", "@al")),
+            )
+        withDraftComposer(draft, mentionSource = localMentions()) { model ->
+            openComposerField(model, target)
+            waitTag("composer_feedback_blocks")
+            tag("composer_gap_body").performClick().performTextReplacement("@al")
+            waitDesc("Alpha chat, chat")
+            val bodyTap = desc("Alpha chat, chat").clickAction()
+            val note = tag("composer_quote_note_q")
+            note.performClick().performTextReplacement("@al")
+            waitDesc("Alpha chat, chat")
+            val previous = desc("Alpha chat, chat").clickAction()
+            onIdle {
+                bodyTap()
+                model.selectDestination(target, DraftSendDestination(CHAT_PROJECT))
+                previous()
+            }
+            note.assertTextContains("@al")
+            desc("Alpha chat, chat").performClick()
+            val current = checkNotNull(model.uiState.value.draft(target))
+            assertEquals(draft.textGaps, current.textGaps)
+            val changed = current.feedbackBlocks.single()
+            assertEquals("@Alpha chat ", changed.noteText)
+            assertEquals(
+                ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat"),
+                changed.noteMentions.single().target,
+            )
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun obsoletePathAndFailedSearchLeaveTheHighlightedChatUsable() {
+        val target = ComposerTarget(projectId = CHAT_PROJECT)
+        val started = CompletableDeferred<Unit>()
+        val old = CompletableDeferred<Unit>()
+        val returned = CompletableDeferred<Unit>()
+        val latest = CompletableDeferred<Unit>()
+        val files =
+            ComposerWorkspaceFiles(
+                resolveFolder = { ComposerWorkspaceFolder(CHAT_IN_PROJECT, "/reports") },
+                search =
+                    WorkspaceFileSearch { _, _, query, _ ->
+                        if (query == "a") {
+                            started.complete(Unit)
+                            withContext(NonCancellable) {
+                                old.await()
+                                returned.complete(Unit)
+                            }
+                            listOf(ComposerWorkspaceFile("a.txt", "file"))
+                        } else {
+                            latest.await()
+                            throw java.io.IOException("Search unavailable")
+                        }
+                    },
+                invalidations = emptyFlow(),
+                authorized = { true },
+                onFailure = { throw it },
+            )
+        try {
+            withDraftComposer(workspaceFiles = files, mentionSource = localMentions()) { model ->
+                openComposerField(model, target)
+                waitMainIdle { model.uiState.value.journal != null }
+                val input = tag("message_input")
+                input.performClick().performTextInput("@a")
+                advance(300)
+                waitMainIdle { started.isCompleted }
+                input.performTextInput("l")
+                waitDesc("Alpha chat, chat")
+                input.press(Key.DirectionDown)
+                val row = desc("Alpha chat, chat")
+                row.assertIsSelected()
+                advance(300)
+                latest.complete(Unit)
+                waitExists(hasText("Couldn’t search files and folders"))
+                old.complete(Unit)
+                waitMainIdle { returned.isCompleted }
+                node(hasContentDescription("File, a.txt")).assertDoesNotExist()
+                row.assertIsSelected()
+                input.assertIsFocused().press(Key.Enter)
+                assertEquals(
+                    ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat"),
+                    model.uiState.value.mentions(target).single().target,
+                )
+            }
+        } finally {
+            old.complete(Unit)
+            latest.complete(Unit)
         }
     }
 

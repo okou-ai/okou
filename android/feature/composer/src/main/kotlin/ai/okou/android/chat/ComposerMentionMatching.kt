@@ -7,7 +7,7 @@ import androidx.compose.foundation.text.input.forEachChangeReversed
 import androidx.compose.ui.text.TextRange
 
 private const val RESERVED_MENTIONS_PER_TYPE = 3
-private const val MAX_MENTION_SUGGESTIONS = 2 * RESERVED_MENTIONS_PER_TYPE
+internal const val MAX_MENTION_SUGGESTIONS = 2 * RESERVED_MENTIONS_PER_TYPE
 
 data class MentionToken(val range: TextRange, val query: String)
 
@@ -87,14 +87,22 @@ data class ComposerMentionSource(
 
     fun candidates(query: String): List<MentionCandidate> {
         val needle = query.lowercase()
+        val chats = local.rankChats(needle, MAX_MENTION_SUGGESTIONS)
+        return rankedCandidates(needle, chats) + workspace.candidates
+    }
+
+    internal fun rankedCandidates(
+        needle: String,
+        chats: List<MentionCandidate>,
+    ): List<MentionCandidate> {
         val computerMatches = computers.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE)
         val artifactMatches =
             artifacts.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE) {
                 sourceChats[it.artifactId]
             }
-        val chatMatches = local.rankChats(needle, MAX_MENTION_SUGGESTIONS - artifactMatches.size)
-        return (chatMatches + computerMatches + artifactMatches).sortedBy { it.position != 0 } +
-            workspace.candidates
+        // Artifacts only displace the last chats, regardless of when they arrive.
+        val chatMatches = chats.take(MAX_MENTION_SUGGESTIONS - artifactMatches.size)
+        return (chatMatches + computerMatches + artifactMatches).sortedBy { it.position != 0 }
     }
 }
 
@@ -124,11 +132,12 @@ inline fun <R, T : ComposerMentionTarget.Suggestion> List<R>.rankMentionItems(
     titleOf: (R) -> String?,
     buildTarget: (R, String) -> T?,
     sourceChat: (T) -> String? = { null },
+    searchTitle: (Int, String) -> String = { _, title -> title.lowercase() },
 ): List<MentionCandidate> {
     if (limit <= 0) return emptyList()
     val prefix = ArrayList<MentionCandidate>(limit)
     var inner: ArrayList<MentionCandidate>? = null
-    for (item in this) {
+    for ((index, item) in withIndex()) {
         val rawTitle = titleOf(item) ?: continue
         val position: Int
         val match: IntRange?
@@ -136,7 +145,7 @@ inline fun <R, T : ComposerMentionTarget.Suggestion> List<R>.rankMentionItems(
             position = 0
             match = null
         } else {
-            val title = rawTitle.lowercase()
+            val title = searchTitle(index, rawTitle)
             position = title.indexOf(needle)
             if (position < 0 || position > 0 && (inner?.size ?: 0) >= limit - prefix.size) {
                 continue
