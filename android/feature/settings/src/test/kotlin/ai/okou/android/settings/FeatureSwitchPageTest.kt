@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.OkouTheme
+import ai.okou.android.settings.FeatureSwitchRolloutStage.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import kotlin.time.TestTimeSource
@@ -10,16 +11,56 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 
 internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
-    @Test
-    fun switchingFromTheAccessCheckToALateCatalogDoesNotRestartLoading() {
-        val state = mutableStateOf(FeatureSwitchState())
+    private val state = mutableStateOf(FeatureSwitchState())
+
+    private fun switch(
+        key: String,
+        stage: FeatureSwitchRolloutStage = BETA,
+        owner: String = "Team",
+        description: String = "Preview",
+    ) = LabFeatureSwitch(key, false, owner, description, stage)
+
+    private fun catalog(items: List<LabFeatureSwitch>) =
+        FeatureSwitchState(SettingsRead(LabFeatureSwitchCatalog(items)))
+
+    private fun render() {
         compose.setContent {
             OkouTheme {
-                FeatureSwitchContent(state.value, actionsEnabled = true) { _, _ ->
-                    error("unexpected write")
+                FeatureSwitchContent(state.value, actionsEnabled = true) { key, enabled ->
+                    state.value =
+                        state.value.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
                 }
             }
         }
+    }
+
+    @Test
+    fun featureSwitchesStopLoadingWhenWorkspaceVerificationFailsBeforeDebugAccessResolves() {
+        val failed = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                FeatureSwitchPage(
+                    model = null,
+                    actionsEnabled = false,
+                    startupReadFailed = failed.value,
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        val skeleton = compose.onNodeWithTag("feature-switches-skeleton")
+        skeleton.assertIsDisplayed()
+
+        compose.runOnIdle { failed.value = true }
+        text("Couldn’t load").assertIsDisplayed()
+        skeleton.assertDoesNotExist()
+        desc("Search feature switches").assertIsDisplayed().assertIsNotEnabled()
+        text("Maintainer: All maintainers").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun aLateCatalogKeepsTheAccessSkeletonUntilEmptyIsConfirmed() {
+        compose.mainClock.autoAdvance = false
+        render()
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         val skeleton = compose.onNodeWithTag("feature-switches-skeleton")
         skeleton.assertIsDisplayed()
@@ -29,11 +70,11 @@ internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
             state.value =
                 FeatureSwitchState(SettingsRead(initialReadStartedAt = TestTimeSource().markNow()))
         }
+        compose.mainClock.advanceTimeBy(48)
         skeleton.assertIsDisplayed()
         text("No matching feature switches").assertDoesNotExist()
-        compose.runOnIdle {
-            state.value = FeatureSwitchState(SettingsRead(LabFeatureSwitchCatalog(emptyList())))
-        }
+        compose.runOnIdle { state.value = catalog(emptyList()) }
+        compose.mainClock.advanceTimeBy(48)
         skeleton.assertDoesNotExist()
         text("No matching feature switches").assertIsDisplayed()
         assertEquals(initial, input.assertIsEnabled().getUnclippedBoundsInRoot())
@@ -41,63 +82,19 @@ internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h1100dp-mdpi")
-    fun searchAndMaintainerFilterKeepStageOrderAndPendingActionsSeparate() {
-        val catalog =
-            LabFeatureSwitchCatalog(
+    fun aMaintainerFilterKeepsStagesInOrderAndSearchWorksThroughRollback() {
+        state.value =
+            catalog(
                 listOf(
-                    LabFeatureSwitch(
-                        "hidden",
-                        false,
-                        "Other",
-                        "Preview",
-                        FeatureSwitchRolloutStage.INTERNAL,
-                    ),
-                    LabFeatureSwitch(
-                        "staff",
-                        false,
-                        "Team",
-                        "Preview",
-                        FeatureSwitchRolloutStage.INTERNAL,
-                    ),
-                    LabFeatureSwitch(
-                        "Zebra",
-                        false,
-                        "Team",
-                        "Preview",
-                        FeatureSwitchRolloutStage.RELEASED,
-                    ),
-                    LabFeatureSwitch(
-                        "betaPreview",
-                        false,
-                        "Team",
-                        "New",
-                        FeatureSwitchRolloutStage.BETA,
-                    ),
-                    LabFeatureSwitch(
-                        "alpha",
-                        false,
-                        "Team",
-                        "Preview",
-                        FeatureSwitchRolloutStage.ALPHA,
-                    ),
-                    LabFeatureSwitch(
-                        "apple",
-                        false,
-                        "Team",
-                        "Preview",
-                        FeatureSwitchRolloutStage.RELEASED,
-                    ),
+                    switch("hidden", INTERNAL, owner = "Other"),
+                    switch("staff", INTERNAL),
+                    switch("Zebra", RELEASED),
+                    switch("betaPreview", BETA, description = "New"),
+                    switch("alpha", ALPHA),
+                    switch("apple", RELEASED),
                 ),
             )
-        val state = mutableStateOf(FeatureSwitchState(SettingsRead(catalog)))
-        compose.setContent {
-            OkouTheme {
-                FeatureSwitchContent(state.value, actionsEnabled = true) { key, enabled ->
-                    state.value =
-                        state.value.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
-                }
-            }
-        }
+        render()
 
         text("Maintainer: All maintainers").performClick()
         text("Team").performClick()
@@ -116,7 +113,7 @@ internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
             )
         val positions = order.map { text(it).assertIsDisplayed().getUnclippedBoundsInRoot().top }
         assertEquals(positions.sorted(), positions)
-        text("apple").performClick()
+        text("apple").assertIsOff().performClick()
         text("apple").assertIsOn().assertIsNotEnabled()
         val input = desc("Search feature switches")
         input.assertIsEnabled().performTextInput("  PREVIEW  ")
@@ -134,37 +131,17 @@ internal class FeatureSwitchPageTest : SettingsLayoutFixture() {
 
     @Test
     fun aRefreshKeepsTheVisibleSwitchAndSearchAfterScrollingDuringASave() {
-        fun read(first: Int) =
-            SettingsRead(
-                LabFeatureSwitchCatalog(
-                    (first..50).map {
-                        LabFeatureSwitch(
-                            "flag$it",
-                            false,
-                            "Team",
-                            "Preview",
-                            FeatureSwitchRolloutStage.BETA,
-                        )
-                    },
-                ),
-            )
-        val state = mutableStateOf(FeatureSwitchState(read(10)))
-        compose.setContent {
-            OkouTheme {
-                FeatureSwitchContent(state.value, actionsEnabled = true) { key, enabled ->
-                    state.value =
-                        state.value.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
-                }
-            }
-        }
-
+        fun flags(first: Int) = catalog((first..50).map { switch("flag$it") })
+        state.value = flags(10)
+        render()
+        text("flag50").assertDoesNotExist()
         text("flag10").performClick()
         desc("Search feature switches").performTextInput("preview")
         val list = compose.onNode(hasScrollToIndexAction())
         list.performScrollToKey("switch:flag30")
         val anchor = text("flag30")
         val before = anchor.assertIsDisplayed().assertIsNotEnabled().getUnclippedBoundsInRoot().top
-        compose.runOnIdle { state.value = FeatureSwitchState(read(1)) }
+        compose.runOnIdle { state.value = flags(1) }
         assertEquals(
             before,
             anchor.assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot().top,
