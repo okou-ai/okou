@@ -138,12 +138,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         val projectReads = AtomicInteger()
         val unreadReads = AtomicInteger()
         val projects = fixture.projects
+        // Startup can queue a catch-up. Keep both reads unavailable until the user retries.
         fixture.events = {
-            if (listReads.incrementAndGet() == 1) httpStatusResponse(400)
-            else """{"events":[],"hasMore":false}""".toJsonResponse()
+            listReads.incrementAndGet()
+            httpStatusResponse(400)
         }
         fixture.projects = {
-            if (projectReads.incrementAndGet() == 1) httpStatusResponse(400) else projects()
+            projectReads.incrementAndGet()
+            httpStatusResponse(400)
         }
         fixture.indicators = {
             unreadReads.incrementAndGet()
@@ -156,19 +158,31 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 unreadReads.get() > 0
         }
 
-        val retry = text(UiR.string.recovery_retry)
+        val retry = awaitLabel(str(UiR.string.recovery_retry))
+        val chatsBefore = listReads.get()
+        val projectsBefore = projectReads.get()
+        val unreadBefore = unreadReads.get()
+        fixture.events = {
+            listReads.incrementAndGet()
+            """{"events":[],"hasMore":false}""".toJsonResponse()
+        }
         retry.performClick()
         waitList { it.listPhase == ChatReadPhase.Ready }
-        assertEquals(1, projectReads.get())
-        assertEquals(1, unreadReads.get())
+        assertEquals(chatsBefore + 1, listReads.get())
+        assertEquals(projectsBefore, projectReads.get())
+        assertEquals(unreadBefore, unreadReads.get())
 
+        fixture.projects = {
+            projectReads.incrementAndGet()
+            projects()
+        }
         retry.performClick()
         waitList { it.projectsPhase == ChatReadPhase.Ready }
         text("Research").assertIsDisplayed()
         retry.assertDoesNotExist()
-        assertEquals(2, listReads.get())
-        assertEquals(2, projectReads.get())
-        assertEquals(1, unreadReads.get())
+        assertEquals(chatsBefore + 1, listReads.get())
+        assertEquals(projectsBefore + 1, projectReads.get())
+        assertEquals(unreadBefore, unreadReads.get())
     }
 
     @Test
