@@ -28,39 +28,3 @@ export const mcpHeroDemoVideo = platformStaticAssetUrl(
 export const mcpHeroDemoPoster = platformStaticAssetUrl(
   "views/okou-page/assets/mcp/hero-demo-poster-88d106dfbf31.png",
 );
-export const builderRoleLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/onboarding-choice-da3254a781d8.webp",
-);
-export const builderRoleDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/onboarding-choice-dark-45571ccdddab.webp",
-);
-export const builderCloudLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-cloud-d9d85db27ae7.webp",
-);
-export const builderCloudDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-cloud-dark-bfff49f83888.webp",
-);
-export const builderThemeLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-theme-88ab2377500d.webp",
-);
-export const builderThemeDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-theme-dark-5753e08a4a6e.webp",
-);
-export const builderGoalsLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-goals-335ba3ff878d.webp",
-);
-export const builderGoalsDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-goals-dark-c73f034308d6.webp",
-);
-export const builderDeviceLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-device-03b6ddce69a5.webp",
-);
-export const builderDeviceDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-device-dark-d55a8aacdd7e.webp",
-);
-export const builderAppsLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-apps-046762d2ce49.webp",
-);
-export const builderAppsDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-apps-dark-e344efde0f70.webp",
-);

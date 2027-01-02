@@ -8,7 +8,6 @@ import { ChevronRight, LoaderCircle } from "lucide-react";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  developerBack$,
   developerGuide$,
   developerProgress$,
   goBackInDeveloperGuide$,
@@ -42,7 +41,6 @@ export function GuideLayout({
   const { t } = useTranslation();
   const { stage } = useGet(developerGuide$);
   const { current, total } = useGet(developerProgress$);
-  const back = useGet(developerBack$);
   const goBack = useSet(goBackInDeveloperGuide$);
   const signal = useGet(pageSignal$);
   const [completion, finish] = useLoadableSet(finishDeveloperGuide$);
@@ -59,7 +57,7 @@ export function GuideLayout({
       description={hint}
       illustration={illustration}
       supplement={supplement}
-      onBack={back && !busy ? goBack : undefined}
+      onBack={busy ? undefined : goBack}
       primaryLabel={primary?.label ?? ""}
       primaryAction={primary ? undefined : false}
       primaryDisabled={primary?.disabled || busy}

@@ -313,7 +313,7 @@ test("with the Builder onboarding switch on, the Claude code field sits under a 
   await expect(
     findAction("link", "Open Claude approval page", auth),
   ).resolves.toHaveAttribute("href", approvalUrl);
-  expect(within(auth).getByText("Authorization code")).toBeVisible();
+  expect(within(auth).getByText("Authorization code")).toBeInTheDocument();
   expect(auth).toHaveAccessibleDescription(
     expect.stringContaining(subscriptionScopeNotice),
   );

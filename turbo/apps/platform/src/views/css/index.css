@@ -1046,7 +1046,6 @@ body {
   }
 }
 
-/* The signal travels both arrows, holds at the end, then fades. */
 /* One dash period, so the dots travel along the line without a seam. */
 @keyframes guide-route-flow {
   to {
@@ -1054,6 +1053,7 @@ body {
   }
 }
 
+/* The signal travels both arrows, holds at the end, then fades. */
 @keyframes capability-flow-run {
   0% {
     stroke-dashoffset: 0.16;

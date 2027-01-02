@@ -204,6 +204,42 @@ const PRODUCT_ILLUSTRATIONS = {
     light: "onboarding-choice-7feda8447cd4.webp",
     dark: "onboarding-choice-dark-be5acac8b830.webp",
   },
+  "onboarding-role": {
+    width: 432,
+    height: 288,
+    light: "onboarding-choice-da3254a781d8.webp",
+    dark: "onboarding-choice-dark-45571ccdddab.webp",
+  },
+  "builder-cloud": {
+    width: 720,
+    height: 480,
+    light: "builder-cloud-d9d85db27ae7.webp",
+    dark: "builder-cloud-dark-bfff49f83888.webp",
+  },
+  "builder-theme": {
+    width: 720,
+    height: 480,
+    light: "builder-theme-88ab2377500d.webp",
+    dark: "builder-theme-dark-5753e08a4a6e.webp",
+  },
+  "builder-goals": {
+    width: 720,
+    height: 480,
+    light: "builder-goals-335ba3ff878d.webp",
+    dark: "builder-goals-dark-c73f034308d6.webp",
+  },
+  "builder-device": {
+    width: 720,
+    height: 480,
+    light: "builder-device-03b6ddce69a5.webp",
+    dark: "builder-device-dark-d55a8aacdd7e.webp",
+  },
+  "builder-apps": {
+    width: 720,
+    height: 480,
+    light: "builder-apps-046762d2ce49.webp",
+    dark: "builder-apps-dark-e344efde0f70.webp",
+  },
   "onboarding-compliance": {
     width: 426,
     height: 336,

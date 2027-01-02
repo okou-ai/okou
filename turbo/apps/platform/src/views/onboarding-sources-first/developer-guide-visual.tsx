@@ -13,20 +13,11 @@ import {
   developerGuide$,
   type DeveloperClient,
 } from "../../signals/onboarding/developer-guide.ts";
-import { theme$ } from "../../signals/theme.ts";
+import type { ProductIllustrationName } from "../../lib/product-illustrations.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
 import {
-  builderAppsDarkImg,
-  builderAppsLightImg,
-  builderCloudDarkImg,
-  builderCloudLightImg,
-  builderDeviceDarkImg,
-  builderDeviceLightImg,
-  builderGoalsDarkImg,
-  builderGoalsLightImg,
-  builderThemeDarkImg,
-  builderThemeLightImg,
   mcpHeroDemoPoster,
   mcpHeroDemoVideo,
 } from "../okou-page/platform-assets.ts";
@@ -71,19 +62,15 @@ export function ClientMark({
  * title does.
  */
 export function GuideScene({
-  light,
-  dark,
+  picture,
   inset,
 }: {
-  readonly light: string;
-  readonly dark: string;
+  readonly picture: ProductIllustrationName;
   readonly inset: string;
 }) {
-  const mode = useGet(theme$);
   return (
-    <img
-      alt=""
-      src={mode === "dark" ? dark : light}
+    <ProductIllustration
+      name={picture}
       className={cn(
         "mt-4 hidden max-h-[26dvh] w-auto max-w-full object-contain lg:block lg:h-60",
         inset,
@@ -94,28 +81,23 @@ export function GuideScene({
 
 const scenes = {
   cloud: {
-    light: builderCloudLightImg,
-    dark: builderCloudDarkImg,
+    picture: "builder-cloud",
     inset: "-translate-x-[8.6%] rtl:translate-x-[14.3%]",
   },
   theme: {
-    light: builderThemeLightImg,
-    dark: builderThemeDarkImg,
+    picture: "builder-theme",
     inset: "-translate-x-[1.9%] rtl:translate-x-[5.3%]",
   },
   goals: {
-    light: builderGoalsLightImg,
-    dark: builderGoalsDarkImg,
+    picture: "builder-goals",
     inset: "-translate-x-[7.4%] rtl:translate-x-[5.8%]",
   },
   device: {
-    light: builderDeviceLightImg,
-    dark: builderDeviceDarkImg,
+    picture: "builder-device",
     inset: "-translate-x-[4%] rtl:translate-x-[3.5%]",
   },
   apps: {
-    light: builderAppsLightImg,
-    dark: builderAppsDarkImg,
+    picture: "builder-apps",
     inset: "-translate-x-[10.3%] rtl:translate-x-[15.7%]",
   },
 } as const;

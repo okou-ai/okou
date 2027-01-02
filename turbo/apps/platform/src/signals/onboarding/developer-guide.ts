@@ -10,7 +10,6 @@ import { ROUTES } from "../route-paths.ts";
 import { createDevicePresenceScope } from "../computer-presence.ts";
 import { ownedLiveDevices$ } from "../remote-device-directory.ts";
 import { createRemoteHostDetail } from "../remote-devices.ts";
-import { computers$ } from "../computer-signals.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
@@ -118,25 +117,10 @@ const ownedComputers$ = computed(async (get) => {
 
 export const developerComputers$ = computed(async (get) => {
   const online = get(guidePresence.onlineMap$);
-  const [owned, computers] = await Promise.all([
-    get(ownedComputers$),
-    get(computers$),
-  ]);
-  return Promise.all(
-    owned.map(async (computer) => {
-      // Older API versions omit the presence target.
-      const legacy =
-        computer.connection.presence === undefined
-          ? computers.get(computer.id)
-          : undefined;
-      return {
-        ...computer,
-        online: legacy
-          ? await get(legacy.online$)
-          : (online.get(computer.id) ?? null),
-      };
-    }),
-  );
+  const owned = await get(ownedComputers$);
+  return owned.map((computer) => {
+    return { ...computer, online: online.get(computer.id) ?? null };
+  });
 });
 export type DeveloperComputer = Awaited<
   ReturnType<typeof developerComputers$.read>
@@ -344,10 +328,6 @@ const previousStage$ = computed((get): DeveloperStage | null => {
       return "mcp";
     }
   }
-});
-
-export const developerBack$ = computed(() => {
-  return true;
 });
 
 function onlineIds(rows: readonly DeveloperComputer[]) {

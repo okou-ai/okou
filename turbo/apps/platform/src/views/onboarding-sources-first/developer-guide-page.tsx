@@ -34,10 +34,6 @@ import {
 } from "../../signals/onboarding/developer-guide.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
-import {
-  builderRoleDarkImg,
-  builderRoleLightImg,
-} from "../okou-page/platform-assets.ts";
 import { DeveloperComputerStep } from "./developer-computers.tsx";
 import {
   GuideCard,
@@ -83,8 +79,7 @@ export function OnboardingRolePage() {
       })}
       illustration={
         <GuideScene
-          light={builderRoleLightImg}
-          dark={builderRoleDarkImg}
+          picture="onboarding-role"
           inset="-translate-x-[20.1%] rtl:translate-x-[18.3%]"
         />
       }
