@@ -281,9 +281,9 @@ internal fun composerMentions(
 // Shared across edits in one picker, built only for a local artifact lookup.
 private class ArtifactSources(val threads: List<ConfirmedChat>, destination: MentionDestination) {
     private val visible = lazy {
-        buildMap(threads.size) {
-            for (chat in threads) if (chat.hidden != true) put(chat.id, chat)
-        }
+        val byId = HashMap<String, ConfirmedChat>(threads.size)
+        for (chat in threads) if (chat.hidden != true) byId[chat.id] = chat
+        byId
     }
     private val unranked by lazy { ArtifactMentionContext(visible.value.keys) }
     private val ranked by lazy {
@@ -294,11 +294,9 @@ private class ArtifactSources(val threads: List<ConfirmedChat>, destination: Men
         val related =
             if (project == null) emptySet()
             else
-                visible.value.values
-                    .asSequence()
-                    .filter { it.projectId == project }
-                    .map { it.id }
-                    .toSet()
+                visible.value.values.mapNotNullTo(hashSetOf()) {
+                    if (it.projectId == project) it.id else null
+                }
         ArtifactMentionContext(
             visible.value.keys,
             ranked = true,
