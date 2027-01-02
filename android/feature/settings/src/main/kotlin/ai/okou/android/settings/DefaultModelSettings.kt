@@ -8,6 +8,7 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.markContentReadStart
@@ -137,6 +138,7 @@ class DefaultModelSettings(
             read = ::readModels,
             onSuccess = ::catalogLoaded,
             onFailure = ::catalogFailed,
+            rerunPendingOnFailure = { hasCatalogConsumer && rerunWhileRetriesRemain(it) },
             onFinish = {
                 // An authorization change can retire the read before either result callback runs.
                 if (!authorized()) synchronizeAfterSessionFailure()

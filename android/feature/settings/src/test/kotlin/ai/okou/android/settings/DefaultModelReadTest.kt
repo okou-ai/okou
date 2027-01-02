@@ -51,7 +51,7 @@ internal class DefaultModelReadTest {
                 { authorized },
                 { currentTime },
                 testScheduler.timeSource,
-                onFailure = { if (it !is ApiFailure.Http) throw it },
+                onFailure = { if (it !is ApiFailure) throw it },
             )
         model.state.first { it.record != null }
         model.showSettings(page)
@@ -211,6 +211,27 @@ internal class DefaultModelReadTest {
         model.showSettings(SettingsDestination.Overview)
         advanceAndRun(20_000)
         assertEquals(listOf(0L, 2_000L, 11_000L, 20_000L), times)
+    }
+
+    @Test
+    fun hiddenAccountReadDefersPreferenceNoticesUntilReentry() = runTest {
+        val response = CompletableDeferred<UserModelCatalog>()
+        val model = open { attempt ->
+            when (attempt) {
+                1 -> catalog("confirmed")
+                2 -> response.await()
+                else -> catalog("fresh")
+            }
+        }
+        model.showSettings(SettingsDestination.ModelAccounts)
+        runStep { model.accountsChanged() }
+        model.invalidatePreference()
+        runStep { response.completeExceptionally(ApiFailure.IncompatibleResponse()) }
+        assertEquals("confirmed", model.state.value.selectedModel)
+        assertEquals(2, times.size)
+        runStep { model.showSettings(SettingsDestination.Overview) }
+        assertEquals(3, times.size)
+        assertEquals("fresh", model.state.value.selectedModel)
     }
 
     @Test
