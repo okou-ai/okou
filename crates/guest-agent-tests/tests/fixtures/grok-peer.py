@@ -54,9 +54,11 @@ rule = policy["hooks"]["PreToolUse"][0]
 assert rule["hooks"][0]["failClosed"]
 for tool in (
     "search_replace", "scheduler_create", "ask_user_question", "image_gen",
-    "web_search", "monitor", "workflow",
+    "image_edit", "image_to_video", "reference_to_video", "monitor", "workflow",
 ):
     assert re.fullmatch(rule["matcher"], tool)
+for tool in ("web_search", "x_keyword_search", "x_semantic_search"):
+    assert bool(re.fullmatch(rule["matcher"], tool)) == (mode != "search-enabled")
 context_hook = policy["hooks"]["PostToolUse"][0]["hooks"][0]
 assert context_hook["command"] == "/usr/local/bin/guest-tool-exec inner-voice"
 assert os.environ["OKOU_INNER_VOICE_SOCKET"]
@@ -143,6 +145,19 @@ for line in sys.stdin:
             sys.exit(0)
         elif mode == "event-id":
             text("invalid", "unsequenced")
+            complete(first)
+        elif mode.startswith("search"):
+            update(1, "tool_call", toolCallId="search", title="web_search", rawInput={"query": "fixture"})
+            if re.fullmatch(rule["matcher"], "web_search"):
+                output = "Hook denied"
+                update(2, "tool_call_update", toolCallId="search", status="failed",
+                       content=[{"type": "content", "content": {"type": "text", "text": output}}])
+            else:
+                output = "Native search result"
+                update(2, "tool_call_update", toolCallId="search", status="completed",
+                       rawOutput={"type": "WebSearch", "query": "fixture", "content": output,
+                                  "citations": [], "allowed_domains": None})
+            text(3, output)
             complete(first)
         elif mode == "denied":
             update(1, "tool_call", toolCallId="edit", title="search_replace")

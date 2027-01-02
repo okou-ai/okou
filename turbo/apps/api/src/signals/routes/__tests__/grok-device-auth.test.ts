@@ -4,6 +4,11 @@ import { grokDeviceAuthContract } from "@okouai/api-contracts/contracts/grok-dev
 import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
 import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import {
+  DISABLED_PAID_TOOLS_ENV_VAR,
+  ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
+  ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
+} from "@okouai/api-contracts/contracts/paid-tools";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
@@ -47,6 +52,7 @@ import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
@@ -450,7 +456,7 @@ test("only a linked Grok account adds its models without changing the Claude pre
   expect(disconnected.providerClis).toStrictEqual(models.providerClis);
 });
 
-test("closing Grok sign-in preserves Fast defaults and per-chat speed on the same account", async () => {
+function prepareGrokChat() {
   mockSecretKmsHttp();
   const fixture = setup();
   const runs = createChatEventsFixture(context);
@@ -460,16 +466,77 @@ test("closing Grok sign-in preserves Fast defaults and per-chat speed on the sam
   runs.api.acceptTelemetryIngest();
   runs.chatCallbacks.disableVapid();
   const owner = publicRunOwner(context, actor);
-  await owner.run(async () => {
+  async function provision() {
     await runs.api.configureRunnerGroup();
     await runs.api.grantProEntitlement(actor, { stripeTransport: "http" });
     await fixture.toggle(true);
     await fixture.connect("member");
+    await fixture.toggle(false);
+  }
+  return { actor, fixture, runs, owner, provision };
+}
+
+test("uses native Grok search only while paid web search is disabled", async () => {
+  const { actor, runs, owner, provision } = prepareGrokChat();
+  await owner.run(async () => {
+    await provision();
+    await setPaidToolDisabled(context, actor, "image-generation", true);
+    await setPaidToolDisabled(context, actor, "web-search", true);
+    const first = await runs.sendChatRun(actor, {
+      model: "grok-4.7",
+      prompt: "Search with my subscription",
+    });
+    const native = await owner.executionInput(first.runId);
+    expect(native.cliAgentType).toBe("grok");
+    expect(native.disallowedTools).not.toContain("WebSearch");
+    expect(native.appendSystemPrompt).not.toContain(
+      "okou data tools --family web-search",
+    );
+    expect(
+      JSON.parse(
+        native.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR] ?? "[]",
+      ),
+    ).toStrictEqual(["image-generation", "web-search"]);
+    expect(
+      native.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+    ).toBe("true");
+    expect(
+      native.platformEnvironment[ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR],
+    ).toBeUndefined();
+    await runs.completeChatRunOk(first.runId, {
+      authorization: `Bearer ${native.sandboxToken}`,
+    });
+
+    await setPaidToolDisabled(context, actor, "web-search", false);
+    const second = await runs.sendChatRun(actor, {
+      threadId: first.threadId,
+      prompt: "Search again with paid search enabled",
+    });
+    const paid = await owner.executionInput(second.runId);
+    expect(paid.cliAgentType).toBe("grok");
+    expect(paid.appendSystemPrompt).toContain(
+      "okou data tools --family web-search",
+    );
+    expect(
+      paid.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+    ).toBeUndefined();
+    expect(
+      JSON.parse(paid.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR] ?? "[]"),
+    ).toStrictEqual(["image-generation"]);
+    await runs.completeChatRunOk(second.runId, {
+      authorization: `Bearer ${paid.sandboxToken}`,
+    });
+  });
+});
+
+test("closing Grok sign-in preserves Fast defaults and per-chat speed on the same account", async () => {
+  const { actor, fixture, runs, owner, provision } = prepareGrokChat();
+  await owner.run(async () => {
+    await provision();
     const [account] = await fixture.list();
     if (!account) {
       throw new Error("Expected a linked Grok account");
     }
-    await fixture.toggle(false);
     await accept(fixture.api.start(add), [404]);
     const preferences = setupApp({
       context,

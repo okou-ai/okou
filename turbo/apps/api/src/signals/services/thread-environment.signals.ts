@@ -52,7 +52,8 @@ export function paidToolPlatformEnvironment(args: {
     disabledTools.includes("web-search") &&
     (framework === "claude-code" ||
       framework === "codex" ||
-      framework === "antigravity")
+      framework === "antigravity" ||
+      framework === "grok")
       ? { [ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR]: "true" }
       : {}),
     ...(allowFrameworkTools &&

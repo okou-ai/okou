@@ -263,6 +263,13 @@ fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
         if let Some(error_msg) = raw.get("error").and_then(Value::as_str) {
             return error_msg.to_owned();
         }
+        // Grok returns native search text in the WebSearch variant.
+        if !is_error
+            && raw.get("type").and_then(Value::as_str) == Some("WebSearch")
+            && let Some(text) = raw.get("content").and_then(Value::as_str)
+        {
+            return text.to_owned();
+        }
     }
     if let Some(items) = update.get("content").and_then(Value::as_array) {
         let mut combined = String::new();
