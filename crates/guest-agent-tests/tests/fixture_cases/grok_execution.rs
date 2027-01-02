@@ -44,7 +44,13 @@ async fn grok_recovers_automatic_misses_and_requires_the_selected_identity() -> 
 
 #[tokio::test]
 async fn grok_queues_follow_ups_and_delivers_cancellation() -> TestResult {
-    for mode in ["steer", "unsaved-steer", "cancel", "cancel-steer"] {
+    for mode in [
+        "steer",
+        "unsaved-steer",
+        "lost-reply",
+        "cancel",
+        "cancel-steer",
+    ] {
         exercise(mode).await?;
     }
     Ok(())
@@ -151,7 +157,10 @@ async fn exercise(mode: &str) -> TestResult {
         Instant::now(),
     );
     let control = async {
-        if matches!(mode, "steer" | "unsaved-steer" | "cancel" | "cancel-steer") {
+        if matches!(
+            mode,
+            "steer" | "unsaved-steer" | "lost-reply" | "cancel" | "cancel-steer"
+        ) {
             common::wait_for_path(&grok.join("ready"), Duration::from_secs(5)).await?;
             if mode == "cancel" {
                 token.cancel();
@@ -215,10 +224,15 @@ async fn exercise(mode: &str) -> TestResult {
         return Ok(());
     }
     assert_eq!(events.iter().filter(|e| e["type"] == "result").count(), 1);
-    if matches!(mode, "unsaved" | "unsaved-steer") {
+    if matches!(mode, "unsaved" | "unsaved-steer" | "lost-reply") {
         assert_eq!(result.exit_code, 0);
         assert_eq!(events[0]["session_id"] == PREVIOUS, mode == "unsaved");
-        assert_eq!(events.last().unwrap()["result"], "new reply");
+        let reply = if mode == "unsaved" {
+            "new reply"
+        } else {
+            "Second"
+        };
+        assert_eq!(events.last().unwrap()["result"], reply);
         assert!(!transcript.try_exists()?);
         return Ok(());
     }

@@ -111,34 +111,31 @@ for line in sys.stdin:
     elif method == "session/prompt":
         (home / "prompted").touch()
         assert params["sessionId"] == session
-        if mode == "unsaved" or (mode == "unsaved-steer" and first is not None):
-            # Grok can complete a resumed prompt even when every history write fails.
-            if first is not None:
-                text(1, "First")
-                complete(first)
-            text(2, "new reply")
-            complete(msg["id"], saved=False)
-            continue
-        with (sessions / session / "chat_history.jsonl").open("a") as history:
-            print(json.dumps({"type": "user", "prompt_index": 0, "content": params["prompt"]}), file=history)
         if first is not None:
             assert params["prompt"][0]["text"] == "Follow up"
             if mode == "cancel-steer":
                 (home / "queued").touch()
                 continue
-            assert mode == "steer"
+            # Grok queues the request but writes it only after the preceding turn.
+            assert mode in ("steer", "unsaved-steer", "lost-reply")
             text(11, "First")
-            complete(first)
+            complete(first, saved=mode != "lost-reply")
+        # A failed history write does not prevent a successful ACP response.
+        saved = mode != "unsaved" and not (mode == "unsaved-steer" and first is not None)
+        if saved:
+            with (sessions / session / "chat_history.jsonl").open("a") as history:
+                print(json.dumps({"type": "user", "prompt_index": 0, "content": params["prompt"]}), file=history)
+        if first is not None:
             text(11, "First")
             text(12, "Second")
-            complete(msg["id"])
+            complete(msg["id"], saved=saved)
             continue
         first = msg["id"]
         assert params["prompt"] == [{"type": "text", "text": "Hello"}]
-        if mode in ("missing", "corrupt", "explicit"):
+        if mode in ("missing", "corrupt", "explicit", "unsaved"):
             text(2, "new reply")
-            complete(first)
-        elif mode in ("steer", "unsaved-steer", "cancel", "cancel-steer"):
+            complete(first, saved=saved)
+        elif mode in ("steer", "unsaved-steer", "lost-reply", "cancel", "cancel-steer"):
             (home / "ready").touch()
         elif mode == "eof":
             sys.exit(0)
