@@ -317,6 +317,7 @@ class ApprovalModel(
     private fun ChatChanges.affect(key: Key, view: ChatActionView?): Boolean {
         if (resync) return true
         if (view?.status == ChatActionViewStatus.COMPLETED) return wallet
+        if (key.actionId in resolvedActionIds) return true
         val thread = key.threadId ?: view?.threadId
         if (organization || thread in messageThreads || thread in detailThreads) return true
         if (view == null) return false

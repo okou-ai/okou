@@ -278,6 +278,8 @@ internal class AblyRealtimeConnection(
                                 else null
                             "userPreferenceChanged" ->
                                 if (name == memberChannel) preferenceChange(message.data) else null
+                            "chatActionResolved" ->
+                                if (name == memberChannel) actionResolution(message.data) else null
                             "wallet:changed" ->
                                 if (
                                     name == memberChannel &&
@@ -466,8 +468,17 @@ private fun preferenceChange(data: Any?): ChatChanges? {
     return ChatChanges(defaultModel = model, defaultImageModel = image)
 }
 
-private fun payloadString(data: Any?, field: String): String? =
-    (payloadObject(data)?.get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content
+private fun actionResolution(data: Any?): ChatChanges? {
+    val payload = payloadObject(data) ?: return null
+    val id = payload.string("actionId")?.takeIf(::isStrictUuid) ?: return null
+    if (payload.size != 2 || payload.string("status").isNullOrEmpty()) return null
+    return ChatChanges(resolvedActionIds = setOf(id.lowercase()))
+}
+
+private fun payloadString(data: Any?, field: String): String? = payloadObject(data)?.string(field)
+
+private fun JsonObject.string(field: String): String? =
+    (get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun payloadObject(data: Any?): JsonObject? {
     val json =

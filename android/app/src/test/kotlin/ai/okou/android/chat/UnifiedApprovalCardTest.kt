@@ -410,6 +410,21 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun resolutionClosesThePendingReviewWithTheVerifiedReceipt() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").assertIsEnabled()
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resolvedActionIds = setOf(id)))) }
+            compose.waitForCardText("Denied")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            text("Deny").assertDoesNotExist()
+            repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(2, server.requestCount)
+        }
+
+    @Test
     fun reviewAndDurationSurviveTemporaryFailuresButNotAMissingRequest() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(grouped)

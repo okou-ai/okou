@@ -38,6 +38,8 @@ private val thread = "10000000-0000-7000-8000-000000000001"
 private val other = "32000000-0000-7000-8000-000000000002"
 private val readPath = "/api/chat/actions/$id?details=grouped"
 private val writePath = "/api/chat/actions/$id/decision"
+private val resolution = ChatChanges(resolvedActionIds = setOf(id))
+private val threadUpdate = ChatChanges(detailThreads = setOf(thread))
 
 private fun view(
     action: String = id,
@@ -99,15 +101,15 @@ private class PendingThenDenied(private vararg val earlierReads: MockResponse) :
     suspend fun checkWhilePending(
         owner: ApprovalModel,
         card: ApprovalModel.Card,
-        resume: Boolean = false,
+        update: ChatChanges? = threadUpdate,
     ) {
         val before = stale.run {
             stale.await()
-            if (resume) {
+            if (update == null) {
                 card.pause()
                 card.resume()
             } else {
-                repeat(2) { owner.onChatChanges(ChatChanges(detailThreads = setOf(thread))) }
+                repeat(2) { owner.onChatChanges(update) }
             }
             card.current
         }
@@ -129,13 +131,73 @@ private class PendingThenDenied(private vararg val earlierReads: MockResponse) :
 
 class ApprovalReadTest {
     @Test
-    fun firstReadCannotExposeAnInlineDecisionBeforeTheNewerResult() = runTest {
-        val responses = PendingThenDenied()
-        withMockApiTransport(dispatcher = responses) { server, transport ->
+    fun resolutionRefreshesOnlyTheMatchingActionAcrossCopiesWithoutAMessage() = runTest {
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(
+                view(type = "channel.connect"),
+                view(action = other, type = "channel.connect"),
+                view(type = "channel.connect", status = "approved"),
+            )
             val owner = model(transport)
-            responses.checkWhilePending(owner, owner.mount())
+            val first = owner.mount()
+            val reviewed = first.awaitView()
+            val copy = owner.mount()
+            val unrelated = owner.mount(other)
+            val untouched = unrelated.awaitView()
+
+            owner.onChatChanges(resolution)
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            assertEquals(ChatActionViewStatus.APPROVED, copy.current.view?.status)
+            assertSame(copy.current, first.current)
+            assertFalse(first.decide(reviewed, allow = false))
+            assertSame(untouched, unrelated.current)
+            owner.onChatChanges(resolution)
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            server.requireRequest("GET", readPath)
+            server.requireRequest("GET", "/api/chat/actions/$other?details=grouped")
+            server.requireRequest("GET", readPath)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aResolutionReadCannotFollowTheActionIntoAReplacementWorkspace() = runTest {
+        val refresh = SuspendGate()
+        var attempts = 0
+        val tokens = WorkspaceTokenProvider {
+            if (++attempts == 2) refresh.hold()
+            "token"
+        }
+        withMockApiTransport(tokens) { server, transport ->
+            server.enqueueJson(view(), view(status = "denied"))
+            val workspace = Job()
+            val owner = CoroutineScope(coroutineContext + workspace).model(transport)
+            val card = owner.mount()
+            val reviewed = card.awaitView()
+            completeOnExit(refresh.release) {
+                owner.onChatChanges(resolution)
+                refresh.started.await()
+                workspace.cancelAndJoin()
+                val replacement = model(transport).mount()
+                assertEquals(ChatActionViewStatus.DENIED, replacement.awaitView().view?.status)
+                owner.onChatChanges(resolution)
+                assertFalse(card.decide(reviewed, allow = false))
+            }
             repeat(2) { server.requireRequest("GET", readPath) }
             assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun firstReadCannotExposeAnInlineDecisionBeforeTheNewerResult() = runTest {
+        for (update in listOf(threadUpdate, resolution)) {
+            val responses = PendingThenDenied()
+            withMockApiTransport(dispatcher = responses) { server, transport ->
+                val owner = model(transport)
+                responses.checkWhilePending(owner, owner.mount(), update)
+                repeat(2) { server.requireRequest("GET", readPath) }
+                assertEquals(2, server.requestCount)
+            }
         }
     }
 
@@ -315,12 +377,15 @@ class ApprovalReadTest {
                 advanceTimeBy(1_000)
                 first.pause()
                 copy.pause()
+                owner.onChatChanges(resolution)
                 advanceTimeBy(1_000)
                 copy.resume()
+                owner.onChatChanges(resolution)
                 repeat(2) { owner.onChatChanges(ChatChanges(resync = true)) }
                 advanceTimeBy(8_000)
                 assertEquals(listOf(0L, 9_000L), times)
                 copy.pause()
+                owner.onChatChanges(resolution)
                 advanceTimeBy(10_000)
                 assertEquals(2, times.size)
                 first.resume()
@@ -526,6 +591,9 @@ class ApprovalReceiptTest {
             val card = owner.mount()
             val original = card.awaitView()
             val copy = owner.mount()
+            owner.onChatChanges(resolution)
+            joinFixtureJobs(coroutineContext.job.children.toList())
+            assertSame(original, copy.current)
             card.pause()
             copy.pause()
             owner.onChatChanges(ChatChanges(wallet = true))
@@ -621,6 +689,7 @@ class ApprovalReceiptTest {
                         assertFalse(card.decide(card.awaitView(), allow = false))
                         card.pause()
                         card.resume()
+                        owner.onChatChanges(resolution)
                         owner.onChatChanges(ChatChanges(resync = true, wallet = true))
                         runCurrent()
                         card.unmount()
@@ -831,14 +900,14 @@ class ApprovalModelTest {
 
     @Test
     fun updatesAndForegroundReturnDuringReadbackRecheckTheStalePendingResult() = runTest {
-        for (resume in listOf(false, true)) {
+        for (update in listOf(threadUpdate, resolution, null)) {
             val responses = PendingThenDenied(inlineApproval().toJsonResponse())
             withMockApiTransport(dispatcher = responses) { server, transport ->
                 val owner = model(transport)
                 val card = owner.mount()
                 val reviewed = card.awaitView()
                 val decision = async { card.decide(reviewed, allow = false) }
-                responses.checkWhilePending(owner, card, resume)
+                responses.checkWhilePending(owner, card, update)
                 assertFalse(decision.await())
                 server.requireRequest("GET", readPath)
                 server.requireRequest("POST", writePath)
