@@ -275,6 +275,29 @@ internal class ChatComposerReceiveContentMetadataTest : ChatComposerModelTestFix
     }
 
     @Test
+    fun clearingDuringMimeLookupStopsFurtherProviderReads() = check { service, _, create ->
+        service.enableAttachments()
+        val composer = openIdle(create)
+        for ((index, type) in listOf("image/png", null).withIndex()) {
+            val authority = "com.external.receive.cancel$index"
+            val uri = Uri.parse("content://$authority/item")
+            val provider =
+                object : AttachmentMetadataProvider(type, "photo.png", 42L) {
+                    override fun getType(uri: Uri): String? =
+                        super.getType(uri).also { composer.clearAttachments(existing) }
+                }
+            registerStubProvider(authority, provider)
+            val incoming =
+                partitionReceivedClipData(app.packageName, clip("image/png", ClipData.Item(uri)))
+            composer.addAttachmentSources(existing.key, existing.key, incoming.attachments)
+            advanceUntilIdle()
+
+            provider.assertReads(types = 1, streams = 0, queries = 0)
+            assertTrue(composer.attachments(existing).isEmpty())
+        }
+    }
+
+    @Test
     fun revokedGrantAfterPartitionStillMarksSourceUnavailableAndSkipsStaging() =
         check { service, store, model ->
             service.enableAttachments()

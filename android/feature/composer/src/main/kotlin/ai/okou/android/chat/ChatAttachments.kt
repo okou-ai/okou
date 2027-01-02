@@ -269,9 +269,11 @@ private fun ContentResolver.clipCursorStreams(uri: Uri): Array<out String>? =
         null
     }
 
-internal fun ContentResolver.resolveAttachmentMetadata(
+internal suspend fun ContentResolver.resolveAttachmentMetadata(
     source: IncomingAttachmentSource,
 ): ResolvedAttachmentMetadata? {
+    // A blocking provider call can return after Clear draft. Stop before the next one.
+    val context = currentCoroutineContext()
     val uri = source.uri
     var filename = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     var size: Long? = null
@@ -279,6 +281,7 @@ internal fun ContentResolver.resolveAttachmentMetadata(
     var resolvedType: String? = null
     var failure: AttachmentFailure? = null
     try {
+        context.ensureActive()
         rawType =
             try {
                 getType(uri)
@@ -288,14 +291,17 @@ internal fun ContentResolver.resolveAttachmentMetadata(
             }
         resolvedType = rawType.toSpecificMimeType()
         if (resolvedType == null) {
+            context.ensureActive()
             val streams =
                 if (source.clip != null && rawType.isCursorMimeType())
                     clipCursorStreams(uri) ?: return null
                 else getStreamTypes(uri, "*/*")
             resolvedType = streams?.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
+        context.ensureActive()
         query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
             ?.use { cursor ->
+                context.ensureActive()
                 if (cursor.moveToFirst()) {
                     val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     val bytes = cursor.getColumnIndex(OpenableColumns.SIZE)

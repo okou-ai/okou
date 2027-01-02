@@ -81,7 +81,7 @@ open class StubContentProvider : ContentProvider() {
     ) = 0
 }
 
-class AttachmentMetadataProvider(
+open class AttachmentMetadataProvider(
     private val type: String?,
     private val displayName: String?,
     private val size: Long?,
