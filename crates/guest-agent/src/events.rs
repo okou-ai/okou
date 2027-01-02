@@ -573,14 +573,13 @@ pub(crate) fn capture_session(store: &SessionMetadataStore, framework: Framework
             .get("thread_id")
             .and_then(Value::as_str)
             .and_then(guest_contracts::codex_thread_id::canonical_codex_thread_id),
-        (Framework::ClaudeCode | Framework::Antigravity | Framework::Pi, Some("system"))
-            if event.get("subtype").and_then(Value::as_str) == Some("init") =>
-        {
-            event
-                .get("session_id")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        }
+        (
+            Framework::ClaudeCode | Framework::Antigravity | Framework::Grok | Framework::Pi,
+            Some("system"),
+        ) if event.get("subtype").and_then(Value::as_str) == Some("init") => event
+            .get("session_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         _ => None,
     };
     if let Some(id) = id {

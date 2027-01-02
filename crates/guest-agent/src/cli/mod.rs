@@ -21,6 +21,7 @@
 //! lifecycle. Each path retains ownership of its process, event delivery,
 //! heartbeat races, and child reaping until completion.
 
+mod acp;
 mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
@@ -356,7 +357,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     #[cfg(debug_assertions)]
     test_pi_cli_path: Option<&'a str>,
     #[cfg(feature = "test-support")]
-    test_antigravity_cli_path: Option<&'a str>,
+    test_acp_cli_path: Option<&'a str>,
     user_env: &'a HashMap<String, String>,
 }
 
@@ -457,7 +458,7 @@ impl<'a> CliRuntimeConfig<'a> {
             #[cfg(debug_assertions)]
             test_pi_cli_path: config.test_pi_cli_path.as_deref(),
             #[cfg(feature = "test-support")]
-            test_antigravity_cli_path: config.test_antigravity_cli_path.as_deref(),
+            test_acp_cli_path: config.test_acp_cli_path.as_deref(),
             user_env: &config.user_env,
         })
     }
@@ -1025,6 +1026,9 @@ async fn execute_cli_inner(
         )
         .await;
     }
+    if runtime.framework == env::Framework::Grok {
+        return grok::execute(heartbeat_monitor, http, controls, runtime).await;
+    }
     if matches!(runtime.framework, env::Framework::Antigravity) {
         return antigravity::execute_antigravity_acp_for_runtime(
             heartbeat_monitor,
@@ -1112,7 +1116,7 @@ async fn execute_cli_inner(
                 runtime.activity_snapshot_file.to_string(),
             ));
         }
-        env::Framework::Codex | env::Framework::Antigravity => {}
+        env::Framework::Codex | env::Framework::Antigravity | env::Framework::Grok => {}
     }
     // Suppress Claude CLI features that are unnecessary or harmful in a
     // sandbox: startup network calls (statsig, Datadog, Segment, GCS update
@@ -1666,6 +1670,7 @@ async fn execute_cli_inner(
                                         env::Framework::ClaudeCode => {
                                             (FailureDetailSource::ClaudeResult, "Claude")
                                         }
+                                        env::Framework::Grok => (FailureDetailSource::GrokResult, "Grok"),
                                         env::Framework::Antigravity => {
                                             (FailureDetailSource::AntigravityResult, "Antigravity")
                                         }

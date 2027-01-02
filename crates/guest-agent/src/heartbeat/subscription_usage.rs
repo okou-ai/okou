@@ -62,7 +62,7 @@ where
     };
 
     let request = match framework {
-        Framework::Pi => return Ok(()),
+        Framework::Pi | Framework::Grok => return Ok(()),
         Framework::ClaudeCode => Request::get("https://api.anthropic.com/api/oauth/usage")
             .header("accept", "application/json, text/plain, */*")
             .header("anthropic-beta", "oauth-2025-04-20")

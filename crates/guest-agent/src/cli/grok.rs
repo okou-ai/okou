@@ -1,6 +1,13 @@
-//! Prepare the official Grok CLI for direct use in the current Run.
+//! Official Grok CLI authentication and primary ACP agent launch.
 
-use std::collections::HashMap;
+mod backend;
+mod events;
+
+pub(super) use backend::execute;
+
+use std::collections::{BTreeSet, HashMap};
+use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use api_contracts::generated::constants::model_provider_env::placeholders::GROK_ACCESS_TOKEN;
@@ -9,6 +16,7 @@ use guest_contracts::runtime_paths::{
 };
 use serde_json::json;
 
+use super::CliRuntimeConfig;
 use crate::error::AgentError;
 use crate::paths::GROK_RUNTIME_SUBDIR;
 
@@ -19,7 +27,7 @@ pub(crate) fn prepare(
     user_env: &mut HashMap<String, String>,
     runtime_dir: &Path,
 ) -> Result<(), AgentError> {
-    let Some(model) = user_env.remove("OKOU_GROK_MODEL") else {
+    let Some(model) = user_env.get("OKOU_GROK_MODEL").cloned() else {
         return Ok(());
     };
     if user_env.remove("OKOU_GROK_VERSION").as_deref() != Some(env!("GROK_VERSION")) {
@@ -55,6 +63,98 @@ pub(crate) fn prepare(
         "GROK_CONFIG".into(),
         json!({"models": {"default": model, "allowed_models": [model]}}).to_string(),
     );
+    Ok(())
+}
+
+/// ACP does not consistently discover workspace rules, and its private home
+/// is distinct from the managed Instructions target.
+fn rules(runtime: &CliRuntimeConfig<'_>, workspace: &Path) -> Result<String, AgentError> {
+    let mut rules = Vec::new();
+    for file in [
+        Path::new(runtime.home_dir.as_ref()).join(".grok/AGENTS.md"),
+        workspace.join("AGENTS.md"),
+    ] {
+        let input = match std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&file)
+        {
+            Ok(input) => input,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if !input.metadata()?.is_file() {
+            return Err(AgentError::Execution(
+                "Invalid Grok instruction file".into(),
+            ));
+        }
+        // A workspace file is workload data. Bound the copy into the Guest
+        // control process and fail rather than applying partial instructions.
+        const MAX_BYTES: u64 = 1024 * 1024;
+        let mut text = String::new();
+        input.take(MAX_BYTES + 1).read_to_string(&mut text)?;
+        if text.len() as u64 > MAX_BYTES {
+            return Err(AgentError::Execution(
+                "Grok instruction file exceeds 1 MiB".into(),
+            ));
+        }
+        rules.push(text);
+    }
+    rules.push(runtime.append_system_prompt.to_string());
+    Ok(rules.join("\n\n"))
+}
+
+fn write_tool_policy(runtime: &CliRuntimeConfig<'_>, home: &Path) -> Result<(), AgentError> {
+    let mut denied = BTreeSet::new();
+    for tool in runtime.disallowed_tools.split(',').map(str::trim) {
+        let names: &[&str] = match tool {
+            "CronCreate" | "ScheduleWakeup" => &["scheduler_create"],
+            "CronDelete" => &["scheduler_delete"],
+            "CronList" => &["scheduler_list"],
+            "AskUserQuestion" => &["ask_user_question"],
+            "WebSearch" => &["web_search", "x_keyword_search", "x_semantic_search"],
+            "WebFetch" => &["web_fetch"],
+            "Read" => &["read_file"],
+            "Write" => &["write"],
+            "Edit" | "MultiEdit" => &["search_replace"],
+            "Bash" => &["run_terminal_command", "monitor"],
+            "Grep" => &["grep"],
+            "Glob" => &["list_dir"],
+            "TodoWrite" => &["todo_write"],
+            "EnterPlanMode" => &["enter_plan_mode"],
+            "ExitPlanMode" => &["exit_plan_mode"],
+            "Agent" => &["spawn_subagent"],
+            // PreToolUse sees the resolved server__tool identifier.
+            "MCPTool" => &[".+__.+"],
+            // The platform also sends Claude-only names such as Skill(loop).
+            _ => &[],
+        };
+        denied.extend(names.iter().copied());
+    }
+    if !runtime.framework_image_generation_enabled() {
+        denied.extend([
+            "image_gen",
+            "image_edit",
+            "image_to_video",
+            "reference_to_video",
+        ]);
+    }
+    if denied.is_empty() {
+        return Ok(());
+    }
+    let matcher = denied.into_iter().collect::<Vec<_>>().join("|");
+    // Native auto-approval still runs PreToolUse. Match only fixed tool
+    // identifiers and never interpolate tool arguments into a shell command.
+    let policy = json!({"hooks":{"PreToolUse":[{
+        "matcher": format!("^({matcher})$"),
+        "hooks":[{"type":"command","failClosed":true,
+            "command":"echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'"}]
+    }]}});
+    replace_private_atomic_ephemeral(
+        home.join("hooks/okou.json"),
+        serde_json::to_vec(&policy)?,
+        PrivateFileReplacementTarget::ReplaceFinalEntry,
+    )?;
     Ok(())
 }
 

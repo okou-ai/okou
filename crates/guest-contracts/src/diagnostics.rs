@@ -130,7 +130,7 @@ impl FailureDiagnostic {
                         | FailureReason::ProviderServerError
                 )
             ),
-            AgentFramework::ClaudeCode | AgentFramework::Pi => false,
+            AgentFramework::ClaudeCode | AgentFramework::Pi | AgentFramework::Grok => false,
         }
     }
 
@@ -983,6 +983,8 @@ pub enum FailureDetailSource {
     ClaudeResult,
     /// The reason came from an Antigravity terminal result.
     AntigravityResult,
+    /// The reason came from a Grok ACP result.
+    GrokResult,
     /// The reason came from a Pi result payload.
     PiResult,
     /// The reason came from a Codex compatibility JSONL event.
@@ -1001,6 +1003,7 @@ impl FailureDetailSource {
             Self::ClaudeResult => "claude_result",
             Self::PiResult => "pi_result",
             Self::AntigravityResult => "antigravity_result",
+            Self::GrokResult => "grok_result",
             Self::CodexJsonl => "codex_jsonl",
             Self::Stderr => "stderr",
             Self::FallbackExitCode => "fallback_exit_code",
@@ -1020,6 +1023,8 @@ pub enum AgentFramework {
     Pi,
     /// Google Antigravity CLI.
     Antigravity,
+    /// xAI Grok Build.
+    Grok,
 }
 
 impl From<crate::env::CliFramework> for AgentFramework {
@@ -1029,6 +1034,7 @@ impl From<crate::env::CliFramework> for AgentFramework {
             crate::env::CliFramework::Codex => Self::Codex,
             crate::env::CliFramework::Pi => Self::Pi,
             crate::env::CliFramework::Antigravity => Self::Antigravity,
+            crate::env::CliFramework::Grok => Self::Grok,
         }
     }
 }
@@ -1042,6 +1048,7 @@ impl AgentFramework {
             Self::Codex => "codex",
             Self::Pi => "pi",
             Self::Antigravity => "antigravity",
+            Self::Grok => "grok",
         }
     }
 }

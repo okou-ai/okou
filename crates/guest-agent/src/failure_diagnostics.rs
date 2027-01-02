@@ -282,7 +282,9 @@ pub fn diagnostic_session_history_status_for_config(
     match config.framework {
         env::Framework::ClaudeCode => claude_history_target_status(config, session_metadata),
         env::Framework::Codex => SessionHistoryStatus::NotApplicable,
-        env::Framework::Pi | env::Framework::Antigravity => SessionHistoryStatus::NotApplicable,
+        env::Framework::Pi | env::Framework::Antigravity | env::Framework::Grok => {
+            SessionHistoryStatus::NotApplicable
+        }
     }
 }
 
@@ -426,6 +428,7 @@ fn with_cli_failure_reason(
         (diagnostic.framework, failure_message.source),
         (AgentFramework::Pi, FailureDetailSource::PiResult)
             | (AgentFramework::Codex, FailureDetailSource::CodexJsonl)
+            | (AgentFramework::Grok, FailureDetailSource::GrokResult)
             | (
                 AgentFramework::Antigravity,
                 FailureDetailSource::AntigravityResult
@@ -983,9 +986,9 @@ impl CliFailureMessage {
             FailureDetailSource::FallbackExitCode => return DiskEvidence::UnexplainedExit,
             // Pi can display a partial answer and Antigravity sanitizes its errors.
             // Their adapters retain evidence from the selected error itself.
-            FailureDetailSource::PiResult | FailureDetailSource::AntigravityResult => {
-                framework_disk_signal
-            }
+            FailureDetailSource::PiResult
+            | FailureDetailSource::AntigravityResult
+            | FailureDetailSource::GrokResult => framework_disk_signal,
             FailureDetailSource::ClaudeResult | FailureDetailSource::CodexJsonl => {
                 !is_upstream_http_error_message(&self.message)
                     && is_explicit_disk_full_message(&self.message)

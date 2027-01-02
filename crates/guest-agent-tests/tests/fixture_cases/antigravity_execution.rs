@@ -113,7 +113,7 @@ fn runtime_with_timeout(
         ..Default::default()
     })?;
     assert_eq!(config.framework, Framework::Antigravity);
-    config.test_antigravity_cli_path = Some(root.join("agy-peer").display().to_string());
+    config.test_acp_cli_path = Some(root.join("agy-peer").display().to_string());
     config.user_env = HashMap::from([
         ("OKOU_ANTIGRAVITY_MODEL".into(), "gemini-4-argon".into()),
         ("OKOU_CHAT_THREAD_ID".into(), THREAD.into()),
@@ -276,7 +276,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         }
         if matches!(mode, "malformed" | "malformed-disk-stderr") {
             let err = result.unwrap_err();
-            assert!(err.to_string().contains("Invalid Antigravity JSON record"));
+            assert!(err.to_string().contains("Invalid ACP JSON record"));
             assert_eq!(err.warrants_disk_probe(), mode == "malformed-disk-stderr");
             assert!(!err.to_string().contains("private disk diagnostic"));
         } else if mode == "resume-mismatch" {

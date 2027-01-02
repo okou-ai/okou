@@ -1,6 +1,5 @@
 //! Launch the official Antigravity CLI in ACP (`agy acp`) mode.
 
-mod acp;
 mod backend;
 mod config;
 mod events;
@@ -109,7 +108,7 @@ impl Launch {
         let agents_dir = prepare_runtime_agents_dir(&runtime_dir)?;
         let binary = "/usr/local/bin/agy";
         #[cfg(feature = "test-support")]
-        let binary = runtime.test_antigravity_cli_path.unwrap_or(binary);
+        let binary = runtime.test_acp_cli_path.unwrap_or(binary);
 
         let enable_web_search = !runtime.disable_builtin_web_search
             && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
@@ -20,19 +20,18 @@ use crate::cli::native_execution::{
 };
 use crate::cli::{
     CliEventIngestor, CliExecutionControls, CliExecutionResult, CliFailureDiagnostic,
-    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction, child_env,
+    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, child_env,
     cli_exit_summary_from_status, session_output, user_env_value,
 };
-use crate::env::Framework;
 use crate::error::AgentError;
 use crate::http::HttpClient;
 use crate::paths;
 
-use super::acp::{
-    AcpIncoming, AntigravityAcpClient, AntigravityAcpConfig, AntigravityAcpError, JsonRpcError,
-};
 use super::events::{EventProjector, PromptFailure, TurnActivity};
 use super::{Launch, configure_env};
+use crate::cli::acp::{
+    AcpClient, AcpConfig, AcpError, AcpIncoming, EventSink, JsonRpcError, prompt_params,
+};
 
 const ACP_EVENT_LABEL: &str = "antigravity acp session";
 /// Exceeds `agy`'s internal 5-second `holdTurnWithMuHeld` / `FinishTurnAfter`
@@ -53,50 +52,9 @@ const MAX_OPERATOR_STDERR_LINE_BYTES: usize = 4096;
 const REDACTED_URL: &str = "[redacted-url]";
 
 enum AcpRunEvent {
-    Incoming(Result<AcpIncoming, AntigravityAcpError>),
+    Incoming(Result<AcpIncoming, AcpError>),
     ActiveInput(Option<ActiveInputFrame>),
     OrphanedTerminalNoticeTimedOut,
-}
-
-struct EventSink<'a, 'startup> {
-    ingestor: &'a mut CliEventIngestor<'startup>,
-    should_send_events: bool,
-    event_tx: &'a EventDeliverySender,
-}
-
-impl EventSink<'_, '_> {
-    async fn ingest(&mut self, event: Value) -> Result<(), AgentError> {
-        let action = self.ingestor.begin_event(&event, Framework::Antigravity);
-        if matches!(action, ParsedEventAction::Forward) {
-            self.ingestor
-                .enqueue_event(event, self.should_send_events, self.event_tx)?;
-        }
-        Ok(())
-    }
-
-    async fn ingest_all(&mut self, events: Vec<Value>) -> Result<(), AgentError> {
-        for event in events {
-            self.ingest(event).await?;
-        }
-        Ok(())
-    }
-
-    async fn emit_terminal_events(
-        &mut self,
-        events: Vec<Value>,
-    ) -> Result<Option<JsonlResultSummary>, AgentError> {
-        let mut summary = None;
-        for event in events {
-            if event.get("type").and_then(Value::as_str) == Some("result") {
-                summary = Some(JsonlResultSummary::from_event(&event));
-                if let Some(result) = event.get("result").and_then(Value::as_str) {
-                    println!("{result}");
-                }
-            }
-            self.ingest(event).await?;
-        }
-        Ok(summary)
-    }
 }
 
 pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
@@ -171,7 +129,7 @@ async fn run_antigravity_acp(
         },
     );
     let mut projector = EventProjector::new(&launch.model.slug, session_output);
-    let mut client = AntigravityAcpClient::spawn(acp_config)?;
+    let mut client = AcpClient::spawn(acp_config)?;
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
@@ -553,7 +511,7 @@ async fn run_antigravity_acp(
             &mut client,
             cancelled_cleanly,
             async |client| client.shutdown(active_session_id.as_deref()).await,
-            AntigravityAcpClient::terminate,
+            AcpClient::terminate,
             "Antigravity ACP shutdown failed after cancel; terminating",
         )
         .await;
@@ -588,7 +546,7 @@ async fn run_antigravity_acp(
 
 #[allow(clippy::too_many_arguments)]
 async fn send_steered_prompt(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     active_input: &ActiveInputWriter,
     frame: ActiveInputFrame,
     session_id: &str,
@@ -685,7 +643,7 @@ fn fail_all_pending_steered(
 
 #[allow(clippy::too_many_arguments)]
 async fn settle_orphaned_terminal_notice(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     session_id: &str,
     in_flight_prompts: &mut VecDeque<i64>,
     projector: &mut EventProjector<'_>,
@@ -739,7 +697,7 @@ async fn settle_orphaned_terminal_notice(
 }
 
 async fn cancel_active_session(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     session_id: &str,
     in_flight_prompts: &mut VecDeque<i64>,
     projector: &mut EventProjector<'_>,
@@ -748,7 +706,7 @@ async fn cancel_active_session(
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))
         .await?;
-    let mut first_rpc_error: Option<AntigravityAcpError> = None;
+    let mut first_rpc_error: Option<AcpError> = None;
     while !in_flight_prompts.is_empty() {
         let incoming = client.next_incoming("session/cancel drain").await?;
         match incoming {
@@ -770,7 +728,7 @@ async fn cancel_active_session(
                     Err(rpc_error) => {
                         let flushed = projector.flush_safe_text();
                         sink.ingest_all(flushed).await?;
-                        first_rpc_error.get_or_insert_with(|| AntigravityAcpError::Rpc {
+                        first_rpc_error.get_or_insert_with(|| AcpError::Rpc {
                             method,
                             error: Box::new(rpc_error),
                         });
@@ -780,21 +738,31 @@ async fn cancel_active_session(
         }
     }
     if let Some(error) = first_rpc_error {
-        return Err(error.into());
+        return Err(cancel_error(error));
     }
     Ok(())
 }
 
+pub(super) fn cancel_error(error: AcpError) -> AgentError {
+    if let AcpError::Rpc { method, error: rpc } = &error {
+        return AgentError::NativeCliFailure {
+            message: error.to_string(),
+            disk_probe: super::events::rpc_disk_probe_policy(method, rpc),
+        };
+    }
+    error.into()
+}
+
 async fn handle_acp_transport_or_rpc_error(
-    error: AntigravityAcpError,
+    error: AcpError,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
 ) -> Result<CliExecutionResult, NativeRunError> {
     match error {
-        AntigravityAcpError::Rpc { method, error } => {
+        AcpError::Rpc { method, error } => {
             finish_rpc_error_result(&method, *error, projector, sink).await
         }
-        AntigravityAcpError::ChildExited { status, .. } => {
+        AcpError::ChildExited { status, .. } => {
             sink.ingest_all(projector.flush_safe_text()).await?;
             let (raw_exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
             let exit_code = if raw_exit_code == 0 { 1 } else { raw_exit_code };
@@ -812,7 +780,7 @@ async fn handle_acp_transport_or_rpc_error(
                 Some(diagnostic),
             ))
         }
-        AntigravityAcpError::Disconnected { .. } => {
+        AcpError::Disconnected { .. } => {
             sink.ingest_all(projector.flush_safe_text()).await?;
             let diagnostic = CliFailureDiagnostic {
                 message: "Antigravity exited without a terminal result".into(),
@@ -853,7 +821,7 @@ async fn finish_failure_result(
 }
 
 async fn next_acp_run_event(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
@@ -897,7 +865,7 @@ fn build_acp_config(
     launch: &Launch,
     runtime: &CliRuntimeConfig<'_>,
     workload_containment: Option<crate::workload_containment::WorkloadContainment>,
-) -> Result<AntigravityAcpConfig, AgentError> {
+) -> Result<AcpConfig, AgentError> {
     let (binary, args) = launch
         .argv
         .split_first()
@@ -907,7 +875,7 @@ fn build_acp_config(
         .map(crate::workload_containment::WorkloadContainment::tool_placement_env);
     let child_env_values =
         build_child_env_values(child_env::values_for_runtime(runtime), tool_placement_env)?;
-    Ok(AntigravityAcpConfig {
+    Ok(AcpConfig {
         binary: PathBuf::from(binary),
         args: args.to_vec(),
         child_env_values,
@@ -921,47 +889,11 @@ pub(super) fn build_child_env_values(
     tool_placement_env: Option<(&'static str, String)>,
 ) -> Result<Vec<(String, String)>, AgentError> {
     configure_env(&mut child_env_values);
-    let prepend_tool_shim = if let Some((key, value)) = tool_placement_env {
-        child_env_values.push((key.to_string(), value));
-        true
-    } else {
-        false
-    };
-    let mut child_env_values = child_env::normalize_values(child_env_values);
-    if prepend_tool_shim {
-        prepend_tool_shim_to_path(&mut child_env_values)?;
-    }
-    Ok(child_env_values)
-}
-
-fn prepend_tool_shim_to_path(values: &mut [(String, String)]) -> Result<(), AgentError> {
-    let shim_dir = guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR;
-    let shim_path = Path::new(shim_dir);
-    let Some((_, existing)) = values.iter_mut().find(|(key, _)| key == "PATH") else {
-        return Err(AgentError::Execution(
-            "Antigravity child environment is missing PATH".into(),
-        ));
-    };
-    if existing.is_empty() {
-        *existing = shim_dir.to_string();
-    } else {
-        let remaining: Vec<&str> = existing
-            .split(':')
-            .filter(|entry| Path::new(entry) != shim_path)
-            .collect();
-        *existing = if remaining.is_empty() {
-            shim_dir.to_string()
-        } else {
-            format!("{shim_dir}:{}", remaining.join(":"))
-        };
-    }
-    Ok(())
+    crate::cli::acp::child_env_values(child_env_values, tool_placement_env)
 }
 
 // agy returns sessions across directories and does not promise newest first.
-async fn latest_session(
-    client: &mut AntigravityAcpClient,
-) -> Result<Option<String>, AntigravityAcpError> {
+async fn latest_session(client: &mut AcpClient) -> Result<Option<String>, AcpError> {
     let mut params = json!({"cwd": paths::CANONICAL_WORKING_DIR});
     let mut latest = None;
     loop {
@@ -969,7 +901,7 @@ async fn latest_session(
         let sessions = page
             .get("sessions")
             .and_then(|v| v.as_array())
-            .ok_or_else(|| AntigravityAcpError::Protocol("session/list omitted sessions".into()))?;
+            .ok_or_else(|| AcpError::Protocol("session/list omitted sessions".into()))?;
         for session in sessions {
             if session.get("cwd").and_then(|v| v.as_str()) != Some(paths::CANONICAL_WORKING_DIR) {
                 continue;
@@ -993,9 +925,7 @@ async fn latest_session(
             break;
         };
         if params.get("cursor").and_then(|v| v.as_str()) == Some(cursor) {
-            return Err(AntigravityAcpError::Protocol(
-                "session/list repeated cursor".into(),
-            ));
+            return Err(AcpError::Protocol("session/list repeated cursor".into()));
         }
         params = json!({"cwd": paths::CANONICAL_WORKING_DIR, "cursor": cursor});
     }
@@ -1003,9 +933,9 @@ async fn latest_session(
 }
 
 async fn start_or_resume_session(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     runtime: &CliRuntimeConfig<'_>,
-) -> Result<(String, bool), AntigravityAcpError> {
+) -> Result<(String, bool), AcpError> {
     let latest = if runtime.continue_session {
         latest_session(client).await?
     } else {
@@ -1026,7 +956,7 @@ async fn start_or_resume_session(
                 .await
                 .map(|id| (id, true))
         }
-        Err(AntigravityAcpError::Rpc { error, .. })
+        Err(AcpError::Rpc { error, .. })
             if runtime.continue_session && is_missing_or_unreadable_session_error(&error) =>
         {
             new_session(client, runtime).await.map(|id| (id, false))
@@ -1036,9 +966,9 @@ async fn start_or_resume_session(
 }
 
 async fn new_session(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     runtime: &CliRuntimeConfig<'_>,
-) -> Result<String, AntigravityAcpError> {
+) -> Result<String, AcpError> {
     // agy persists an append supplied at creation. Resume the new ID to apply
     // the Run's prompt in memory before the first turn.
     let response = client
@@ -1059,10 +989,10 @@ async fn new_session(
 }
 
 async fn resume_session(
-    client: &mut AntigravityAcpClient,
+    client: &mut AcpClient,
     session_id: &str,
     append_system_prompt: &str,
-) -> Result<String, AntigravityAcpError> {
+) -> Result<String, AcpError> {
     let mut params = session_params();
     params.insert("sessionId".into(), json!(session_id));
     if !append_system_prompt.is_empty() {
@@ -1087,17 +1017,17 @@ fn session_params() -> Map<String, Value> {
 pub(super) fn session_id_from_response(
     response: &Value,
     resumed_session_id: Option<&str>,
-) -> Result<String, AntigravityAcpError> {
+) -> Result<String, AcpError> {
     let raw_id = match response.get("sessionId") {
         Some(value) => value.as_str(),
         None => resumed_session_id,
     }
     .filter(|id| uuid::Uuid::try_parse(id).is_ok())
-    .ok_or_else(|| AntigravityAcpError::Protocol("Invalid Antigravity session ID".into()))?;
+    .ok_or_else(|| AcpError::Protocol("Invalid Antigravity session ID".into()))?;
     if let Some(expected) = resumed_session_id
         && raw_id != expected
     {
-        return Err(AntigravityAcpError::Protocol(
+        return Err(AcpError::Protocol(
             "Antigravity session/resume returned a different session ID".into(),
         ));
     }
@@ -1107,16 +1037,6 @@ pub(super) fn session_id_from_response(
 fn is_missing_or_unreadable_session_error(error: &JsonRpcError) -> bool {
     (error.code == -32603 && error.message.starts_with("Failed to read session "))
         || (error.code == -32002 && error.message.starts_with("Session not found"))
-}
-
-fn prompt_params(session_id: &str, text: &str) -> Value {
-    json!({
-        "sessionId": session_id,
-        "prompt": [{
-            "type": "text",
-            "text": text,
-        }],
-    })
 }
 
 fn acp_execution_result(
@@ -1133,9 +1053,9 @@ fn acp_execution_result(
 }
 
 async fn race_with_heartbeat<T>(
-    fut: impl Future<Output = Result<T, AntigravityAcpError>>,
+    fut: impl Future<Output = Result<T, AcpError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<Result<T, AntigravityAcpError>, NativeRunError> {
+) -> Result<Result<T, AcpError>, NativeRunError> {
     tokio::select! {
         biased;
         result = fut => Ok(result),

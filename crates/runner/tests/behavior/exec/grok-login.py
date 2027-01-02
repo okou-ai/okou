@@ -1,4 +1,4 @@
-"""Exercise the image's native Grok login against an isolated TLS subscription proxy."""
+"""Exercise direct and primary Grok launches against a local TLS subscription proxy."""
 
 import contextlib
 import json
@@ -65,11 +65,15 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
             return
         self.server.requests.append((self.path, self.headers.get("Authorization")))
         # The CLI generates a separate session title on its own model.
+        request_edit = False
         if any(
             tool.get("function", tool).get("name") == "read_file"
             for tool in request.get("tools", [])
         ):
             self.server.models.append(request["model"])
+            if self.server.chat is not None:
+                request_edit = not self.server.chat
+                self.server.chat.append(request)
         if self.path == "/v1/responses":
             response = {
                 "id": "resp_1",
@@ -139,6 +143,25 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
             **chunk,
             "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
         }
+        if request_edit:
+            arguments = {
+                "file_path": str(self.server.target),
+                "old_string": "original",
+                "new_string": "edited",
+            }
+            chunk["choices"][0]["delta"] = {
+                "role": "assistant",
+                "tool_calls": [{
+                    "index": 0,
+                    "id": "edit",
+                    "type": "function",
+                    "function": {
+                        "name": "search_replace",
+                        "arguments": json.dumps(arguments),
+                    },
+                }],
+            }
+            done["choices"][0]["finish_reason"] = "tool_calls"
         self.reply(
             "text/event-stream",
             f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(done)}\n\ndata: [DONE]\n\n",
@@ -153,18 +176,35 @@ class SubscriptionProxy(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def guest_environment(root, run_id, model, version):
-    # Record the real Guest Agent's child environment through its existing mock
-    # executable slot. No primary Grok driver or provider connection is involved.
+def guest_env(root, run_id, request, environment):
     runtime = root / "runs" / run_id
     payload = runtime / "run-payload" / "payload.json"
     inputs = runtime / "user-env" / "env.json"
     for path in (payload, inputs):
         path.parent.mkdir(parents=True)
-    payload.write_text(json.dumps({"prompt": "record environment"}))
-    inputs.write_text(
-        json.dumps({"OKOU_GROK_MODEL": model, "OKOU_GROK_VERSION": version})
+    payload.write_text(json.dumps(request))
+    inputs.write_text(json.dumps(environment))
+    return {
+        "HOME": str(root),
+        "PATH": os.environ["PATH"],
+        "OKOU_RUN_ID": run_id,
+        "OKOU_GUEST_RUNTIME_DIR": str(runtime),
+        "OKOU_USER_ENV_FILE": str(inputs),
+        "OKOU_RUN_PAYLOAD_FILE": str(payload),
+        "OKOU_API_BACKEND_URL": "http://127.0.0.1:1",
+        "GROK_DISABLE_AUTOUPDATER": os.environ["GROK_DISABLE_AUTOUPDATER"],
+    }
+
+
+def guest_environment(root, run_id, model, version):
+    # Capture the environment for direct commands through Guest's mock slot.
+    env = guest_env(
+        root,
+        run_id,
+        {"prompt": "record environment"},
+        {"OKOU_GROK_MODEL": model, "OKOU_GROK_VERSION": version},
     )
+    runtime = Path(env["OKOU_GUEST_RUNTIME_DIR"])
     recorder = runtime / "record-env"
     recorder.write_text(
         """#!/usr/bin/python3
@@ -181,17 +221,10 @@ print('{"type":"result","subtype":"success","is_error":false,"result":"ok"}')
     subprocess.run(
         ["guest-agent"],
         env={
-            "HOME": str(root),
-            "PATH": os.environ["PATH"],
+            **env,
             "CLI_AGENT_TYPE": "claude-code",
             "USE_MOCK_CLAUDE": "true",
             "OKOU_MOCK_CLAUDE_PATH": str(recorder),
-            "OKOU_RUN_ID": run_id,
-            "OKOU_GUEST_RUNTIME_DIR": str(runtime),
-            "OKOU_USER_ENV_FILE": str(inputs),
-            "OKOU_RUN_PAYLOAD_FILE": str(payload),
-            "OKOU_API_BACKEND_URL": "http://127.0.0.1:1",
-            "GROK_DISABLE_AUTOUPDATER": os.environ["GROK_DISABLE_AUTOUPDATER"],
         },
         check=True,
         timeout=10,
@@ -260,6 +293,47 @@ def exercise(root, server, account, model):
     assert result.returncode != 0 and not server.models
 
 
+def exercise_primary(root, server):
+    server.chat = []
+    server.account = "primary"
+    server.model = "grok-4.7"
+    server.models.clear()
+    server.requests.clear()
+    server.target = root / "example.txt"
+    server.target.write_text("original")
+    proxy = f"http://127.0.0.1:{server.server_port}"
+    env = guest_env(
+        root,
+        "primary",
+        {
+            "prompt": "Check the edit",
+            "appendSystemPrompt": "Current primary Run rule",
+            "disallowedTools": "Edit",
+        },
+        {
+            "OKOU_GROK_MODEL": server.model,
+            "OKOU_GROK_VERSION": subprocess.check_output(
+                ["grok", "--version"], text=True
+            ).split()[1],
+            "SSL_CERT_FILE": str(root / "cert.pem"),
+            "HTTPS_PROXY": proxy,
+            "HTTP_PROXY": proxy,
+        },
+    )
+    output = subprocess.check_output(
+        ["guest-agent"], env={**env, "CLI_AGENT_TYPE": "grok"}, text=True, timeout=15
+    )
+    assert server.models == [server.model, server.model]
+    assert "Current primary Run rule" in json.dumps(server.chat[0]["messages"])
+    assert any(
+        message.get("tool_call_id") == "edit" and "Hook denied" in message["content"]
+        for message in server.chat[1]["messages"]
+    )
+    assert server.target.read_text() == "original"
+    assert server.account in output.splitlines()
+    assert all(value == MARKER for _, value in server.requests)
+
+
 with (
     tempfile.TemporaryDirectory() as directory,
     ThreadingHTTPServer(("127.0.0.1", 0), SubscriptionProxy) as server,
@@ -294,6 +368,8 @@ with (
     server.tls.load_cert_chain(root / "cert.pem", root / "key.pem")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     assert not Path("/etc/grok/okou-auth.json").exists()
+    server.chat = None
     exercise(root, server, "first", "grok-4.7")
     exercise(root, server, "second", "grok-4.6")
+    exercise_primary(root, server)
     server.shutdown()
