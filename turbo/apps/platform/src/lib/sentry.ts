@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/react";
 import type { BrowserOptions } from "@sentry/react";
 import { match } from "path-to-regexp";
+import { LocalStreamClosedError } from "@okouai/core/node-tunnel/session";
 import { NodeSubscriptionError } from "@okouai/core/node-tunnel/subscription";
 
 import { setLogErrorHandler } from "../signals/log.ts";
@@ -69,6 +70,19 @@ function distinguishBrowserCrashes(integration: Integration): Integration {
       return dedupe(comparison, hint, client) === null ? null : event;
     },
   };
+}
+
+function addNodeDiagnostics(event: Sentry.Event, error: unknown) {
+  if (error instanceof NodeSubscriptionError) {
+    event.contexts = {
+      ...event.contexts,
+      node_subscription: { ...error.diagnostics },
+    };
+  }
+  if (error instanceof LocalStreamClosedError) {
+    const { service, cause } = error.diagnostics;
+    event.contexts = { ...event.contexts, node_loopback: { service, cause } };
+  }
 }
 
 function createPlatformSentryOptions(): BrowserOptions {
@@ -147,12 +161,7 @@ function createPlatformSentryOptions(): BrowserOptions {
       if (failure) {
         event.contexts = { ...event.contexts, fetch_failure: { ...failure } };
       }
-      if (error instanceof NodeSubscriptionError) {
-        event.contexts = {
-          ...event.contexts,
-          node_subscription: { ...error.diagnostics },
-        };
-      }
+      addNodeDiagnostics(event, error);
       if (error instanceof StorageUploadError) {
         event.contexts = {
           ...event.contexts,

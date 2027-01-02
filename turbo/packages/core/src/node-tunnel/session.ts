@@ -80,6 +80,13 @@ export class NodeTransportClosedError extends NodeTunnelError {
   }
 }
 
+// Only the local adapter can identify the source of a missing download FIN.
+export class LocalStreamClosedError extends NodeTunnelError {
+  constructor(readonly diagnostics: { service: string; cause: string }) {
+    super("internal", "Local stream closed before FIN");
+  }
+}
+
 export interface NodeTunnelStream {
   readonly readable: ReadableStream<Uint8Array>;
   readonly writable: WritableStream<Uint8Array>;
@@ -340,7 +347,7 @@ export interface NativeTunnelLink {
   readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
   readonly localStream?: LocalStreamEndpoint;
-  open(): Promise<StreamChannel>;
+  open(target?: string): Promise<StreamChannel>;
 }
 
 class TunnelSessionImpl implements NodeTunnelSession {
@@ -631,7 +638,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   ): Promise<NodeTunnelStream> {
     options.signal?.throwIfAborted();
     const openHeader = this.prepareStreamOpen(target, options);
-    const channel = await this.link.open();
+    const channel = await this.link.open(target);
     const abort = () => {
       channel.abort(new NodeTunnelError("cancelled", "Request aborted"));
     };

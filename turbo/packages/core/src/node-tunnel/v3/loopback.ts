@@ -1,7 +1,11 @@
 import { loopbackProofSchema } from "@okouai/api-contracts/validators/computer-use";
 import type { TunnelV3DialGrant } from "./client";
 import { boolean, number, object, string, uuid } from "zod";
-import { NodeTunnelError, type NativeTunnelLink } from "../session";
+import {
+  LocalStreamClosedError,
+  NodeTunnelError,
+  type NativeTunnelLink,
+} from "../session";
 import { ByteStreamChannel } from "./mux";
 
 const networkSchema = object({
@@ -51,12 +55,27 @@ export class LocalBridgeResponseError extends NodeTunnelError {
   override name = "LocalBridgeResponseError";
 }
 
+const interruptions = {
+  bridge: new Set(["connection_closed", "session_ended"]),
+  stream: new Set(["connection_closed", "stream_reset", "forward_failed"]),
+};
+
+const services = new Set([
+  "svc:control",
+  "svc:resources",
+  "svc:terminal",
+  "svc:screen",
+  "svc:chrome-profiles",
+  "svc:meta",
+  "svc:fs",
+]);
+
 function validFrame(data: unknown): data is string | ArrayBuffer {
   if (typeof data === "string") return data.length <= CHUNK;
   return data instanceof ArrayBuffer && data.byteLength <= CHUNK;
 }
 
-async function socket(signal: AbortSignal) {
+async function socket(signal: AbortSignal, role: "bridge" | "stream") {
   signal.throwIfAborted();
   const ws = new WebSocket(ADDRESS);
   ws.binaryType = "arraybuffer";
@@ -87,10 +106,14 @@ async function socket(signal: AbortSignal) {
     close();
   }
   let dialFailure: string | undefined;
+  let interruption: string | undefined;
   ws.onclose = (event) => {
     if (closed.aborted) return;
     if (event.code === 4000 && dialFailures.has(event.reason)) {
       dialFailure = event.reason;
+    }
+    if (event.code === 4001 && interruptions[role].has(event.reason)) {
+      interruption = event.reason;
     }
     if (event.wasClean) close();
     else disconnect();
@@ -105,6 +128,7 @@ async function socket(signal: AbortSignal) {
         ws.onmessage = ({ data }: MessageEvent<unknown>) => {
           if (closed.aborted) return;
           if (!controller.desiredSize || !validFrame(data)) {
+            interruption = `${role}_frame_rejected`;
             disconnect();
             return;
           }
@@ -131,6 +155,7 @@ async function socket(signal: AbortSignal) {
     if (closed.aborted || ws.readyState !== WebSocket.OPEN) return;
     const text = JSON.stringify(value);
     if (text.length > CHUNK || ws.bufferedAmount > MAX_BUFFERED - CHUNK) {
+      interruption = `${role}_frame_rejected`;
       disconnect();
       return;
     }
@@ -145,6 +170,11 @@ async function socket(signal: AbortSignal) {
     onClose,
     get disconnected() {
       return disconnected;
+    },
+    get interruption() {
+      return (
+        interruption ?? `${role}_${disconnected ? "disconnected" : "closed"}`
+      );
     },
     command,
     async exchange(message: object | "stats"): Promise<unknown> {
@@ -209,7 +239,7 @@ export async function probeLoopback(signal: AbortSignal) {
   )
     return;
   signal.throwIfAborted();
-  const control = await socket(signal).catch(() => {
+  const control = await socket(signal, "bridge").catch(() => {
     signal.throwIfAborted();
     unavailable = true;
     return undefined;
@@ -256,6 +286,12 @@ export async function probeLoopback(signal: AbortSignal) {
 
 type LocalSocket = Awaited<ReturnType<typeof socket>>;
 
+interface LocalSession {
+  readonly control: LocalSocket;
+  readonly lifetime: AbortSignal;
+  abortCause: string;
+}
+
 function localLink(
   control: LocalSocket,
   ready: ReturnType<typeof sessionSchema.parse>,
@@ -267,6 +303,11 @@ function localLink(
   // the caller closing the link. Only the latter is a cancellation.
   const link = new AbortController();
   const { signal: lifetime } = link;
+  const owner: LocalSession = {
+    control,
+    lifetime,
+    abortCause: "session_aborted",
+  };
   let streams = 0;
   return {
     closed: new Promise((resolve) => {
@@ -313,9 +354,9 @@ function localLink(
         ? lifetime.reason
         : undefined;
     },
-    async open() {
+    async open(target) {
       streams++;
-      const ws = await socket(lifetime).catch((error: unknown) => {
+      const ws = await socket(lifetime, "stream").catch((error: unknown) => {
         streams--;
         lifetime.throwIfAborted();
         throw error;
@@ -329,7 +370,7 @@ function localLink(
           throw new NodeTunnelError("unauthorized", "Local listener changed");
         ws.closed.throwIfAborted();
         ws.ready();
-        return channel(ws, control, ack.id, lifetime);
+        return channel(ws, ack.id, owner, target);
       } catch (error) {
         ws.close();
         throw error;
@@ -340,22 +381,30 @@ function localLink(
 
 function channel(
   ws: LocalSocket,
-  control: LocalSocket,
   id: string,
-  lifetime: AbortSignal,
+  owner: LocalSession,
+  target?: string,
 ) {
-  // Record cancellation at close time. Cleanup can run after socket loss
+  const { control, lifetime } = owner;
+  // Record the first cause at close time. Cleanup can run after socket loss
   // but before a pending read resumes.
-  let cancelled = false;
+  let end: string | undefined;
   function cancel() {
     if (ws.closed.aborted) return;
-    cancelled = true;
+    end = "cancelled";
     ws.disconnect();
   }
   lifetime.addEventListener(
     "abort",
     () => {
-      cancelled = !(lifetime.reason instanceof NodeTunnelError);
+      if (lifetime.reason instanceof LocalBridgeResponseError) {
+        end = control.interruption;
+      } else {
+        end =
+          lifetime.reason instanceof NodeTunnelError
+            ? owner.abortCause
+            : "cancelled";
+      }
       ws.close();
     },
     { signal: ws.closed },
@@ -368,8 +417,19 @@ function channel(
     for (;;) {
       const { done, value } = await ws.reader.read();
       if (done) {
-        if (cancelled) ws.closed.throwIfAborted();
-        throw new NodeTunnelError("internal", "Local stream closed before FIN");
+        if (end === "cancelled") ws.closed.throwIfAborted();
+        const cause = end ?? ws.interruption;
+        // The V3 control reader aborts the session after this rejection.
+        // Keep its reset distinct from a reset of the affected service.
+        if (target === undefined && end === undefined) {
+          owner.abortCause =
+            cause === "connection_closed" ? cause : `control_${cause}`;
+        }
+        const service = target ?? "svc:control";
+        throw new LocalStreamClosedError({
+          service: services.has(service) ? service : "unknown",
+          cause,
+        });
       }
       if (typeof value === "string") {
         ws.disconnect();

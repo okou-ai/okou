@@ -14,6 +14,7 @@ import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { LocalStreamClosedError } from "@okouai/core/node-tunnel/session";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
@@ -263,8 +264,8 @@ test("reconnects after resource EOF when presence returns and releases the compu
   });
 });
 
-test("a resource failure during streaming reports once and recovers", async () => {
-  const { reports } = context.mocks.sentry();
+async function showLiveResources() {
+  const sentry = context.mocks.sentry();
   initSentry();
   const clientId = "test-user-123";
   const channelName = `computer-use-host:${clientId}:org:${deviceId}:recover`;
@@ -285,6 +286,27 @@ test("a resource failure during streaming reports once and recovers", async () =
     await screen.findByRole("region", { name: "Build Mac" }),
   );
   await details.findByRole("meter", { name: "CPU" });
+  return {
+    node,
+    details,
+    sentry,
+    channelName,
+    clientId,
+    subscriptions() {
+      return subscriptions;
+    },
+  };
+}
+
+test("a resource failure during streaming reports once and recovers", async () => {
+  const {
+    node,
+    sentry: { reports },
+    details,
+    channelName,
+    clientId,
+    subscriptions,
+  } = await showLiveResources();
   node.crash();
   await vi.waitUntil(() => {
     return reports.length === 1;
@@ -293,7 +315,7 @@ test("a resource failure during streaming reports once and recovers", async () =
   await screen.findByText("Offline");
   context.mocks.ably.setPresenceMembers(channelName, [clientId]);
   await waitFor(() => {
-    expect(subscriptions).toBe(2);
+    expect(subscriptions()).toBe(2);
   });
   await expect(
     details.findByRole("meter", { name: "CPU" }),
@@ -311,6 +333,38 @@ test("a resource failure during streaming reports once and recovers", async () =
       },
     },
   ]);
+});
+
+test("an interrupted loopback resource stream marks the sample stale and reports once", async () => {
+  const { node, details, sentry, channelName, clientId, subscriptions } =
+    await showLiveResources();
+  const released = context.mocks.deferred<void>();
+  node.resetSubscription(
+    released.resolve,
+    new LocalStreamClosedError({
+      service: "svc:resources",
+      cause: "stream_reset",
+    }),
+  );
+  await released.promise;
+  await details.findByText("Out of date");
+  expect(subscriptions()).toBe(1);
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  await screen.findByText("Offline");
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  await details.findByText("macOS");
+  expect(subscriptions()).toBe(2);
+  expect(node.activeConnections()).toBe(1);
+  expect(sentry.reports).toHaveLength(1);
+  const [report] = sentry.reports;
+  const event = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined },
+    { originalException: report?.type === "exception" ? report.error : null },
+  );
+  expect(event?.contexts?.node_loopback).toStrictEqual({
+    service: "svc:resources",
+    cause: "stream_reset",
+  });
 });
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
