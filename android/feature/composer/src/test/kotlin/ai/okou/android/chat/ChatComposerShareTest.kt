@@ -240,8 +240,29 @@ internal class ChatComposerReceiveContentMetadataTest : ChatComposerModelTestFix
         val row = Uri.parse("content://$authority/contact")
         val provider = AttachmentMetadataProvider("vnd.android.cursor.dir/contact", null, null)
         registerStubProvider(authority, provider)
+        val malformed = Uri.parse("content://$authority.invalid/malformed")
+        val invalidProvider =
+            AttachmentMetadataProvider(
+                null,
+                null,
+                null,
+                failure = IllegalArgumentException("Invalid URI"),
+            )
+        registerStubProvider("$authority.invalid", invalidProvider)
+        val denied = Uri.parse("content://$authority.denied/contact")
+        registerStubProvider(
+            "$authority.denied",
+            object : StubContentProvider() {
+                override fun getType(uri: Uri) = "vnd.android.cursor.item/contact"
+
+                override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =
+                    throw SecurityException("Cannot read contact streams")
+            },
+        )
         val items =
             clip("image/png", ClipData.Item(row)).apply {
+                addItem(ClipData.Item(malformed))
+                addItem(ClipData.Item(denied))
                 rejectedPickerUris(app).forEach { addItem(ClipData.Item(it)) }
             }
         val partition = partitionReceivedClipData(app.packageName, items)
@@ -250,6 +271,7 @@ internal class ChatComposerReceiveContentMetadataTest : ChatComposerModelTestFix
         assertEquals(listOf(before), after.attachments(existing))
         assertEquals("Keep this", after.entry(existing).text)
         provider.assertReads(types = 1, streams = 1, queries = 0)
+        invalidProvider.assertReads(types = 1, streams = 0, queries = 0)
     }
 
     @Test

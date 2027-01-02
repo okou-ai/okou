@@ -257,6 +257,18 @@ internal fun finalizeStagedAttachment(
     )
 }
 
+// A clipboard database row is only a file if the provider offers a concrete stream.
+private fun ContentResolver.clipCursorStreams(uri: Uri): Array<out String>? =
+    try {
+        getStreamTypes(uri, "*/*")?.takeIf { types ->
+            types.any { it.toConcreteMimeType() != null }
+        }
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
 internal fun ContentResolver.resolveAttachmentMetadata(
     source: IncomingAttachmentSource,
 ): ResolvedAttachmentMetadata? {
@@ -267,18 +279,20 @@ internal fun ContentResolver.resolveAttachmentMetadata(
     var resolvedType: String? = null
     var failure: AttachmentFailure? = null
     try {
-        rawType = getType(uri)
+        rawType =
+            try {
+                getType(uri)
+            } catch (error: IllegalArgumentException) {
+                if (source.clip != null) return null
+                throw error
+            }
         resolvedType = rawType.toSpecificMimeType()
         if (resolvedType == null) {
-            val streams = getStreamTypes(uri, "*/*").orEmpty()
-            // A clipboard database row is only a file if the provider offers a concrete stream.
-            if (
-                source.clip != null &&
-                    rawType.isCursorMimeType() &&
-                    streams.none { it.toConcreteMimeType() != null }
-            )
-                return null
-            resolvedType = streams.firstNotNullOfOrNull { it.toSpecificMimeType() }
+            val streams =
+                if (source.clip != null && rawType.isCursorMimeType())
+                    clipCursorStreams(uri) ?: return null
+                else getStreamTypes(uri, "*/*")
+            resolvedType = streams?.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
         query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
             ?.use { cursor ->
