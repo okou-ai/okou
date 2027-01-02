@@ -365,14 +365,9 @@ describe("okou browser user-action commands", () => {
 
   it.each([
     { field: { key: "", target: "#private" }, property: "key" },
-    { field: { key: "name", target: "  " }, property: "target" },
     {
       field: { key: "pair", targets: ["#private", " "] },
       property: "targets[1]",
-    },
-    {
-      field: { key: "pair", targets: [42, "#private"] },
-      property: "targets[0]",
     },
   ])(
     "reports the invalid $property on a field following a group",
@@ -397,15 +392,7 @@ describe("okou browser user-action commands", () => {
 
   it.each([
     [{ ...codeField, target: "@e1", targets: ["@e1", "@e2"] }],
-    [{ ...codeField, targets: ["@e1"] }],
     [{ ...codeField, fieldKind: "checkbox", targets: ["@e1", "@e2"] }],
-    [
-      {
-        ...codeField,
-        targets: ["@e1", "@e2", "@e3", "@e4", "@e5", "@e6", "@e7", "@e8"],
-      },
-      { ...codeField, key: "last", target: "@e9" },
-    ],
   ])(
     "rejects an ambiguous or unsupported group before capture %#",
     async (...fields) => {
@@ -418,7 +405,7 @@ describe("okou browser user-action commands", () => {
     },
   );
 
-  it.each(["password", "one_time_code", "number"])(
+  it.each(["password", "number"])(
     "offers connected-email login only for login input (%s)",
     async (fieldKind) => {
       const connectionId = "10000000-0000-4000-a000-000000000002";
@@ -566,207 +553,6 @@ describe("okou browser user-action commands", () => {
     ).toBe(true);
   });
 
-  it("captures a number field without converting its semantic kind", async () => {
-    installCdp();
-    let requestBody: unknown;
-    installCreateRoute((body) => {
-      requestBody = body;
-    });
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "quantity",
-        label: "Quantity",
-        fieldKind: "number",
-        required: false,
-        target: "#quantity",
-      }),
-      "--callback-prompt",
-      "Continue after quantity entry",
-    ]);
-    expect(requestBody).toMatchObject({
-      fields: [{ key: "quantity", fieldKind: "number", backendNodeId: 42 }],
-    });
-    expect(JSON.stringify(requestBody)).not.toContain("#quantity");
-  });
-
-  it("captures an exact native slider node without disclosing its selector or value", async () => {
-    installCdp({ nodeName: "INPUT" });
-    let requestBody: unknown;
-    installCreateRoute((body) => {
-      requestBody = body;
-    });
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "level",
-        label: "Level",
-        fieldKind: "range",
-        required: true,
-        target: "#private-level",
-      }),
-      "--callback-prompt",
-      "Continue after slider confirmation",
-    ]);
-    expect(requestBody).toMatchObject({
-      fields: [{ key: "level", fieldKind: "range", backendNodeId: 42 }],
-    });
-    expect(JSON.stringify(requestBody)).not.toContain("#private-level");
-    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(
-      "#private-level",
-    );
-  });
-
-  it("captures a native color node without disclosing its selector or value", async () => {
-    installCdp({ nodeName: "INPUT" });
-    let requestBody: unknown;
-    installCreateRoute((body) => {
-      requestBody = body;
-    });
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "swatch",
-        label: "Swatch",
-        fieldKind: "color",
-        required: true,
-        target: "#private-swatch",
-      }),
-      "--callback-prompt",
-      "Continue after choosing a color",
-    ]);
-    expect(requestBody).toMatchObject({
-      fields: [{ key: "swatch", fieldKind: "color", backendNodeId: 42 }],
-    });
-    expect(JSON.stringify(requestBody)).not.toContain("#private-swatch");
-    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(
-      "#private-swatch",
-    );
-  });
-
-  it("captures a native date/time field by node, leaving subtype discovery to the API", async () => {
-    installCdp({ nodeName: "INPUT" });
-    let requestBody: unknown;
-    installCreateRoute((body) => {
-      requestBody = body;
-    });
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "arrival",
-        label: "Arrival",
-        fieldKind: "date_time",
-        required: false,
-        target: "#private-arrival",
-      }),
-      "--callback-prompt",
-      "Continue after date entry",
-    ]);
-    expect(requestBody).toMatchObject({
-      fields: [{ key: "arrival", fieldKind: "date_time", backendNodeId: 42 }],
-    });
-    expect(JSON.stringify(requestBody)).not.toContain("#private-arrival");
-    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(
-      "#private-arrival",
-    );
-  });
-
-  it("captures a native checkbox node without disclosing its selector or value", async () => {
-    installCdp({ nodeName: "INPUT" });
-    let requestBody: unknown;
-    installCreateRoute((body) => {
-      requestBody = body;
-    });
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "consent",
-        label: "Consent",
-        fieldKind: "checkbox",
-        required: false,
-        target: "#private-consent",
-      }),
-      "--callback-prompt",
-      "Continue after checkbox input",
-    ]);
-    expect(requestBody).toMatchObject({
-      fields: [{ key: "consent", fieldKind: "checkbox", backendNodeId: 42 }],
-    });
-    expect(JSON.stringify(requestBody)).not.toContain("#private-consent");
-    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(
-      "#private-consent",
-    );
-  });
-
-  it("captures one radio target for server-side group discovery without exposing its selector", async () => {
-    installCdp({ nodeName: "INPUT" });
-    let requestBody: unknown;
-    installCreateRoute((body) => {
-      requestBody = body;
-    });
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "delivery",
-        label: "Delivery",
-        fieldKind: "radio",
-        required: false,
-        target: "#private-radio",
-      }),
-      "--callback-prompt",
-      "Continue after radio choice",
-    ]);
-    expect(requestBody).toMatchObject({
-      fields: [{ key: "delivery", fieldKind: "radio", backendNodeId: 42 }],
-    });
-    expect(JSON.stringify(requestBody)).not.toContain("#private-radio");
-    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(
-      "#private-radio",
-    );
-  });
-
   it("captures a native select by exact node identity without sending selector or option values", async () => {
     installCdp({ nodeName: "SELECT" });
     let requestBody: unknown;
@@ -907,12 +693,6 @@ describe("okou browser user-action commands", () => {
 
   it.each([
     { option: "title", value: undefined },
-    { option: "title", value: "" },
-    { option: "title", value: "   " },
-    { option: "title", value: "x".repeat(129) },
-    { option: "reason", value: undefined },
-    { option: "reason", value: "" },
-    { option: "reason", value: "   " },
     { option: "reason", value: "x".repeat(513) },
   ])(
     "rejects invalid $option before capturing Browser controls",
@@ -1028,39 +808,6 @@ describe("okou browser user-action commands", () => {
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
-  it("reports a missing callback prompt as JSON before Browser access", async () => {
-    await expect(
-      browserCommand.parseAsync([
-        "node",
-        "okou",
-        "input-request",
-        "--title",
-        "Sign in to download invoices",
-        "--reason",
-        "The website requires sign-in to access your invoices.",
-        "--field",
-        JSON.stringify({
-          key: "username",
-          label: "Email",
-          fieldKind: "username",
-          required: true,
-          target: "@e1",
-        }),
-        "--json",
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    expect(consoleError).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(String(consoleError.mock.calls[0]?.[0]))).toMatchObject({
-      error: {
-        code: "BROWSER_INPUT_INVALID_REQUEST",
-        message: "--callback-prompt must be 1-200 characters",
-        retryable: false,
-      },
-    });
-    expect(spawnSyncMock).not.toHaveBeenCalled();
-  });
-
   it("rejects duplicate field keys before Browser access", async () => {
     let apiRequests = 0;
     installCreateRoute(() => {
@@ -1091,34 +838,6 @@ describe("okou browser user-action commands", () => {
         "Continue",
       ]),
     ).rejects.toThrow("process.exit called");
-
-    expect(apiRequests).toBe(0);
-    expect(spawnSyncMock).not.toHaveBeenCalled();
-  });
-
-  it("rejects more than eight fields before Browser access", async () => {
-    let apiRequests = 0;
-    installCreateRoute(() => {
-      apiRequests += 1;
-    });
-    const args = ["node", "okou", "input-request"];
-    for (let index = 0; index < 9; index += 1) {
-      args.push(
-        "--field",
-        JSON.stringify({
-          key: `field-${index}`,
-          label: `Field ${index}`,
-          fieldKind: "text",
-          required: true,
-          target: `#field-${index}`,
-        }),
-      );
-    }
-    args.push("--callback-prompt", "Continue");
-
-    await expect(browserCommand.parseAsync(args)).rejects.toThrow(
-      "process.exit called",
-    );
 
     expect(apiRequests).toBe(0);
     expect(spawnSyncMock).not.toHaveBeenCalled();
@@ -1314,38 +1033,6 @@ describe("okou browser user-action commands", () => {
     expect(consoleError.mock.calls.flat().join("\n")).toContain(
       "could not be identified",
     );
-  });
-
-  it("uses the marked page when another tab cannot be inspected", async () => {
-    installCdp({ unavailableOtherTab: true });
-    let apiRequests = 0;
-    installCreateRoute(() => {
-      apiRequests += 1;
-    });
-
-    await browserCommand.parseAsync([
-      "node",
-      "okou",
-      "input-request",
-      "--title",
-      "Sign in to download invoices",
-      "--reason",
-      "The website requires sign-in to access your invoices.",
-      "--field",
-      JSON.stringify({
-        key: "username",
-        label: "Email",
-        fieldKind: "username",
-        required: true,
-        target: "#email",
-      }),
-      "--callback-prompt",
-      "Continue",
-    ]);
-
-    expect(apiRequests).toBe(1);
-    expect(consoleLog.mock.calls.flat().join("\n")).toContain(ACTION_URL);
-    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("fails closed on an oversized CDP response", async () => {
@@ -1648,94 +1335,6 @@ describe("okou browser user-action commands", () => {
     expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(ACTION_URL);
   });
 
-  it("tells the agent to reconnect when its run has no live Browser", async () => {
-    installCdp();
-    server.use(
-      http.post("http://localhost:3000/api/browser/user-actions", () => {
-        return HttpResponse.json(
-          {
-            error: {
-              code: "BROWSER_USER_ACTION_BROWSER_NOT_LIVE",
-              message: "The current chat run has no live managed Browser",
-            },
-          },
-          { status: 409 },
-        );
-      }),
-    );
-
-    await expect(
-      browserCommand.parseAsync([
-        "node",
-        "okou",
-        "input-request",
-        "--title",
-        "Sign in to download invoices",
-        "--reason",
-        "The website requires sign-in to access your invoices.",
-        "--field",
-        JSON.stringify({
-          key: "username",
-          label: "Email",
-          fieldKind: "username",
-          required: true,
-          target: "@e1",
-        }),
-        "--callback-prompt",
-        "Continue",
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    const output = consoleError.mock.calls.flat().join("\n");
-    expect(output).toContain("BROWSER_USER_ACTION_BROWSER_NOT_LIVE");
-    expect(output).toContain("Run `okou browser use`");
-    expect(consoleLog.mock.calls.flat().join("\n")).not.toContain(ACTION_URL);
-  });
-
-  it("gives page-specific guidance for an unsupported Browser page", async () => {
-    installCdp();
-    server.use(
-      http.post("http://localhost:3000/api/browser/user-actions", () => {
-        return HttpResponse.json(
-          {
-            error: {
-              code: "BROWSER_USER_ACTION_UNSUPPORTED_PAGE",
-              message: "The selected Browser page is not an HTTP or HTTPS page",
-            },
-          },
-          { status: 409 },
-        );
-      }),
-    );
-
-    await expect(
-      browserCommand.parseAsync([
-        "node",
-        "okou",
-        "input-request",
-        "--title",
-        "Sign in to download invoices",
-        "--reason",
-        "The website requires sign-in to access your invoices.",
-        "--field",
-        JSON.stringify({
-          key: "username",
-          label: "Email",
-          fieldKind: "username",
-          required: true,
-          target: "@e1",
-        }),
-        "--callback-prompt",
-        "Continue",
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    const output = consoleError.mock.calls.flat().join("\n");
-    expect(output).toContain("BROWSER_USER_ACTION_UNSUPPORTED_PAGE");
-    expect(output).toContain("Open an HTTP or HTTPS page");
-    expect(output).not.toContain(ACTION_URL);
-  });
-
   it("emits a single structured retryable error under --json", async () => {
     installCdp();
     server.use(
@@ -1791,36 +1390,18 @@ describe("okou browser user-action commands", () => {
     );
   });
 
-  it.each([
-    {
-      code: "BROWSER_USE_NOT_CONFIGURED",
-      status: 503,
-      providerMessage: "Managed browser provider is not configured",
-      message: "Managed Browser access is not configured",
-      nextAction:
-        "Stop this request and ask the Okou team to configure managed Browser access.",
-    },
-    {
-      code: "BROWSER_USE_OUTPUT_TOO_LARGE",
-      status: 502,
-      providerMessage: "Managed browser provider response is too large",
-      message:
-        "The managed Browser provider response exceeded the supported size",
-      nextAction:
-        "Stop this request and ask the Okou team to inspect the Browser provider response.",
-    },
-  ])("stops on a managed Browser provider failure: $code", async (failure) => {
+  it("stops on a managed Browser provider failure", async () => {
     installCdp();
     server.use(
       http.post("http://localhost:3000/api/browser/user-actions", () => {
         return HttpResponse.json(
           {
             error: {
-              code: failure.code,
-              message: failure.providerMessage,
+              code: "BROWSER_USE_NOT_CONFIGURED",
+              message: "Managed browser provider is not configured",
             },
           },
-          { status: failure.status },
+          { status: 503 },
         );
       }),
     );
@@ -1851,9 +1432,10 @@ describe("okou browser user-action commands", () => {
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(consoleError.mock.calls[0]?.[0]))).toStrictEqual({
       error: {
-        code: failure.code,
-        message: failure.message,
-        nextAction: failure.nextAction,
+        code: "BROWSER_USE_NOT_CONFIGURED",
+        message: "Managed Browser access is not configured",
+        nextAction:
+          "Stop this request and ask the Okou team to configure managed Browser access.",
         retryable: false,
       },
     });

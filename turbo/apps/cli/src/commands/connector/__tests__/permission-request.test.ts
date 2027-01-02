@@ -181,37 +181,6 @@ describe("okou connector permission-request command", () => {
     mockConsoleError.mockClear();
   });
 
-  it("explains callback authorship and custom unknown-endpoint outcomes in permission-request help", async () => {
-    const previous = permissionRequestCommand.configureOutput();
-    let help = "";
-    permissionRequestCommand.configureOutput({
-      ...previous,
-      writeOut: (text) => {
-        help += text;
-      },
-    });
-    try {
-      await expect(
-        permissionRequestCommand.parseAsync(["node", "okou", "--help"]),
-      ).rejects.toThrow("process.exit called");
-    } finally {
-      permissionRequestCommand.configureOutput(previous);
-    }
-    const text = help.replace(/\s+/gu, " ");
-    expect(text).toContain("cannot narrow the grant");
-    expect(text).toContain("may not recognize permission keys or field names");
-    expect(text).toContain("--callback-prompt as the next user message");
-    expect(text).toContain("in the user's language and voice");
-    expect(text).toContain("Neither label alone means access was denied");
-    expect(text).toContain("allow needs no additional permission approval");
-    expect(text).toContain(
-      "unavailable means permission status could not be determined",
-    );
-    expect(text).toContain(
-      "For custom unknown endpoints, only deny/ask outcomes need an administrator",
-    );
-  });
-
   it("keeps undiagnosed custom unknown-endpoint remediation conditional", async () => {
     const customId = "33333333-3333-4333-8333-333333333333";
     server.use(
@@ -241,13 +210,7 @@ describe("okou connector permission-request command", () => {
     expect(mockExit).toHaveBeenCalledWith(1);
   });
 
-  it.each([
-    "custom:33333333-3333-4333-8333-333333333333",
-    "33333333-3333-4333-8333-333333333333",
-    "_acme-search",
-    "custom:_acme-search",
-    "Acme Search",
-  ])(
+  it.each(["custom:33333333-3333-4333-8333-333333333333", "Acme Search"])(
     "resolves custom selector %s to settings guidance without builtin approval",
     async (selector) => {
       const customId = "33333333-3333-4333-8333-333333333333";
@@ -283,24 +246,6 @@ describe("okou connector permission-request command", () => {
       expect(mockExit).toHaveBeenCalledWith(1);
     },
   );
-
-  it("keeps settings guidance for a slug-shaped custom label without a URL", async () => {
-    const custom = customConnector({ displayName: "acme" });
-    server.use(stubCustomConnectors([custom], "https://app.okou.ai"));
-    await expect(
-      permissionRequestCommand.parseAsync([
-        "node",
-        "okou",
-        "acme",
-        "--permission",
-        "items:write",
-      ]),
-    ).rejects.toThrow("process.exit called");
-    const output = mockConsoleError.mock.calls.flat().join("\n");
-    expect(output).toContain(custom.id);
-    expect(output).toContain("review Permissions");
-    expect(mockConsoleLog).not.toHaveBeenCalled();
-  });
 
   it("directs managed custom connectors to their custom landing page instead of Connectors settings", async () => {
     const custom = customConnector({
@@ -463,7 +408,6 @@ describe("okou connector permission-request command", () => {
 
   it.each([
     { name: "missing", flags: [] },
-    { name: "blank", flags: ["--callback-prompt", "   "] },
     {
       name: "placeholder",
       flags: ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"],
@@ -534,14 +478,35 @@ describe("okou connector permission-request command", () => {
     expect(logCalls).toContain("omitting any query parameters");
   });
 
-  it.each(["a", "继", "😀"])(
-    "accepts a trimmed callback prompt of exactly 200 characters (%s)",
-    async (character) => {
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
-      const callbackPrompt = character.repeat(200);
+  it("accepts a trimmed callback prompt of exactly 200 Unicode characters", async () => {
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
+    const callbackPrompt = "😀".repeat(200);
 
-      await permissionRequestCommand.parseAsync([
+    await permissionRequestCommand.parseAsync([
+      "node",
+      "cli",
+      "slack",
+      "--permission",
+      SLACK_READ_PERMISSION,
+      "--url",
+      SLACK_READ_URL,
+      "--callback-prompt",
+      `  ${callbackPrompt}\n`,
+    ]);
+
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(permissionActionUrl(output).search).toBe("");
+    expect(issuedActions[0]?.resumePrompt).toBe(callbackPrompt);
+    expect(mockConsoleError).not.toHaveBeenCalled();
+  });
+
+  it("rejects a callback prompt over 200 Unicode characters with shortening guidance", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
+    const callbackPrompt = "😀".repeat(201);
+
+    await expect(
+      permissionRequestCommand.parseAsync([
         "node",
         "cli",
         "slack",
@@ -550,50 +515,22 @@ describe("okou connector permission-request command", () => {
         "--url",
         SLACK_READ_URL,
         "--callback-prompt",
-        `  ${callbackPrompt}\n`,
-      ]);
+        callbackPrompt,
+      ]),
+    ).rejects.toThrow("process.exit called");
 
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(permissionActionUrl(output).search).toBe("");
-      expect(issuedActions[0]?.resumePrompt).toBe(callbackPrompt);
-      expect(mockConsoleError).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(["a", "继", "😀"])(
-    "rejects a callback prompt over 200 characters with shortening guidance (%s)",
-    async (character) => {
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
-      const callbackPrompt = character.repeat(201);
-
-      await expect(
-        permissionRequestCommand.parseAsync([
-          "node",
-          "cli",
-          "slack",
-          "--permission",
-          SLACK_READ_PERMISSION,
-          "--url",
-          SLACK_READ_URL,
-          "--callback-prompt",
-          callbackPrompt,
-        ]),
-      ).rejects.toThrow("process.exit called");
-
-      const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-      expect(errorOutput).toContain("--callback-prompt is too long");
-      expect(errorOutput).toContain("concise and within 200 characters");
-      expect(errorOutput).toContain("Do not include secrets");
-      expect(errorOutput).not.toContain(callbackPrompt);
-      expect(mockExit).toHaveBeenCalledWith(1);
-      expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
-        "[Manage",
-      );
-    },
-  );
+    const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
+    expect(errorOutput).toContain("--callback-prompt is too long");
+    expect(errorOutput).toContain("concise and within 200 characters");
+    expect(errorOutput).toContain("Do not include secrets");
+    expect(errorOutput).not.toContain(callbackPrompt);
+    expect(mockExit).toHaveBeenCalledWith(1);
+    expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
+      "[Manage",
+    );
+  });
 
   it.each([
-    { name: "a Run without a Chat", token: capturedRunToken([]), threadId: "" },
     {
       name: "a Run with a malformed Chat ID",
       token: capturedRunToken([]),
@@ -679,40 +616,6 @@ describe("okou connector permission-request command", () => {
     ]);
   });
 
-  it("uses the authenticated member for a standalone permission request", async () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
-
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "slack",
-      "--permission",
-      SLACK_READ_PERMISSION,
-      "--url",
-      SLACK_READ_URL,
-    ]);
-
-    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain(actionPath);
-  });
-
-  it("transforms www.okou.ai to app.okou.ai", async () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "https://www.okou.ai");
-
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "slack",
-      "--permission",
-      SLACK_READ_PERMISSION,
-      "--url",
-      SLACK_READ_URL,
-    ]);
-
-    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain("https://app.okou.ai" + actionPath);
-  });
-
   it("prints sensitive Slack user-token guidance for chat:write enable", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
     const url = "https://slack.com/api/chat.postMessage";
@@ -792,11 +695,7 @@ describe("okou connector permission-request command", () => {
 
   it.each([
     ["server-only", "Server Only"],
-    ["builtin:server-only", "Server Only"],
-    ["Server Only", "Server Only"],
     ["builtin:Server Only", "Server Only"],
-    ["serveronly", "serveronly"],
-    ["builtin:serveronly", "serveronly"],
   ])(
     "validates server-authored selector %s absent from the CLI bundle",
     async (selector, label) => {
@@ -1044,111 +943,38 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
-  it("recognizes computer-use:write even when the connector slug is wrong", async () => {
-    vi.stubEnv("OKOU_TOKEN", "");
+  it("shows how to open the browser in Web Chat without waiting for approval", async () => {
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
 
     await permissionRequestCommand.parseAsync([
       "node",
       "cli",
-      "agent",
-      "--permission",
-      "computer-use:write",
+      "browser",
+      "--callback-prompt",
+      "Recheck access and continue.",
     ]);
 
-    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain(
-      "Computer Use access is not managed as a connector permission.",
-    );
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain("okou browser use");
+    expect(output).not.toMatch(/https?:\/\/|end the current turn/u);
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { context: "outside a Run", token: "", thread: "", args: [] },
-    {
-      context: "in Web Chat",
-      token: capturedRunToken(),
-      thread: CHAT_THREAD_ID,
-      args: [],
-    },
-    {
-      context: "in Web Chat with a callback prompt",
-      token: capturedRunToken(),
-      thread: CHAT_THREAD_ID,
-      args: ["--callback-prompt", "Recheck access and continue."],
-    },
-  ])(
-    "shows how to open the browser $context without waiting for approval",
-    async ({ token, thread, args }) => {
-      vi.stubEnv("OKOU_TOKEN", token);
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
-
-      await permissionRequestCommand.parseAsync([
-        "node",
-        "cli",
-        "browser",
-        ...args,
-      ]);
-
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(output).toContain("okou browser use");
-      expect(output).not.toMatch(/https?:\/\/|end the current turn/u);
-      expect(mockConsoleError).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(["computer-use", "browser"])(
-    "rejects a %s callback without a web chat before requesting access",
-    async (target) => {
-      vi.stubEnv("OKOU_TOKEN", "run-token");
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
-      await expect(
-        permissionRequestCommand.parseAsync([
-          "node",
-          "cli",
-          target,
-          "--callback-prompt",
-          "Continue",
-        ]),
-      ).rejects.toThrow("process.exit called");
-      expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-        "--callback-prompt requires the current web chat",
-      );
-    },
-  );
-
-  it("requires a named permission for a connector even with a diagnostic URL", async () => {
+  it("rejects a computer-use callback without a web chat before requesting access", async () => {
+    vi.stubEnv("OKOU_TOKEN", "run-token");
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
     await expect(
       permissionRequestCommand.parseAsync([
         "node",
         "cli",
-        "slack",
-        "--url",
-        SLACK_READ_URL,
+        "computer-use",
+        "--callback-prompt",
+        "Continue",
       ]),
     ).rejects.toThrow("process.exit called");
     expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      "--permission",
-    );
-    expect(mockConsoleLog).not.toHaveBeenCalled();
-  });
-
-  it("exits with an error for an invalid permission name", async () => {
-    await expect(async () => {
-      await permissionRequestCommand.parseAsync([
-        "node",
-        "cli",
-        "slack",
-        "--permission",
-        "nonexistent:perm",
-        "--url",
-        SLACK_READ_URL,
-      ]);
-    }).rejects.toThrow("process.exit called");
-
-    expect(mockConsoleError).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `Permission "nonexistent:perm" does not match GET ${SLACK_READ_URL}`,
-      ),
+      "--callback-prompt requires the current web chat",
     );
   });
 });

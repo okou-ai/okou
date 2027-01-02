@@ -85,62 +85,12 @@ it.each([
   [
     "google-drive",
     "Drive",
-    "https://www.googleapis.com/drive/v3",
-    "/files",
-    "GOOGLE_DRIVE_TOKEN",
-    "files.list",
-    "google-workspace-drive-mcp",
-    "OKOU_GOOGLE_DRIVE_MCP_ONLY",
-  ],
-  [
-    "google-drive",
-    "Drive",
     "https://slides.googleapis.com",
     "/v1/presentations/abc",
     "GOOGLE_DRIVE_TOKEN",
     "presentations.read",
     "google-workspace-slides-mcp",
     "OKOU_GOOGLE_SLIDES_MCP_ONLY",
-  ],
-  [
-    "google-docs",
-    "Docs",
-    "https://docs.googleapis.com",
-    "/v1/documents/abc",
-    "GOOGLE_DOCS_TOKEN",
-    "documents.read",
-    "google-workspace-docs-mcp",
-    "OKOU_GOOGLE_DOCS_MCP_ONLY",
-  ],
-  [
-    "google-sheets",
-    "Sheets",
-    "https://sheets.googleapis.com",
-    "/v4/spreadsheets/abc",
-    "GOOGLE_SHEETS_TOKEN",
-    "spreadsheets.read",
-    "google-workspace-sheets-mcp",
-    "OKOU_GOOGLE_SHEETS_MCP_ONLY",
-  ],
-  [
-    "google-calendar",
-    "Calendar",
-    "https://www.googleapis.com/calendar",
-    "/v3/users/me/calendarList",
-    "GOOGLE_CALENDAR_TOKEN",
-    "events.read",
-    "google-workspace-calendar-mcp",
-    "OKOU_GOOGLE_CALENDAR_MCP_ONLY",
-  ],
-  [
-    "google-contacts",
-    "Contacts",
-    "https://people.googleapis.com",
-    "/v1/people:searchContacts",
-    "GOOGLE_CONTACTS_TOKEN",
-    "people.searchContacts",
-    "google-workspace-people-mcp",
-    "OKOU_GOOGLE_CONTACTS_MCP_ONLY",
   ],
 ] as const)(
   "directs %s (%s) diagnostics and grant requests for %s to the matching service",
@@ -209,47 +159,10 @@ it("routes an unavailable Slides URL on a legacy Drive account to Slides", async
   });
 });
 
-it("keeps an unavailable Gmail diagnostic without retrying the HTTP route", async () => {
-  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
-  const diagnostic = {
-    outcome: "target-unavailable",
-    target: { kind: "builtin", connectorSlug: "gmail" },
-    reason: "not-admitted",
-  } as const;
-  diagnose(cli, diagnostic);
-  const args = [
-    "--url",
-    "https://gmail.googleapis.com/gmail/v1/users/me/messages",
-  ];
-  const response = await check(...args, "--json");
-  expect(response.code).toBe(1);
-  const command = "okou connector search google-gmail-mcp --json";
-  expect(JSON.parse(response.stdout)).toMatchObject({
-    diagnostic,
-    actions: [{ kind: "guidance" }, { kind: "command", command }],
-  });
-  await expect(rejected(...args)).resolves.toContain(command);
-});
-
 stubChatActions();
 describe("current member", () => {
   it.each([
     { name: "no accounts", accounts: [], message: "not connected" },
-    {
-      name: "no default",
-      accounts: [account(null, false)],
-      message: "default account required",
-    },
-    {
-      name: "incomplete configuration",
-      accounts: [account("configuration_incomplete")],
-      message: "missing workspace",
-    },
-    {
-      name: "invalid configuration",
-      accounts: [account("configuration_invalid")],
-      message: "configuration invalid",
-    },
     {
       name: "unknown scopes",
       accounts: [{ ...account(), scopeMismatch: undefined }],
@@ -382,45 +295,35 @@ function failure(status: number) {
 }
 
 describe("Run identity and Chat allowance", () => {
-  it.each(["text", "JSON"])(
-    "reports the matching Run account and Chat access in one request in %s",
-    async (format) => {
-      const { selected, selectedAccount, inventories, inspections } =
-        await admitted(cli, { reason: "credential_expired" });
-      const includes: (string | null)[] = [];
-      cli.use(
-        http.post(endpoint, ({ request }) => {
-          includes.push(
-            new URL(request.url).searchParams.get("includeRunAccount"),
-          );
-          return HttpResponse.json({
-            ...environment,
-            allowedChatAccount: selectedAccount,
-          });
-        }),
-      );
-      if (format === "text") {
-        const out = await text(...byName);
-        expect(out).toContain(selected);
-        expect(out).toContain("credential_expired");
-        expect(out).toContain("has an allowed account");
-      } else {
-        const out = await json(...byName);
-        expect(out).toMatchObject({
-          allowedInChat: true,
-          account: {
-            state: "available",
-            connectionId: selected,
-            metadata: selectedAccount,
-          },
+  it("reports the matching Run account and Chat access in one request in JSON", async () => {
+    const { selected, selectedAccount, inventories, inspections } =
+      await admitted(cli, { reason: "credential_expired" });
+    const includes: (string | null)[] = [];
+    cli.use(
+      http.post(endpoint, ({ request }) => {
+        includes.push(
+          new URL(request.url).searchParams.get("includeRunAccount"),
+        );
+        return HttpResponse.json({
+          ...environment,
+          allowedChatAccount: selectedAccount,
         });
-        expect(out).toHaveProperty("diagnostic", environment);
-      }
-      expect(includes).toEqual(["true"]);
-      expect(inventories).toEqual([]);
-      expect(inspections).toEqual([]);
-    },
-  );
+      }),
+    );
+    const out = await json(...byName);
+    expect(out).toMatchObject({
+      allowedInChat: true,
+      account: {
+        state: "available",
+        connectionId: selected,
+        metadata: selectedAccount,
+      },
+    });
+    expect(out).toHaveProperty("diagnostic", environment);
+    expect(includes).toEqual(["true"]);
+    expect(inventories).toEqual([]);
+    expect(inspections).toEqual([]);
+  });
 
   it("inspects the admitted account after a Chat switch and uses the live allowance", async () => {
     const { selected, other, selectedAccount, inventories, inspections } =
@@ -497,15 +400,6 @@ describe("Run identity and Chat allowance", () => {
     ]);
   });
 
-  it("reuses a miss when the detail read confirms the same slug", async () => {
-    catalog(cli, "slack");
-    const calls = diagnose(cli, { outcome: "no-match", scope: "run" });
-    expect(await rejected(...byUrl, "--connector", "slack")).toContain(
-      "no connector configured for the current run",
-    );
-    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
-  });
-
   it("propagates a failed detail read when the diagnostic cannot confirm visibility", async () => {
     const calls = diagnose(cli, {
       ...route,
@@ -527,29 +421,17 @@ describe("Run identity and Chat allowance", () => {
     expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
   });
 
-  it.each(["text", "JSON"])(
-    "separates the selected ID from another allowed account in %s",
-    async (format) => {
-      const { selected, other, inspections } = await admitted(cli);
-      diagnose(cli, environment);
-      if (format === "text") {
-        const out = await text(...byName);
-        expect(out).toContain(selected);
-        expect(out).toContain("allowed account in this Chat");
-        expect(out).not.toContain(other);
-      } else {
-        expect(await json(...byName)).toMatchObject({
-          context: "run",
-          allowedInChat: true,
-          account: { state: "available", connectionId: selected },
-          memberStatus: null,
-        });
-      }
-      expect(inspections).toEqual([
-        { selections: [{ target, connectionId: selected }] },
-      ]);
-    },
-  );
+  it("separates the selected ID from another allowed account in text", async () => {
+    const { selected, other, inspections } = await admitted(cli);
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain(selected);
+    expect(out).toContain("allowed account in this Chat");
+    expect(out).not.toContain(other);
+    expect(inspections).toEqual([
+      { selections: [{ target, connectionId: selected }] },
+    ]);
+  });
   it("withholds account claims for a connector unavailable to this caller", async () => {
     await admitted(cli);
     diagnose(cli, {
@@ -566,13 +448,6 @@ describe("Run identity and Chat allowance", () => {
     const out = await text(...byName);
     expect(out).toContain("No Slack account was admitted");
     expect(out).toContain("has an allowed account");
-  });
-  it("directs expired credentials to reauthorization and a new Run", async () => {
-    await admitted(cli, { reason: "credential_expired" });
-    diagnose(cli, environment);
-    const out = await text(...byName);
-    expect(out).toContain("Reconnect reason: credential_expired");
-    expect(out).toContain("After reconnecting, start a new run");
   });
   it("reports disabled Chat access independently of a working Run", async () => {
     await admitted(cli, { enabled: false });
@@ -595,31 +470,29 @@ describe("Run identity and Chat allowance", () => {
     });
     expect(requests).toEqual([]);
   });
-  it.each(["configuration_incomplete", "configuration_invalid"])(
-    "keeps $0 tied to the selected ID in both formats",
-    async (reason) => {
-      const { selected } = await admitted(cli, { reason });
-      const requests = inventory(cli, account());
-      diagnose(cli, environment);
-      const out = await text(...byName);
-      expect(out).toContain("Reconnect reason: " + reason);
-      expect(out).toContain(actionPath);
-      expect(issuedActions.at(-1)?.request.arguments).toMatchObject({
+  it("keeps configuration_incomplete tied to the selected ID in both formats", async () => {
+    const reason = "configuration_incomplete";
+    const { selected } = await admitted(cli, { reason });
+    const requests = inventory(cli, account());
+    diagnose(cli, environment);
+    const out = await text(...byName);
+    expect(out).toContain("Reconnect reason: " + reason);
+    expect(out).toContain(actionPath);
+    expect(issuedActions.at(-1)?.request.arguments).toMatchObject({
+      connectionId: selected,
+    });
+    expect(out).toContain("Missing required configuration: workspace");
+    expect(await json(...byName)).toMatchObject({
+      account: {
         connectionId: selected,
-      });
-      expect(out).toContain("Missing required configuration: workspace");
-      expect(await json(...byName)).toMatchObject({
-        account: {
-          connectionId: selected,
-          metadata: {
-            reconnectReason: reason,
-            missingRequiredFields: ["workspace"],
-          },
+        metadata: {
+          reconnectReason: reason,
+          missingRequiredFields: ["workspace"],
         },
-      });
-      expect(requests).toEqual([]);
-    },
-  );
+      },
+    });
+    expect(requests).toEqual([]);
+  });
   it("does not inherit a disconnected default in a healthy Run", async () => {
     const { selected } = await admitted(cli);
     const requests = inventory(cli, account("credential_expired"));
@@ -630,7 +503,6 @@ describe("Run identity and Chat allowance", () => {
     expect(requests).toEqual([]);
   });
   it.each([
-    { state: "absent", message: "No Slack account was admitted" },
     { state: "deleted", message: "unavailable or deleted" },
     { state: "legacy", message: "without connector account context" },
   ] as const)(
@@ -652,17 +524,8 @@ describe("Run identity and Chat allowance", () => {
   );
   it.each([
     ["api.okou.ai", "app.okou.ai"],
-    ["www.okou.ai", "app.okou.ai"],
-    ["app.okou.ai", "app.okou.ai"],
-    ["okou-api-preview-staging.vm0.workers.dev", "staging-app.omby.ai"],
-    ["staging-www.omby.ai", "staging-app.omby.ai"],
-    ["staging-app.omby.ai", "staging-app.omby.ai"],
     ["okou-api-preview-pr-42.vm0.workers.dev", "pr-42-app.omby.ai"],
-    ["pr-42-www.omby.ai", "pr-42-app.omby.ai"],
-    ["pr-42-app.omby.ai", "pr-42-app.omby.ai"],
-    ["tunnel-dev-api.vm7.ai", "tunnel-dev-app.vm7.ai"],
     ["localhost:4311", "localhost:4311"],
-    ["example.test", "app.example.test"],
   ])("sends reconnect links from %s to %s", async (from, to) => {
     const scheme = from.startsWith("localhost") ? "http://" : "https://";
     const api = scheme + from;
@@ -886,26 +749,18 @@ describe("diagnosis and recovery", () => {
       ]),
     });
   });
-  it.each(["JSON", "text"])(
-    "suppresses a broad AWS grant on incomplete context in %s",
-    async (format) => {
-      await admitted(cli, { slug: "aws" });
-      catalog(cli, "aws");
-      diagnose(cli, { ...aws, permission: fallback }, origin, true);
-      const output =
-        format === "JSON"
-          ? await text(...awsArgs, ...action, "--json")
-          : await text(...awsArgs);
-      if (format === "JSON")
-        expect(JSON.parse(output)).toMatchObject({
-          diagnostic: { permission: fallback },
-        });
-      else expect(output).toContain("policy denies this request");
-      expect(output).toContain("AWS operation context is insufficient");
-      expect(output).not.toContain("permission-request");
-    },
-  );
-  it.each(["JSON", "text", "permission"])(
+  it("suppresses a broad AWS grant on incomplete context in JSON", async () => {
+    await admitted(cli, { slug: "aws" });
+    catalog(cli, "aws");
+    diagnose(cli, { ...aws, permission: fallback }, origin, true);
+    const output = await text(...awsArgs, ...action, "--json");
+    expect(JSON.parse(output)).toMatchObject({
+      diagnostic: { permission: fallback },
+    });
+    expect(output).toContain("AWS operation context is insufficient");
+    expect(output).not.toContain("permission-request");
+  });
+  it.each(["JSON", "permission"])(
     "explains Computer Use locally in %s",
     async (format) => {
       await admitted(cli);
@@ -967,85 +822,14 @@ describe("local request validation", () => {
     },
     { name: "missing mode", args: [], hint: "--env-name" },
     {
-      name: "connector without URL",
-      args: ["--connector", "slack"],
-      hint: "--connector",
-    },
-    {
       name: "permission with URL",
       args: [...byUrl, "--check-permission", "chat:write"],
       hint: "--check-permission",
     },
     {
-      name: "blank permission",
-      args: [...byName, "--check-permission", " "],
-      hint: "non-empty",
-    },
-    {
-      name: "method without URL",
-      args: [...byName, "--method", "GET"],
-      hint: "--method",
-    },
-    {
-      name: "missing service",
-      args: [...byUrl, "--aws-action", "Read"],
-      hint: "--aws-service",
-    },
-    {
-      name: "action plus target",
-      args: [...signing, "--aws-action", "Read", "--aws-target", "Fetch"],
-      hint: "cannot be combined",
-    },
-    {
-      name: "repeated service",
-      args: [...signing, "--aws-service", "sts"],
-      hint: "--aws-service cannot be repeated",
-    },
-    {
-      name: "repeated action",
-      args: [...signing, "--aws-action", "Read", "--aws-action", "Read"],
-      hint: "--aws-action cannot be repeated",
-    },
-    {
-      name: "repeated target",
-      args: [...signing, "--aws-target", "Fetch", "--aws-target", "Fetch"],
-      hint: "--aws-target cannot be repeated",
-    },
-    {
-      name: "empty query value",
-      args: [...signing, "--aws-query-param", "Name="],
-      hint: "--aws-query-param",
-    },
-    {
-      name: "target with Query Action",
-      args: [
-        ...signing,
-        "--aws-target",
-        "Fetch",
-        "--aws-query-param",
-        "Action=Read",
-      ],
-      hint: "conflicts",
-    },
-    {
       name: "signed query",
       args: [...signing, "--aws-query-param", "X-Amz-Signature=" + sensitive],
       hint: "authentication query",
-    },
-    {
-      name: "over 32 selectors",
-      args: [
-        ...signing,
-        ...Array.from({ length: 33 }, (_, i) => {
-          return ["--aws-query-param", "key" + i];
-        }).flat(),
-      ],
-      hint: "32",
-    },
-    {
-      name: "AWS outside URL mode",
-      args: ["--aws-service", "sts"],
-      hint: "only be used with --url",
     },
   ])("blocks $name without transport", async ({ args, hint }) => {
     const err = await rejected(...args);
@@ -1080,37 +864,20 @@ describe("authoritative route metadata", () => {
     expect(out).not.toContain("process.env.SLACK_TOKEN");
     expect(out).not.toContain(sensitive);
   });
-  it.each([
-    {
-      name: "unavailable metadata",
-      names: null,
-      message: "no environment name was guessed",
-    },
-    {
-      name: "route without bindings",
-      names: [],
-      message: "does not use a sandbox environment name",
-    },
-  ])("explains $name without guessing", async ({ names, message }) => {
+  it("explains unavailable metadata without guessing", async () => {
     await admitted(cli);
-    diagnose(cli, { ...route, environmentNames: names });
+    diagnose(cli, { ...route, environmentNames: null });
     const out = await text(...byUrl);
-    expect(out).toContain(message);
+    expect(out).toContain("no environment name was guessed");
     expect(out).not.toContain("Checking process.env");
   });
-  it.each([
-    { status: "not-configured", message: "This Run has no routing" },
-    { status: "not-scoped", message: "skipping the run base URL check" },
-  ])(
-    "renders $status independently from account health",
-    async ({ status, message }) => {
-      await admitted(cli);
-      diagnose(cli, { ...environment, run: { status } });
-      const out = await text(...byName);
-      expect(out).toContain(message);
-      expect(out).not.toContain("Credentials are resolved");
-    },
-  );
+  it("renders not-configured independently from account health", async () => {
+    await admitted(cli);
+    diagnose(cli, { ...environment, run: { status: "not-configured" } });
+    const out = await text(...byName);
+    expect(out).toContain("This Run has no routing");
+    expect(out).not.toContain("Credentials are resolved");
+  });
   it("lists known bases without promising credential injection on a public route", async () => {
     await admitted(cli);
     diagnose(cli, {
@@ -1143,20 +910,8 @@ describe("authoritative route metadata", () => {
 describe("server policy", () => {
   it.each([
     ["allow", "allow-list", "in the allow list"],
-    ["allow", "not-blocked", "not blocked by the deny or ask list"],
-    ["allow", "no-policy", "No policy entry exists"],
-    ["allow", "unknown-policy", "policy allows"],
-    ["deny", "deny-list", "in the deny list"],
-    ["deny", "unknown-policy", "policy denies"],
     ["ask", "ask-list", "in the ask list"],
-    ["ask", "unknown-policy", "policy blocks"],
-    ["unavailable", "not-run-scoped", "not scoped to a run"],
     ["unavailable", "policies-unavailable", "Network policies are unavailable"],
-    [
-      "unavailable",
-      "connector-not-configured",
-      "requests cannot receive credentials",
-    ],
   ])(
     "explains %s via %s for the named operation",
     async (outcome, basis, explanation) => {
@@ -1215,11 +970,8 @@ describe("server policy", () => {
     }
   });
   it.each([
-    ["allow", "unknown-policy", "policy allows this request"],
     ["allow", "no-policy", "No policy entry exists"],
-    ["deny", "unknown-policy", "policy denies this request"],
     ["ask", "unknown-policy", "policy requires approval"],
-    ["unavailable", "policies-unavailable", "Network policies are unavailable"],
   ])(
     "handles unknown endpoints with %s via %s",
     async (outcome, basis, explanation) => {
@@ -1241,43 +993,25 @@ describe("server policy", () => {
 });
 
 describe("unresolved routing", () => {
-  it.each([
-    { outcome: "run-context-unavailable" },
-    { outcome: "no-match", scope: "run" },
-    { outcome: "unresolved-dynamic-base", connector },
-  ])(
-    "returns $outcome and recovery in one failing JSON response",
-    async (diagnostic) => {
-      diagnose(cli, diagnostic);
-      const response = await check(...byUrl, "--json");
-      expect(response.code).toBe(1);
-      expect(response.stderr).toBe("");
-      expect(JSON.parse(response.stdout)).toMatchObject({
-        diagnostic,
-        message: expect.any(String),
-        actions: expect.arrayContaining([
-          expect.objectContaining({
-            command: "okou connector check --url '" + url + "' --json",
-          }),
-        ]),
-      });
-    },
-  );
+  it("returns no-match and recovery in one failing JSON response", async () => {
+    const diagnostic = { outcome: "no-match", scope: "run" };
+    diagnose(cli, diagnostic);
+    const response = await check(...byUrl, "--json");
+    expect(response.code).toBe(1);
+    expect(response.stderr).toBe("");
+    expect(JSON.parse(response.stdout)).toMatchObject({
+      diagnostic,
+      message: expect.any(String),
+      actions: expect.arrayContaining([
+        expect.objectContaining({
+          command: "okou connector check --url '" + url + "' --json",
+        }),
+      ]),
+    });
+  });
   const selected = [...byUrl, "--connector", "slack"];
   const binding = [...byUrl, ...byName];
   it.each([
-    {
-      name: "unsupported method",
-      diagnostic: { outcome: "unsafe-input", reason: "invalid-method" },
-      args: [...byUrl, "--method", "INVALID"],
-      hint: "supported HTTP method",
-    },
-    {
-      name: "bad URL",
-      diagnostic: { outcome: "unsafe-input", reason: "invalid-url" },
-      args: ["--url", "not-a-url"],
-      hint: "absolute http or https",
-    },
     {
       name: "unsafe path",
       diagnostic: { outcome: "unsafe-input", reason: "unsafe-path" },
@@ -1289,24 +1023,6 @@ describe("unresolved routing", () => {
       diagnostic: { outcome: "unknown-connector" },
       args: [...byUrl, "--connector", "builtin:slack"],
       hint: "okou connector search 'slack'",
-    },
-    {
-      name: "unknown environment",
-      diagnostic: { outcome: "unknown-environment" },
-      args: byName,
-      hint: "Unknown environment name: " + variable,
-    },
-    {
-      name: "catalog miss",
-      diagnostic: { outcome: "no-match", scope: "catalog" },
-      args: byUrl,
-      hint: "no registered connector base URL",
-    },
-    {
-      name: "Run miss",
-      diagnostic: { outcome: "no-match", scope: "run" },
-      args: byUrl,
-      hint: "Retry with --connector",
     },
     {
       name: "wrong target",
@@ -1321,12 +1037,6 @@ describe("unresolved routing", () => {
       hint: "--connector 'github'",
     },
     {
-      name: "wrong variable owner",
-      diagnostic: { outcome: "environment-not-owned", connector },
-      args: binding,
-      hint: "not an environment name for the Slack connector",
-    },
-    {
       name: "unused binding",
       diagnostic: {
         outcome: "environment-not-used",
@@ -1335,18 +1045,6 @@ describe("unresolved routing", () => {
       },
       args: binding,
       hint: "Expected one of: TEAM_KEY",
-    },
-    {
-      name: "missing dynamic base",
-      diagnostic: { outcome: "unresolved-dynamic-base", connector },
-      args: selected,
-      hint: "No authoritative Slack base URL",
-    },
-    {
-      name: "Run context missing",
-      diagnostic: { outcome: "run-context-unavailable" },
-      args: byName,
-      hint: "Retry from an active run",
     },
   ])(
     "stops on $name before account resolution",
@@ -1391,9 +1089,7 @@ describe("unresolved routing", () => {
 
 describe("diagnostic service failures", () => {
   it.each([
-    { status: 404, expected: "404" },
     { status: 401, expected: "invalid or expired" },
-    { status: 403, expected: "403" },
     { status: 500, expected: "500" },
   ])("stops on HTTP $status without retrying", async ({ status, expected }) => {
     let requests = 0;

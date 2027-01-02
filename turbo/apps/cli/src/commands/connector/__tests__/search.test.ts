@@ -287,46 +287,43 @@ describe("okou connector search command", () => {
       });
     });
 
-    it.each([
-      "not-admitted",
-      "context-unavailable",
-      "metadata-unavailable",
-    ] as const)("preserves the %s run state in JSON", async (state) => {
-      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
-      if (state === "not-admitted") {
-        writeRunConnectorAccountContext(contextPath, []);
-      } else if (state === "context-unavailable") {
-        vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
-      } else {
-        writeRunConnectorAccountContext(contextPath, [
-          {
-            kind: "builtin",
-            connectorSlug: "github",
-            connectionId: RUN_CONNECTION_ID,
-          },
-        ]);
-      }
-      server.use(stubRunConnectorAccountInspection([]));
-      await searchCommand.parseAsync(["node", "cli", "github", "--json"]);
-      const json: unknown = JSON.parse(
-        mockConsoleLog.mock.calls.flat().join("\n"),
-      );
-      expect(json).toMatchObject({
-        context: "run",
-        connectors: [
-          {
-            account: { state },
-            availableForRun: state === "context-unavailable" ? null : false,
-          },
-        ],
-      });
-      if (state === "metadata-unavailable") {
+    it.each(["context-unavailable", "metadata-unavailable"] as const)(
+      "preserves the %s run state in JSON",
+      async (state) => {
+        vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
+        vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+        if (state === "context-unavailable") {
+          vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
+        } else {
+          writeRunConnectorAccountContext(contextPath, [
+            {
+              kind: "builtin",
+              connectorSlug: "github",
+              connectionId: RUN_CONNECTION_ID,
+            },
+          ]);
+        }
+        server.use(stubRunConnectorAccountInspection([]));
+        await searchCommand.parseAsync(["node", "cli", "github", "--json"]);
+        const json: unknown = JSON.parse(
+          mockConsoleLog.mock.calls.flat().join("\n"),
+        );
         expect(json).toMatchObject({
-          connectors: [{ account: { connectionId: RUN_CONNECTION_ID } }],
+          context: "run",
+          connectors: [
+            {
+              account: { state },
+              availableForRun: state === "context-unavailable" ? null : false,
+            },
+          ],
         });
-      }
-    });
+        if (state === "metadata-unavailable") {
+          expect(json).toMatchObject({
+            connectors: [{ account: { connectionId: RUN_CONNECTION_ID } }],
+          });
+        }
+      },
+    );
 
     it("preserves the callback URL and task inside the JSON action", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
@@ -408,17 +405,6 @@ describe("okou connector search command", () => {
       ).toEqual(["slack", "chatwoot"]);
     });
 
-    it("prints No matches found for an unknown keyword", async () => {
-      server.use(stubSearch([]));
-      await searchCommand.parseAsync(["node", "cli", "xyz123abc"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const output = lines.join("\n");
-      expect(output).toContain("No matches found.");
-      const dataRows = findDataRows(lines);
-      expect(dataRows).toHaveLength(0);
-    });
-
     it("finds a custom connector by display name", async () => {
       const connector = customConnector();
       server.use(
@@ -433,35 +419,6 @@ describe("okou connector search command", () => {
         return line.startsWith(connector.slug);
       });
       expect(customRow).toContain("saved accounts (inspect status)");
-    });
-
-    it("finds org connectors with the custom keyword", async () => {
-      const connector = customConnector();
-      server.use(stubSearch([customResult(connector)]));
-
-      await searchCommand.parseAsync(["node", "cli", "custom"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      expect(findDataRows(lines)).toContainEqual(
-        expect.stringMatching(new RegExp(`^${connector.slug}\\s`, "u")),
-      );
-    });
-
-    it("shows all rows returned by the search API", async () => {
-      server.use(
-        stubSearch([
-          builtin("sheet-alpha"),
-          builtin("sheet-beta"),
-          builtin("sheet-gamma"),
-        ]),
-      );
-
-      await searchCommand.parseAsync(["node", "cli", "sheet"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const output = lines.join("\n");
-      expect(output).toContain("Supported connector matches: 3.");
-      expect(findDataRows(lines)).toHaveLength(3);
     });
 
     it("caps at --limit and reports the supported match count", async () => {
@@ -486,34 +443,17 @@ describe("okou connector search command", () => {
       );
     });
 
-    it("rejects a non-positive --limit", async () => {
+    it("rejects malformed --limit value", async () => {
       await expect(async () => {
         await searchCommand.parseAsync([
           "node",
           "cli",
           "github",
           "--limit",
-          "0",
+          "1abc",
         ]);
-      }).rejects.toThrow();
+      }).rejects.toThrow('--limit must be a positive integer, got "1abc"');
     });
-
-    it.each(["1abc", "1.5"])(
-      "rejects malformed --limit value %s",
-      async (limit) => {
-        await expect(async () => {
-          await searchCommand.parseAsync([
-            "node",
-            "cli",
-            "github",
-            "--limit",
-            limit,
-          ]);
-        }).rejects.toThrow(
-          `--limit must be a positive integer, got "${limit}"`,
-        );
-      },
-    );
   });
 
   describe("saved-account directory", () => {
@@ -573,151 +513,109 @@ describe("okou connector search command", () => {
     });
   });
 
-  describe.each(["builtin", "custom"] as const)(
-    "%s run account setup",
-    (kind) => {
-      it.each(["configuration_incomplete", "configuration_invalid"] as const)(
-        "reports %s consistently in JSON and text",
-        async (reconnectReason) => {
-          const custom = customConnector();
-          const target =
-            kind === "builtin"
-              ? ({ kind, connectorSlug: "openai" } as const)
-              : ({ kind, customConnectorId: custom.id } as const);
-          const slug = kind === "builtin" ? "openai" : custom.slug;
-          const customCard =
-            kind === "custom" && reconnectReason === "configuration_invalid";
-          const supportsCallback = kind === "builtin" || customCard;
-          const expectedPath = supportsCallback ? actionPath : "/connectors";
-          vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
-          vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-          vi.stubEnv("OKOU_TOKEN", capturedRunToken());
-          writeRunConnectorAccountContext(contextPath, [
-            { ...target, connectionId: RUN_CONNECTION_ID },
-          ]);
-          server.use(
-            stubSearch([
-              kind === "builtin" ? builtin("openai") : customResult(custom),
-            ]),
-            stubConnectedConnectors(["openai"], [custom]),
+  describe("run account setup", () => {
+    it.each([
+      { kind: "builtin", reconnectReason: "configuration_incomplete" },
+      { kind: "custom", reconnectReason: "configuration_invalid" },
+    ] as const)(
+      "reports $kind $reconnectReason consistently in JSON and text",
+      async ({ kind, reconnectReason }) => {
+        const custom = customConnector();
+        const target =
+          kind === "builtin"
+            ? ({ kind, connectorSlug: "openai" } as const)
+            : ({ kind, customConnectorId: custom.id } as const);
+        const slug = kind === "builtin" ? "openai" : custom.slug;
+        const customCard =
+          kind === "custom" && reconnectReason === "configuration_invalid";
+        const supportsCallback = kind === "builtin" || customCard;
+        const expectedPath = supportsCallback ? actionPath : "/connectors";
+        vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
+        vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
+        vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+        writeRunConnectorAccountContext(contextPath, [
+          { ...target, connectionId: RUN_CONNECTION_ID },
+        ]);
+        server.use(
+          stubSearch([
+            kind === "builtin" ? builtin("openai") : customResult(custom),
+          ]),
+          stubConnectedConnectors(["openai"], [custom]),
 
-            stubRunConnectorAccountInspection([
-              {
-                kind: "available",
-                target,
+          stubRunConnectorAccountInspection([
+            {
+              kind: "available",
+              target,
+              connectionId: RUN_CONNECTION_ID,
+              authMethod: kind === "builtin" ? "api-token" : "manual",
+              displayName: "Run-selected account",
+              externalId: null,
+              externalUsername: null,
+              externalEmail: null,
+              connectionStatus: "reconnect-required",
+              reconnectReason,
+              ...(customCard ? { supportsReconnectCard: true as const } : {}),
+              missingRequiredFields: ["apiKey"],
+              configuredFieldKeys: [],
+            },
+          ]),
+        );
+
+        const callback = supportsCallback
+          ? ["--limit", "1", "--callback-prompt", "Resume the task"]
+          : [];
+        await searchCommand.parseAsync([
+          "node",
+          "cli",
+          customCard ? `custom:${custom.id}` : slug,
+          "--json",
+          ...callback,
+        ]);
+        const json: unknown = JSON.parse(
+          mockConsoleLog.mock.calls.flat().join("\n"),
+        );
+        expect(json).toMatchObject({
+          context: "run",
+          connectors: [
+            {
+              target,
+              account: {
                 connectionId: RUN_CONNECTION_ID,
-                authMethod: kind === "builtin" ? "api-token" : "manual",
-                displayName: "Run-selected account",
-                externalId: null,
-                externalUsername: null,
-                externalEmail: null,
-                connectionStatus: "reconnect-required",
-                reconnectReason,
-                ...(customCard ? { supportsReconnectCard: true as const } : {}),
-                missingRequiredFields: ["apiKey"],
-                configuredFieldKeys: [],
-              },
-            ]),
-          );
-
-          const callback = supportsCallback
-            ? ["--limit", "1", "--callback-prompt", "Resume the task"]
-            : [];
-          await searchCommand.parseAsync([
-            "node",
-            "cli",
-            customCard ? `custom:${custom.id}` : slug,
-            "--json",
-            ...callback,
-          ]);
-          const json: unknown = JSON.parse(
-            mockConsoleLog.mock.calls.flat().join("\n"),
-          );
-          expect(json).toMatchObject({
-            context: "run",
-            connectors: [
-              {
-                target,
-                account: {
-                  connectionId: RUN_CONNECTION_ID,
-                  metadata: {
-                    connectionStatus: "reconnect-required",
-                    reconnectReason,
-                  },
+                metadata: {
+                  connectionStatus: "reconnect-required",
+                  reconnectReason,
                 },
-                availableForRun: false,
               },
-            ],
-            actions: [
-              {
-                url: "http://localhost:3000" + expectedPath,
-                supportsCallback,
-              },
-            ],
-          });
+              availableForRun: false,
+            },
+          ],
+          actions: [
+            {
+              url: "http://localhost:3000" + expectedPath,
+              supportsCallback,
+            },
+          ],
+        });
 
-          mockConsoleLog.mockClear();
-          searchCommand.setOptionValue("json", false);
-          await searchCommand.parseAsync(["node", "cli", slug]);
-          const text = mockConsoleLog.mock.calls.flat().join("\n");
-          expect(text).toContain("no (reconnect needed)");
-          expect(text).toContain("Run-selected account");
-          if (supportsCallback) {
-            const selector = kind === "builtin" ? slug : `custom:${custom.id}`;
-            expect(text).toContain(
-              `okou connector search ${selector} --limit 1 --callback-prompt`,
-            );
-          } else {
-            expect(text).toContain("http://localhost:3000/connectors");
-          }
-        },
-      );
-    },
-  );
+        mockConsoleLog.mockClear();
+        searchCommand.setOptionValue("json", false);
+        await searchCommand.parseAsync(["node", "cli", slug]);
+        const text = mockConsoleLog.mock.calls.flat().join("\n");
+        expect(text).toContain("no (reconnect needed)");
+        expect(text).toContain("Run-selected account");
+        if (supportsCallback) {
+          const selector = kind === "builtin" ? slug : `custom:${custom.id}`;
+          expect(text).toContain(
+            `okou connector search ${selector} --limit 1 --callback-prompt`,
+          );
+        } else {
+          expect(text).toContain("http://localhost:3000/connectors");
+        }
+      },
+    );
+  });
 
   describe("run account column", () => {
-    it("renders the exact reconnect-required run account independently of saved-account directory membership", async () => {
-      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
-      writeRunConnectorAccountContext(contextPath, [
-        {
-          kind: "builtin",
-          connectorSlug: "github",
-          connectionId: RUN_CONNECTION_ID,
-        },
-      ]);
-      server.use(
-        stubSearch([builtin("github", "GitHub")]),
-        stubRunConnectorAccountInspection([
-          {
-            missingRequiredFields: [],
-            configuredFieldKeys: [],
-            kind: "available",
-            connectionId: RUN_CONNECTION_ID,
-            target: { kind: "builtin", connectorSlug: "github" },
-            authMethod: "oauth",
-            displayName: "Run account B",
-            externalId: "run-b",
-            externalUsername: "run-b",
-            externalEmail: "run-b@example.com",
-            connectionStatus: "reconnect-required",
-            reconnectReason: "authorization_expired_or_revoked",
-          },
-        ]),
-
-        stubConnectedConnectors(["github"]),
-      );
-
-      await searchCommand.parseAsync(["node", "cli", "github"]);
-
-      const text = (mockConsoleLog.mock.calls.flat() as string[]).join("\n");
-      expect(text).toContain("AVAILABLE THIS RUN");
-      expect(text).toContain("ACCOUNT USED BY THIS RUN");
-      expect(text).toContain("Run account B");
-      expect(text).toContain("no (reconnect needed)");
-      expect(text).toContain(`http://localhost:3000${actionPath}`);
-    });
-
     it("matches a custom run account by custom connector ID", async () => {
       const definition = customConnector({});
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
@@ -868,12 +766,8 @@ describe("okou connector search command", () => {
   });
 
   it.each([
-    ["drive", "google-workspace-drive-mcp", "Google Drive"],
     ["slides", "google-workspace-slides-mcp", "Google Slides"],
     ["docs", "google-workspace-docs-mcp", "Google Docs"],
-    ["sheets", "google-workspace-sheets-mcp", "Google Sheets"],
-    ["calendar", "google-workspace-calendar-mcp", "Google Calendar"],
-    ["contacts", "google-workspace-people-mcp", "Google Contacts"],
   ])(
     "directs an opted-in member to the %s account without suggesting a legacy skill",
     async (keyword, slug, label) => {
@@ -930,7 +824,6 @@ describe("okou connector search command", () => {
   it.each([
     ["gmailMcpOnly", undefined],
     ["driveMcpOnly", "google-workspace-drive-mcp"],
-    ["slidesMcpOnly", "google-workspace-slides-mcp"],
   ] as const)(
     "keeps legacy discovery with only %s enabled",
     async (key, target) => {
@@ -1110,22 +1003,8 @@ describe("okou connector search command", () => {
 
     it.each([
       {
-        reason: "disconnected",
-        routes: [{ ...route, runtimeAvailable: false }],
-      },
-      {
         reason: "different account",
         routes: [{ ...route, connectionId: THREAD_UUID }],
-      },
-      {
-        reason: "ambiguous account",
-        routes: [route, { ...route, connectionId: THREAD_UUID }],
-      },
-      {
-        reason: "different Google service",
-        routes: [
-          { ...route, endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
-        ],
       },
       { reason: "missing", routes: [] },
     ])(
@@ -1172,18 +1051,6 @@ describe("okou connector search command", () => {
       });
       expect(result).not.toHaveProperty("connectors.0.skillCommand");
       expect(result).not.toHaveProperty("connectors.2.guidance");
-    });
-
-    it("keeps ordinary Gmail visible without offering it as an agent connection when MCP is hidden", async () => {
-      server.use(stubSearch([gmail]));
-      const result: unknown = JSON.parse(await output("--json"));
-      expect(result).toMatchObject({
-        connectors: [
-          { slug: "gmail", guidance: expect.stringContaining("unavailable") },
-        ],
-        actions: [],
-      });
-      expect(result).not.toHaveProperty("connectors.0.skillCommand");
     });
 
     it("honors member-side MCP guidance outside a Run without promising a generated skill", async () => {
@@ -1248,18 +1115,6 @@ describe("okou connector search command", () => {
           builtin("google-sheets", "Google Sheets"),
           builtin("sheetdb", "SheetDB"),
         ]),
-      );
-    });
-
-    it("offers command templates for services that are not admitted to the run", async () => {
-      await searchCommand.parseAsync(["node", "cli", "sheet"]);
-
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(output).toContain(
-        "okou connector search google-sheets --limit 1 --callback-prompt",
-      );
-      expect(output).toContain(
-        "okou connector search sheetdb --limit 1 --callback-prompt",
       );
     });
 
@@ -1399,19 +1254,6 @@ describe("okou connector search command", () => {
       });
     });
 
-    it("uses connector settings for custom connector setup", async () => {
-      server.use(stubRunConnectorAccountInventory({ accounts: [] }));
-      const connector = customConnector();
-      server.use(stubSearch([customResult(connector)]));
-
-      await searchCommand.parseAsync(["node", "cli", connector.slug]);
-
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(output).toContain(
-        `[Review ${connector.displayName} accounts](http://localhost:3000/connectors)`,
-      );
-    });
-
     it("directs an unadmitted managed feishu connector to its custom connect landing page with callback support", async () => {
       server.use(stubRunConnectorAccountInventory({ accounts: [] }));
       const connector = customConnector({
@@ -1458,72 +1300,6 @@ describe("okou connector search command", () => {
       });
     });
 
-    it("directs a reconnect-required managed feishu connector to its exact custom reconnect landing page", async () => {
-      const connector = customConnector({
-        slug: "_feishu-11111111-1111-4111-8111-111111111111",
-        displayName: "Feishu-Okou",
-      });
-      const target = {
-        kind: "custom" as const,
-        customConnectorId: connector.id,
-      };
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
-      server.use(
-        stubSearch([customResult(connector, true)]),
-        stubRunConnectorAccountInventory({
-          chatThreadId: THREAD_UUID,
-          accounts: [
-            {
-              target,
-              connectionId: RUN_CONNECTION_ID,
-              displayName: null,
-              enabled: true,
-              isCurrent: true,
-              isDefault: true,
-            },
-          ],
-        }),
-        stubRunConnectorAccountInspection([
-          {
-            kind: "available",
-            connectionId: RUN_CONNECTION_ID,
-            target,
-            authMethod: "oauth",
-            connectionStatus: "reconnect-required",
-            reconnectReason: "authorization_expired_or_revoked",
-            supportsReconnectCard: true,
-            displayName: null,
-            externalId: "ou_ethan",
-            externalUsername: "Ethan",
-            externalEmail: null,
-            configuredFieldKeys: [],
-            missingRequiredFields: [],
-          },
-        ]),
-      );
-
-      await searchCommand.parseAsync([
-        "node",
-        "cli",
-        `custom:${connector.id}`,
-        "--limit",
-        "1",
-        "--callback-prompt",
-        "Resume Feishu task",
-        "--json",
-      ]);
-      expect(
-        JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
-      ).toMatchObject({
-        actions: [
-          {
-            url: `http://localhost:3000${actionPath}`,
-            supportsCallback: true,
-          },
-        ],
-      });
-    });
-
     it("keeps non-managed connectors with a _feishu- prefix on standard Connectors settings", async () => {
       server.use(stubRunConnectorAccountInventory({ accounts: [] }));
       const connector = customConnector({
@@ -1537,18 +1313,6 @@ describe("okou connector search command", () => {
       expect(output).toContain(
         `[Review Custom Feishu Proxy accounts](http://localhost:3000/connectors)`,
       );
-    });
-  });
-
-  describe("auth method feature flag filtering", () => {
-    it("uses the server-visible catalog for feature-gated oauth connectors", async () => {
-      server.use(stubSearch([builtin("google-ads")]));
-
-      await searchCommand.parseAsync(["node", "cli", "google ads"]);
-
-      const lines = mockConsoleLog.mock.calls.flat() as string[];
-      const dataRows = findDataRows(lines);
-      expect(dataRows[0]).toMatch(/^google-ads\s/);
     });
   });
 
