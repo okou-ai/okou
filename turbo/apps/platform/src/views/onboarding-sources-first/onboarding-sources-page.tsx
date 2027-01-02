@@ -28,6 +28,8 @@ import {
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 import { OnboardingSecurityLink } from "./onboarding-industry-parts.tsx";
 import { OnboardingSourceOutcome } from "./onboarding-source-outcome.tsx";
+import { OnboardingWorkTools } from "./onboarding-work-tools.tsx";
+import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 import { ProductIllustration } from "../components/product-illustration.tsx";
 
 /** The field answered on the step before decides which sources appear. */
@@ -37,6 +39,23 @@ function featuredSlugsFor(
   return industry === null
     ? FEATURED_SOURCE_SLUGS
     : INDUSTRY_SOURCE_SLUGS[industry];
+}
+
+const WORK_TOOL_COUNT = 6;
+
+/**
+ * Work changes the industry in place. A connected tool from another industry
+ * takes the place of a suggestion, so the grid keeps its height.
+ */
+function workToolSlugs(
+  featured: readonly ConnectorSlug[],
+  connectedElsewhere: readonly ConnectorSlug[],
+): readonly ConnectorSlug[] {
+  const suggested = Math.max(
+    WORK_TOOL_COUNT / 2,
+    WORK_TOOL_COUNT - connectedElsewhere.length,
+  );
+  return [...connectedElsewhere, ...featured.slice(0, suggested)];
 }
 
 function isOnboardingSourceSlug(slug: string): boolean {
@@ -103,26 +122,39 @@ function SourcesSkipDialogContent({ onSkip }: { readonly onSkip: () => void }) {
 function useSourceExplanation(
   industry: OnboardingIndustry | null,
   connectors: readonly PlatformConnectorCatalogConnectItem[],
+  work: boolean,
 ) {
+  const mobile = useMobileOnboarding();
   const { t } = useTranslation();
   const outcomeIndustry = industry ?? "other";
   const outcomeConnector = connectors.find((connector) => {
     return connector.slug === INDUSTRY_SOURCE_SLUGS[outcomeIndustry][0];
   });
   const showOutcome = outcomeConnector !== undefined;
+  const title = t(($) => {
+    return showOutcome || work
+      ? $.onboarding.sourcesFirst.outcomes.title
+      : $.onboarding.sourcesFirst.sources.title;
+  });
   return {
-    title: t(($) => {
-      return showOutcome
-        ? $.onboarding.sourcesFirst.outcomes.title
-        : $.onboarding.sourcesFirst.sources.title;
-    }),
+    title: work ? <span className="block text-balance">{title}</span> : title,
     description: t(($) => {
-      return $.onboarding.sourcesFirst.sources.copy;
+      return work
+        ? $.onboarding.sourcesFirst.work.copy
+        : $.onboarding.sourcesFirst.sources.copy;
     }),
+    mobileTitle: work
+      ? t(($) => {
+          return $.onboarding.sourcesFirst.work.question;
+        })
+      : undefined,
     mobileDescription: t(($) => {
-      return $.onboarding.sourcesFirst.mobile.sourcesCopy;
+      return work
+        ? $.onboarding.sourcesFirst.work.mobileCopy
+        : $.onboarding.sourcesFirst.mobile.sourcesCopy;
     }),
-    illustration: showOutcome && (
+    // On a phone it would come between the question and its answers.
+    illustration: showOutcome && !(work && mobile) && (
       <OnboardingSourceOutcome
         industry={outcomeIndustry}
         connector={outcomeConnector}
@@ -141,7 +173,9 @@ export function OnboardingSourcesPage() {
   const explanation = useSourceExplanation(
     flow.draft.industry,
     catalogLoadable.state === "hasData" ? catalogLoadable.data : [],
+    flow.roleFirst,
   );
+  const unanswered = flow.roleFirst && flow.draft.industry === null;
   const connectedSlugs =
     catalogLoadable.state === "hasData"
       ? connectedOnboardingSlugs(catalogLoadable.data)
@@ -205,7 +239,7 @@ export function OnboardingSourcesPage() {
             rootSignal,
           );
         }}
-        primaryDisabled={connectedSlugs.length === 0}
+        primaryDisabled={unanswered || connectedSlugs.length === 0}
         secondaryAction={
           <DialogTrigger
             render={
@@ -213,6 +247,7 @@ export function OnboardingSourcesPage() {
                 type="button"
                 size="lg"
                 variant="quiet"
+                disabled={unanswered}
                 className="max-sm:px-3"
               />
             }
@@ -224,12 +259,24 @@ export function OnboardingSourcesPage() {
         }
         onBack={flow.goBack}
       >
-        <OnboardingConnectorSetup
-          connectorSlugs={[...featuredSlugs, ...extraConnectedSlugs]}
-          variant="sources"
-          onConnectStart={captureConnectStarted}
-          captureSourceConnections
-        />
+        {flow.roleFirst ? (
+          <OnboardingWorkTools industry={flow.draft.industry}>
+            <OnboardingConnectorSetup
+              connectorSlugs={workToolSlugs(featuredSlugs, extraConnectedSlugs)}
+              variant="sources"
+              rows
+              onConnectStart={captureConnectStarted}
+              captureSourceConnections
+            />
+          </OnboardingWorkTools>
+        ) : (
+          <OnboardingConnectorSetup
+            connectorSlugs={[...featuredSlugs, ...extraConnectedSlugs]}
+            variant="sources"
+            onConnectStart={captureConnectStarted}
+            captureSourceConnections
+          />
+        )}
       </OnboardingStepLayout>
       <SourcesSkipDialogContent onSkip={flow.goSkip} />
     </Dialog>

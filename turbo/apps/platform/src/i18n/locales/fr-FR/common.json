@@ -5465,6 +5465,13 @@
         "promptLabel": "Votre première tâche",
         "start": "Commencer ma première tâche",
         "title": "Commençons votre première tâche"
+      },
+      "work": {
+        "copy": "Dites-nous ce que vous faites, puis connectez un outil pour une première tâche adaptée. Vous pouvez aussi passer cette étape et le connecter plus tard.",
+        "empty": "Choisissez votre domaine pour voir les outils adaptés",
+        "mobileCopy": "Nous vous montrerons les outils adaptés. Connectez-en un ou passez cette étape.",
+        "question": "Que faites-vous principalement ?",
+        "tools": "Connecter un outil"
       }
     }
   },

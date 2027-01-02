@@ -5465,6 +5465,13 @@
         "promptLabel": "La tua prima attività",
         "start": "Inizia la mia prima attività",
         "title": "Iniziamo la tua prima attività"
+      },
+      "work": {
+        "copy": "Raccontaci di cosa ti occupi, poi collega uno strumento per una prima attività adatta a te. Puoi anche saltare questo passaggio e collegarlo più tardi.",
+        "empty": "Scegli il tuo settore per vedere gli strumenti adatti",
+        "mobileCopy": "Ti mostreremo gli strumenti adatti. Collegane uno oppure salta il passaggio.",
+        "question": "Di cosa ti occupi principalmente?",
+        "tools": "Collega uno strumento"
       }
     }
   },

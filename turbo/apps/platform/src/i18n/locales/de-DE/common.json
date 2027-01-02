@@ -5423,6 +5423,13 @@
         "promptLabel": "Deine erste Aufgabe",
         "start": "Meine erste Aufgabe starten",
         "title": "Starten wir deine erste Aufgabe"
+      },
+      "work": {
+        "copy": "Erzähl uns, was du machst, und verbinde ein Tool für eine passende erste Aufgabe. Du kannst das auch überspringen und später nachholen.",
+        "empty": "Wähle deinen Arbeitsbereich, um passende Tools zu sehen",
+        "mobileCopy": "Wir zeigen dir passende Tools. Verbinde eines oder überspringe den Schritt.",
+        "question": "Was machst du hauptsächlich?",
+        "tools": "Ein Tool verbinden"
       }
     }
   },

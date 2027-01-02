@@ -74,8 +74,12 @@ export const captureSourceOnboardingSkipped$ = command(
 );
 
 export const captureSourceOnboardingIndustrySelected$ = command(
-  ({ set }, industry: OnboardingIndustry): void => {
-    set(captureStepEvent$, "industry", "IndustrySelected", { industry });
+  ({ get, set }, industry: OnboardingIndustry): void => {
+    // The question shares the sources step when it has none of its own.
+    const step = get(sourcesFirstSteps$).includes("industry")
+      ? "industry"
+      : "sources";
+    set(captureStepEvent$, step, "IndustrySelected", { industry });
   },
 );
 

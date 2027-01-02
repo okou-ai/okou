@@ -5423,6 +5423,13 @@
         "promptLabel": "Your first task",
         "start": "Start my first task",
         "title": "Let’s start your first task"
+      },
+      "work": {
+        "copy": "Tell us what you do, then connect one tool for a first task that fits. You can also skip and connect it later.",
+        "empty": "Choose your work to see the tools that fit",
+        "mobileCopy": "We’ll show the tools that fit. Connect one, or skip.",
+        "question": "What do you mainly do?",
+        "tools": "Connect a tool"
       }
     }
   },

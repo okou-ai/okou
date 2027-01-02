@@ -56,6 +56,8 @@ interface ConnectorSetupBaseProps {
 /** The source step's grid: its connectors come from the onboarding sources. */
 type SourcesConnectorSetupProps = ConnectorSetupBaseProps & {
   readonly variant: "sources";
+  /** One short row per tool at every width, under a question of its own. */
+  readonly rows?: boolean;
 };
 
 /**
@@ -86,6 +88,7 @@ interface SourceConnectorCardProps {
   readonly connected: boolean;
   readonly busy: boolean;
   readonly compact?: boolean;
+  readonly row?: boolean;
   readonly onActivate?: () => void;
 }
 
@@ -119,14 +122,19 @@ function useSourceActionLabel({
 }
 
 function CompactSourceConnectorCard(props: SourceConnectorCardProps) {
-  const { connectorSlug, connector, connected, busy, onActivate } = props;
+  const { connectorSlug, connector, connected, busy, row, onActivate } = props;
   const actionLabel = useSourceActionLabel(props);
   const { t } = useTranslation();
   return (
     <Card
       data-slot="connector-card"
       className={surfaceVariants({
-        className: "flex min-h-16 items-center gap-3 p-3 text-left",
+        className: cn(
+          "flex items-center gap-3 text-left",
+          row
+            ? "min-h-14 py-1.5 pr-2 pl-4 max-sm:pr-1 max-sm:pl-3"
+            : "min-h-16 p-3",
+        ),
       })}
     >
       <ConnectorIcon icon={connector.icon} size={20} />
@@ -137,7 +145,7 @@ function CompactSourceConnectorCard(props: SourceConnectorCardProps) {
         type="button"
         variant={connected ? "quiet" : "ghost"}
         size="sm"
-        className="shrink-0"
+        className={cn("shrink-0", row && "max-sm:min-h-11")}
         disabled={onActivate === undefined}
         pending={busy}
         aria-label={actionLabel}
@@ -172,7 +180,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
   const mobile = useMobileOnboarding();
   const actionLabel = useSourceActionLabel(props);
 
-  if (mobile || props.compact) {
+  if (mobile || props.compact || props.row) {
     return <CompactSourceConnectorCard {...props} />;
   }
 
@@ -355,6 +363,7 @@ function SourcesConnectorGrid({
   connectorSlugs,
   onConnectStart,
   captureSourceConnections = false,
+  rows = false,
 }: SourcesConnectorSetupProps) {
   const validConnectorSlugs = parseConnectorSlugs(connectorSlugs);
   const connectorCatalogItemsLoadable = useLastLoadable(
@@ -404,6 +413,7 @@ function SourcesConnectorGrid({
           return (
             <SourceConnectorCard
               key={connectorSlug}
+              row={rows}
               connectorSlug={connectorSlug}
               connector={item}
               connected={connected}

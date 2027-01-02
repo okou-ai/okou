@@ -151,8 +151,90 @@ test("the web role choice distinguishes coding vs non-coding and keeps Work on s
   );
   click(await findAction("button", "Continue"));
   await expect(
-    screen.findByRole("heading", { name: "What kind of work do you do?" }),
+    screen.findByRole("heading", { name: "What do you mainly do?" }),
   ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/onboarding/sources");
+});
+
+function mockWorkTools() {
+  mockOnboardingConnectorCatalog(
+    context,
+    (
+      [
+        ["notion", "Notion", true],
+        ["meta-ads", "Meta Ads", false],
+        ["hubspot", "HubSpot", false],
+      ] as const
+    ).map(([slug, label, hasAccount]) => {
+      return onboardingSourceItem({
+        slug,
+        label,
+        description: label,
+        hasAccount,
+      });
+    }),
+  );
+}
+
+test("Work picks an industry and its tools on one page, and Back returns to the role choice", async () => {
+  mockWorkTools();
+  await start("/onboarding?flow=source_first");
+  await screen.findByText("Choose your work to see the tools that fit");
+  await expect(findAction("button", "Skip")).resolves.toBeDisabled();
+  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  expect(queryAction("button", "Software & apps")).toBeNull();
+
+  click(await findPick("Marketing & content"));
+  await expect(
+    findAction("button", "Connect Meta Ads"),
+  ).resolves.toBeInTheDocument();
+  expect(queryAction("button", "Connect HubSpot")).toBeNull();
+  await expect(findAction("button", "Skip")).resolves.toBeEnabled();
+  await waitFor(async () => {
+    await expect(findAction("button", "Continue")).resolves.toBeEnabled();
+  });
+
+  // Another industry brings its own tools and keeps the connected one.
+  click(await findPick("Sales & customer development"));
+  await expect(
+    findAction("button", "Connect HubSpot"),
+  ).resolves.toBeInTheDocument();
+  expect(queryAction("button", "Connect Meta Ads")).toBeNull();
+  await expect(
+    findAction("button", "Manage Notion access"),
+  ).resolves.toBeInTheDocument();
+
+  click(await findAction("button", "Back"));
+  await expect(
+    screen.findByRole("heading", { name: "How will you use Okou?" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("progress saved on the earlier industry step resumes on the combined page", async () => {
+  mockWorkTools();
+  mockOnboardingDraft(context, {
+    step: "industry",
+    answers: {
+      flow: "source_first",
+      industry: "marketing",
+      experienced: null,
+      provider: null,
+      startingPromptDraft: "",
+      startingPromptKey: "",
+      startingPromptOutput: null,
+      recommendationJobId: null,
+      recommendationStartedAt: null,
+    },
+  });
+  await start("/onboarding");
+  await expect(
+    findAction("button", "Connect Meta Ads"),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/onboarding/sources");
+  await expect(findPick("Marketing & content")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("Builder opens the theme step first for paid workspaces and Back returns to the role choice", async () => {

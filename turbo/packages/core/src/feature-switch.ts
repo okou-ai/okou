@@ -47,7 +47,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.DeveloperTaskOnboarding]: {
     maintainer: "ming@okou.ai",
     description:
-      "Let new web users choose Work or Builder, and show the one-screen subscription sign-in.",
+      "Let new web users choose Work or Builder, ask Work for its industry and tools on one page, and show the one-screen subscription sign-in.",
     enabled: false,
   },
   [FeatureSwitchKey.WorkflowAsSkills]: {

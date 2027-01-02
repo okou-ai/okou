@@ -48,6 +48,7 @@ import {
   setupOnboardingPromptPage$,
   setupOnboardingPrefillPage$,
 } from "./onboarding-page-setup.ts";
+import { onboardingSourceConnectors$ } from "./onboarding-sources-first-catalog.ts";
 import { watchOnboardingRecommendation$ } from "./onboarding-recommendation.ts";
 import {
   claimSourcesFirstStartEvent$,
@@ -128,7 +129,28 @@ function resolveStep({
   if (steps.includes(requested)) {
     return requested;
   }
-  return steps.includes(step) ? step : "experience";
+  if (steps.includes(step)) {
+    return step;
+  }
+  // Work without an industry step asks that question on the sources step.
+  return developer ? "experience" : "sources";
+}
+
+/** The entry asks Work or Builder until the link or saved progress answers. */
+function asksRole(
+  roleFirst: boolean,
+  step: SourcesFirstStep,
+  resume: SourcesFirstStep | null,
+  params: URLSearchParams,
+): boolean {
+  const flow = params.get("flow");
+  return (
+    roleFirst &&
+    step === "industry" &&
+    resume === null &&
+    !params.has("prompt") &&
+    (flow === null || flow === "choose")
+  );
 }
 
 function createSourcesFirstPageSetup(
@@ -155,7 +177,6 @@ function createSourcesFirstPageSetup(
       );
       signal.throwIfAborted();
     }
-    const draft = get(sourcesFirstDraft$);
     const savedDeveloper = get(sourcesFirstFlow$).developer;
     const developer = get(developerOnboarding$);
     const roleFirst = await get(roleFirst$);
@@ -175,13 +196,17 @@ function createSourcesFirstPageSetup(
       set(redirectTo$, ROUTES.onboarding);
       return;
     }
-    const target = resolveStep({
-      step: config.step,
-      steps: get(sourcesFirstSteps$),
-      developer,
-      resume: savedDeveloper === developer ? resumeStep : null,
-      hasPlanChoice: get(sourcesFirstDraft$).experienced !== null,
-    });
+    const resume = savedDeveloper === developer ? resumeStep : null;
+    const role = asksRole(roleFirst, config.step, resume, get(searchParams$));
+    const target = role
+      ? config.step
+      : resolveStep({
+          step: config.step,
+          steps: get(sourcesFirstSteps$),
+          developer,
+          resume,
+          hasPlanChoice: get(sourcesFirstDraft$).experienced !== null,
+        });
     if (target !== config.step) {
       set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[target], developer);
       return;
@@ -199,12 +224,7 @@ function createSourcesFirstPageSetup(
     if (config.step === "slack") {
       set(startPasskeyCheck$, signal);
     }
-    const page = await set(
-      resolveOnboardingPage$,
-      config,
-      !resumeStep && !draft.flow,
-      signal,
-    );
+    const page = await set(resolveOnboardingPage$, config, role, signal);
     signal.throwIfAborted();
     if (page.Page !== OnboardingRolePage) {
       set(saveSourcesFirstStep$, config.step);
@@ -219,6 +239,12 @@ function createSourcesFirstPageSetup(
     }
     await set(hideAppSkeleton$, signal);
     if (page.Page === OnboardingRolePage) {
+      // Work opens on the tools, so have them ready before it is chosen.
+      detach(
+        get(onboardingSourceConnectors$),
+        Reason.Daemon,
+        "onboarding work tools",
+      );
       captureOnboardingEvent("StepViewed", {
         step_key: "role",
         route_path: window.location.pathname,
@@ -349,18 +375,13 @@ const resolveOnboardingPage$ = command(
   async (
     { get, set },
     config: SourcesFirstPageConfig,
-    fresh: boolean,
+    role: boolean,
     signal: AbortSignal,
   ): Promise<SourcesFirstPageConfig> => {
     const { developer } = get(sourcesFirstFlow$);
     if (developer && config.step === "ready") {
       return developerReadyPage();
     }
-    const params = get(searchParams$);
-    const role =
-      config.step === "industry" &&
-      !params.has("prompt") &&
-      ((fresh && !params.has("flow")) || params.get("flow") === "choose");
     // Keep existing plan choices and the native Mac setup intact.
     const guide =
       developer &&

@@ -11,6 +11,7 @@ import {
   type SourcesFirstDraft,
   type SourcesFirstStep,
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
+import { selectOnboardingRole$ } from "../../signals/onboarding/developer-guide.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$, searchParams$ } from "../../signals/route.ts";
 
@@ -20,6 +21,8 @@ interface SourcesFirstFlowState {
   readonly currentStep: number;
   readonly totalSteps: number;
   readonly developer: boolean;
+  /** Work or Builder was asked first, and the industry shares the tools step. */
+  readonly roleFirst: boolean;
   readonly goBack: (() => void) | undefined;
   /** Moves to the next step; the last step's action is its own. */
   readonly goNext: () => void;
@@ -44,6 +47,7 @@ export function useSourcesFirstFlow(
   const steps = useGet(sourcesFirstSteps$);
   const index = steps.indexOf(step);
   const previous = steps[index - 1];
+  const chooseRole = useSet(selectOnboardingRole$);
   const before = roleFirst ? 1 : 0;
 
   const goTo = (target: SourcesFirstStep): void => {
@@ -74,17 +78,28 @@ export function useSourcesFirstFlow(
     }
   };
 
+  const goBackTo = (target: () => void) => {
+    return () => {
+      captureBack(step);
+      target();
+    };
+  };
+
   return {
     draft,
     currentStep: index + 1 + before,
     totalSteps: steps.length + before,
     developer,
+    roleFirst,
     goBack: previous
-      ? () => {
-          captureBack(step);
+      ? goBackTo(() => {
           goTo(previous);
-        }
-      : undefined,
+        })
+      : roleFirst
+        ? goBackTo(() => {
+            chooseRole("choose");
+          })
+        : undefined,
     goNext,
     goSkip: () => {
       captureSkipped(step);
