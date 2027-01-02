@@ -82,6 +82,11 @@ class CaptureScenario {
                                 pending.bytes = allocated()
                                 pending.cpu = Debug.threadCpuTimeNanos()
                                 marker("start:" + pending.name)
+                                if (page != null && page.visit == pending.page.visit &&
+                                    (page.scope != pending.page.scope || page.query != pending.page.query)
+                                ) {
+                                    position.requestScrollToItem(0)
+                                }
                                 content = pending.page
                                 prepare = null
                                 running = pending
