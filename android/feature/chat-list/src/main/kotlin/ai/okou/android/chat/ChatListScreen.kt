@@ -532,20 +532,17 @@ fun ChatListScreen(
             expansionChanged -> projectDisclosure
             else -> snap<Float>()
         }
-    val (sections, endKey) =
+    val sections =
         remember(groups, expandedProjectIds, pendingByProject) {
-            // A refresh in the same frame as disclosure must not scroll the newly opened
-            // header out of view. Follow the end only when disclosure stayed the same.
-            val key =
-                if (previousExpansion.shown == expandedProjectIds) Any()
-                else previousExpansion.endKey
-            chatListSections(groups, expandedProjectIds, pendingByProject) to key
+            chatListSections(groups, expandedProjectIds, pendingByProject)
         }
-    SideEffect {
-        previousExpansion.saved = savedExpansion
-        previousExpansion.shown = expandedProjectIds
-        previousExpansion.endKey = endKey
-    }
+    SideEffect { previousExpansion.saved = savedExpansion }
+    val showSections =
+        hasConfirmedChatList || pendingByProject.isNotEmpty() || state.projects.isNotEmpty()
+    val showAllChats = state.filter != ChatListFilter.Inbox && load is ChatListLoad.Ready
+    // Item zero is always the header. Filtered lists can have a footer after the sections.
+    val afterSections = if (showSections) sections.last().endRow else 1
+    val lastItemIndex = if (showAllChats) afterSections else afterSections - 1
     val projectsDividerLeaves = sections.projectsDividerLeaves(state.filter, exiting)
     val projectsDividerMotion = if (reducedMotion) snap<Float>() else ProjectsDividerMotion
     val moveFocusSection = moveFocus?.let { request ->
@@ -598,25 +595,41 @@ fun ChatListScreen(
         Modifier.fillMaxSize(),
         listState,
         contentInset = SidebarPageEdge,
-        contentChangeKey = endKey,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         openProjectCreation = openProjectCreation,
         feedback = feedback,
         barLeading = barLeading,
         barTrailing = barTrailing,
-    ) { _, bottomSpace, inlineControls ->
-        // Manual moves already position the moved header and restore focus below.
-        if (undoReturnFocus.pending?.revealItemSize == null) {
-            SideEffect { listState.keepChatListAnchor(sections) }
+    ) { viewportHeight, bottomSpace, inlineControls ->
+        // Decide once against the old measurement, before LazyColumn measures the new rows.
+        SideEffect(
+            listState,
+            sections,
+            expandedProjectIds,
+            lastItemIndex,
+            viewportHeight,
+            bottomSpace,
+            inlineControls != null,
+        ) {
+            val disclosure = previousExpansion.shown != expandedProjectIds
+            previousExpansion.shown = expandedProjectIds
+            // Manual moves already position the moved header and restore focus below.
+            if (undoReturnFocus.pending?.revealItemSize == null) {
+                val anchor =
+                    listState.chatListAnchor(
+                        sections,
+                        lastItemIndex,
+                        disclosure,
+                        interruptedSwipe = swipes.size != rowSwipes.size,
+                    )
+                if (anchor != null) listState.requestScrollToItem(anchor.index, anchor.offset)
+            }
         }
         if (swipes.isNotEmpty()) {
             // A frame can request a scroll just before sync changes the lazy item indices.
             // Retarget that request before measuring the updated sections.
             SideEffect { swipeAnchor.retarget(sections, hasReturningSwipe) }
-        }
-        if (swipes.size != rowSwipes.size) {
-            SideEffect { listState.keepInterruptedSwipeAnchor(sections) }
         }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
@@ -790,11 +803,7 @@ fun ChatListScreen(
                     }
                 }
             }
-            if (
-                state.confirmedAt != null ||
-                    pendingByProject.isNotEmpty() ||
-                    state.projects.isNotEmpty()
-            ) {
+            if (showSections) {
                 sections.forEach { section ->
                     if (section.closesProjects) {
                         item(key = ProjectsDividerKey) {
@@ -1124,7 +1133,7 @@ fun ChatListScreen(
                     }
                 }
             }
-            if (state.filter != ChatListFilter.Inbox && load is ChatListLoad.Ready) {
+            if (showAllChats) {
                 // iOS ends every other list with the way back to all chats.
                 item(key = ShowAllChatsKey) {
                     SidebarFilterRow(
@@ -1532,9 +1541,7 @@ private suspend fun LazyListState.revealMovedProject(key: String, index: Int, pr
     }
 }
 
-private class ChatListExpansion(var saved: Set<String>?, var shown: Set<String>) {
-    var endKey = Any()
-}
+private class ChatListExpansion(var saved: Set<String>?, var shown: Set<String>)
 
 private class RowsShownState {
     var shown = false
@@ -1574,13 +1581,32 @@ internal fun rememberCollapsedProjectActivity(
             collapsedProjectActivity(threads, activeChatIds, unreadChatIds)
         }
 
-private fun LazyListState.keepChatListAnchor(sections: List<ChatListSection>) {
-    val first = firstAnchorItem() ?: return
+private fun LazyListState.chatListAnchor(
+    sections: List<ChatListSection>,
+    lastItemIndex: Int,
+    disclosure: Boolean,
+    interruptedSwipe: Boolean,
+): ChatListScrollAnchor? {
+    if (isScrollInProgress) return null
+    // Disclosure keeps the reading position even when a refresh arrives in the same frame.
+    if (!disclosure && canScrollBackward && !canScrollForward) {
+        return ChatListScrollAnchor(lastItemIndex, 0)
+    }
+    val index = firstVisibleItemIndex
+    if (index == 0) return null // The list header never moves.
+    val visible = layoutInfo.visibleItemsInfo
+    val first = visible.firstOrNull { it.index == index } ?: return null
     // Replay can move a chat beyond Compose's nearby key range even within one group.
     // Check the measured position first so an unchanged anchor needs no search through chats.
-    if (sections.itemKeyAt(first.index) == first.key) return
-    val anchor = sections.findScrollAnchor(first.key, firstVisibleItemScrollOffset) ?: return
-    requestScrollToItem(anchor.index, anchor.offset)
+    if (sections.itemKeyAt(index) == first.key) return null
+    val anchor = sections.findScrollAnchor(first.key, firstVisibleItemScrollOffset)
+    if (anchor != null || !interruptedSwipe) return anchor
+    // Sync can remove a clipped child and its divider together. Anchor the next
+    // surviving row only if the old index would scroll past its replacement.
+    val next = visible.firstNotNullOfOrNull { item ->
+        if (item.index > index) sections.findScrollAnchor(item.key, -item.offset) else null
+    }
+    return next?.takeIf { it.index <= index }
 }
 
 private val ChatListSection.headerKey: String?
@@ -1593,29 +1619,6 @@ private fun List<ChatListSection>.itemKeyAt(index: Int): String? {
     if (section.dividerKey == null || child < section.firstPending) return section.childKey(child)
     if (child == section.firstPending) return section.dividerKey
     return section.childKey(child - 1)
-}
-
-private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
-    // Restoring expansion above the viewport can move even the last screen of chats.
-    // Disclosure takes precedence over following a concurrent refresh to the end.
-    if (isScrollInProgress) return null
-    val index = firstVisibleItemIndex
-    if (index == 0) return null // The list header never moves.
-    return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-}
-
-private fun LazyListState.keepInterruptedSwipeAnchor(sections: List<ChatListSection>) {
-    if (canScrollBackward && !canScrollForward) return
-    val first = firstAnchorItem() ?: return
-    if (sections.findScrollAnchor(first.key, 0) != null) return
-    // Sync can remove a clipped child and its divider together. Anchor the next
-    // surviving row only if the old index would scroll past its replacement.
-    val next =
-        layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
-            if (item.index > first.index) sections.findScrollAnchor(item.key, -item.offset)
-            else null
-        } ?: return
-    if (next.index <= first.index) requestScrollToItem(next.index, next.offset)
 }
 
 private fun List<ChatListSection>.findScrollAnchor(

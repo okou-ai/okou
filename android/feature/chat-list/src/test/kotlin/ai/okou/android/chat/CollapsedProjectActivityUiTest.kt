@@ -2,15 +2,20 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -280,6 +285,77 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         }
         assertEquals(1 + incoming.size + cached.size, onIdle { list.layoutInfo.totalItemsCount })
         assertEquals(bounds, last.displayedBounds())
+    }
+
+    @Test
+    fun movingTheFirstVisibleChatToTheFrontKeepsTheEndOnEveryFrame() {
+        val chats = List(300) { testConfirmedChat("chat-$it") }
+        var state by mutableStateOf(ChatListUiState(threads = chats, confirmedAt = 100L))
+        val list = LazyListState(firstVisibleItemIndex = chats.size)
+        val positions = mutableListOf<Int>()
+        compose.setOkouContent {
+            TestChatListScreen(state, listState = list)
+            LaunchedEffect(list) {
+                snapshotFlow { list.firstVisibleItemIndex }.collect { positions.add(it) }
+            }
+        }
+        val last = tag("chat_chat-299")
+        val bounds = last.displayedBounds()
+        val first = onIdle { list.firstVisibleItemIndex }
+        assertTrue(first in 2 until chats.size)
+        assertFalse(onIdle { list.canScrollForward })
+        // Item zero is the header. The first visible chat receives new activity.
+        val promoted = chats[first - 1]
+        compose.runWithManualClock {
+            onIdle { state = state.copy(threads = listOf(promoted) + (chats - promoted)) }
+            val start = compose.mainClock.currentTime
+            do {
+                nextFrameAndSettle()
+                assertEquals(bounds, last.displayedBounds())
+            } while (compose.mainClock.currentTime - start <= OkouMotion.transitionMillis)
+        }
+        onIdle {
+            assertEquals(first, list.firstVisibleItemIndex)
+            val newFirst = list.layoutInfo.visibleItemsInfo.first { it.index == first }
+            assertEquals(chats[first - 2].id, newFirst.key)
+            assertFalse(list.canScrollForward)
+            assertTrue(
+                "Positions during refresh: $positions",
+                first in positions && positions.all { it == first || it == chats.size },
+            )
+        }
+    }
+
+    @Test
+    fun filteredListKeepsItsFooterOnRefreshAndResize() {
+        val chats = List(80) { testConfirmedChat("chat-$it", archived = true) }
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = chats,
+                    confirmedAt = 100L,
+                    filter = ChatListFilter.Archived,
+                ),
+            )
+        val list = LazyListState(firstVisibleItemIndex = chats.size + 1)
+        var height by mutableStateOf(600.dp)
+        compose.setOkouContent {
+            Box {
+                Box(Modifier.height(height)) { TestChatListScreen(state, listState = list) }
+            }
+        }
+        val footer = text("Show all chats")
+        val bounds = footer.displayedBounds()
+        updateAndSettle {
+            val incoming = List(200) { testConfirmedChat("new-$it", archived = true) }
+            state = state.copy(threads = chats + incoming)
+        }
+        assertEquals(bounds, footer.displayedBounds())
+        val before = tag("chat_list").bounds().height
+        updateAndSettle { height = 320.dp }
+        assertTrue(tag("chat_list").bounds().height < before)
+        footer.assertIsDisplayed()
+        assertFalse(onIdle { list.canScrollForward })
     }
 
     @Test
