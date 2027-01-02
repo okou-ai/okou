@@ -44,7 +44,7 @@ private fun grokSession() =
     """{"sessionToken":"grok-session","expiresIn":60,"interval":2,"verificationCode":"TEST-CODE","browserUrl":"https://accounts.example/grok"}"""
         .toJsonResponse()
 
-private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
+internal suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
     prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
 private fun ModelAccountAccess.reviewDisconnect(id: String = google.id): AccountPrompt.Disconnect {
@@ -54,6 +54,13 @@ private fun ModelAccountAccess.reviewDisconnect(id: String = google.id): Account
 
 class ModelAccountAccessTest {
     private val other = google.copy(id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    private val eligible =
+        other.copy(
+            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+            needsReconnect = false,
+            subscriptionResetSupported = true,
+            subscriptionResetCredits = 1,
+        )
     private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
     private val tokenSteps = ConcurrentLinkedQueue<suspend () -> Unit>()
@@ -131,8 +138,9 @@ class ModelAccountAccessTest {
             server.enqueue(grokSession())
             server.enqueueJson("""{"status":"cancelled"}""")
             access.connect(ModelAccountProvider.Grok, account.id)
+            val starting = access.prompt.value as AccountPrompt.Link
             access.awaitLink(LinkPhase.Waiting)
-            access.dismiss()
+            access.dismissLink(starting)
             runCurrent()
             server.expectPost(
                 "grok/device-auth/sessions",
@@ -192,30 +200,118 @@ class ModelAccountAccessTest {
         access.connect(ModelAccountProvider.ChatGPT, null)
         val result =
             access.prompt.first { it is AccountPrompt.Link && it.phase != LinkPhase.Starting }
-        assertEquals(
-            AccountPrompt.Link(ModelAccountProvider.ChatGPT, null, LinkPhase.UnsupportedRegion),
-            result,
-        )
+                as AccountPrompt.Link
+        assertEquals(LinkPhase.UnsupportedRegion, result.phase)
+        assertEquals(ModelAccountProvider.ChatGPT, result.provider)
+        assertNull(result.account)
+        assertNull(result.session)
     }
+
+    @Test
+    fun retiredSignInCannotSubmitToOrCancelAnotherAccount() = withAccess { server, access ->
+        access.refreshAccounts(google, other)
+        server.enqueue(googleSession("first"))
+        server.enqueueJson("""{"status":"cancelled"}""")
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        val old = access.awaitLink(LinkPhase.Waiting)
+        access.dismissLink(old)
+        runCurrent()
+        server.requireRequest("POST", "/api/model-providers/antigravity/device-auth/sessions")
+        server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"first"}""")
+
+        val disconnect = access.reviewDisconnect(other.id)
+        access.dismissLink(old)
+        assertSame(disconnect, access.prompt.value)
+        access.dismissDisconnect(disconnect)
+
+        server.enqueue(googleSession("second"))
+        access.connect(ModelAccountProvider.GoogleAi, other.id)
+        val current = access.awaitLink(LinkPhase.Waiting)
+        access.submit(old, "obsolete")
+        access.dismissLink(old)
+        runCurrent()
+        assertSame(current, access.prompt.value)
+        server.expectPost(
+            "antigravity/device-auth/sessions",
+            """{"mode":"reconnect","modelProviderId":"${other.id}"}""",
+        )
+
+        server.enqueueJson("""{"status":"complete","created":false}""")
+        access.submit(current, " valid ")
+        access.prompt.first { it == null }
+        server.expectPost(
+            "antigravity/device-auth/sessions/complete",
+            """{"sessionToken":"second","authorizationCode":"valid"}""",
+        )
+        assertEquals(4, server.requestCount)
+        assertEquals(listOf<String?>(null), changes)
+    }
+
+    @Test
+    fun closingAnOldSheetLeavesTheResetConfirmationIntact() = withAccess { server, access ->
+        access.refreshAccounts(google, eligible)
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        val old = access.prompt.value as AccountPrompt.Link
+        access.dismissLink(old)
+        access.requestReset(eligible.id)
+        val reset = access.prompt.value as AccountPrompt.Reset
+        access.dismissLink(old)
+        assertTrue(access.dismissReset(reset))
+        runCurrent()
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun retryRequiresTheCurrentAttemptEvenWhenBothStartsFailForTheSameAccount() =
+        withAccess { server, access ->
+            repeat(2) { server.enqueue(errorResponse("INVALID_REQUEST", "Rejected", 400)) }
+            access.connect(ModelAccountProvider.GoogleAi, google.id)
+            val old = access.awaitLink(LinkPhase.Failed)
+            access.restart(old)
+            val current = access.awaitLink(LinkPhase.Failed)
+            assertNotEquals(old, current)
+            access.restart(old)
+            access.dismissLink(old)
+            assertSame(current, access.prompt.value)
+
+            server.enqueue(googleSession())
+            access.restart(current)
+            val waiting = access.awaitLink(LinkPhase.Waiting)
+            access.restart(waiting)
+            access.submit(waiting, "  ")
+            runCurrent()
+            assertSame(waiting, access.prompt.value)
+            assertEquals(3, server.requestCount)
+
+            server.enqueue(errorResponse("INVALID_CODE", "Rejected", 400))
+            access.submit(waiting, "rejected")
+            val invalid = access.awaitLink(LinkPhase.InvalidCode)
+            assertSame(waiting.session, invalid.session)
+            access.restart(invalid)
+            assertSame(invalid, access.prompt.value)
+
+            server.enqueueJson("""{"status":"complete","created":false}""")
+            access.submit(invalid, "corrected")
+            access.prompt.first { it == null }
+            assertEquals(5, server.requestCount)
+            assertEquals(listOf<String?>(null), changes)
+        }
 
     @Test
     fun tokenResolvedAfterExpiryCannotSubmitTheCode() = withAccess { server, access ->
         server.enqueue(googleSession(expiresIn = 5))
         server.enqueueJson("""{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.GoogleAi, google.id)
-        access.awaitLink(LinkPhase.Waiting)
+        val link = access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()
         val token = CompletableDeferred<Unit>()
         tokenSteps.add { token.await() }
-        access.submit("old")
+        access.submit(link, "old")
         access.awaitLink(LinkPhase.Submitting)
         advanceTimeBy(5_000)
         token.complete(Unit)
         val expired = access.prompt.first { it !is AccountPrompt.Link || it.session == null }
-        assertEquals(
-            AccountPrompt.Link(ModelAccountProvider.GoogleAi, google, LinkPhase.Expired),
-            expired,
-        )
+        assertEquals(link.copy(phase = LinkPhase.Expired, session = null), expired)
         runCurrent()
         server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"g"}""")
         assertTrue(changes.isEmpty())
@@ -225,13 +321,18 @@ class ModelAccountAccessTest {
     fun retrySentBeforeExpiryCanStillConfirmAfterExpiry() = withAccess { server, access ->
         server.enqueue(googleSession(expiresIn = 5))
         access.connect(ModelAccountProvider.GoogleAi, google.id)
-        access.awaitLink(LinkPhase.Waiting)
+        val link = access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()
         val retry = CompletableDeferred<Unit>()
         tokenSteps.add { throw ApiFailure.Network(ConnectException()) }
         tokenSteps.add { retry.complete(Unit) }
-        access.submit("valid")
+        access.submit(link, "valid")
         retry.await()
+        val submitting = access.awaitLink(LinkPhase.Submitting)
+        access.dismissLink(link)
+        access.dismissLink(submitting)
+        access.restart(submitting)
+        assertSame(submitting, access.prompt.value)
         assertEquals(3_000L, testScheduler.currentTime)
         server.expectPost(
             "antigravity/device-auth/sessions/complete",
@@ -327,13 +428,6 @@ class ModelAccountAccessTest {
     fun retiredDisconnectCannotDismissResetOrCancelSignIn() = withAccess { server, access ->
         val old = access.reviewDisconnect()
         access.dismissDisconnect(old)
-        val eligible =
-            other.copy(
-                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                needsReconnect = false,
-                subscriptionResetSupported = true,
-                subscriptionResetCredits = 1,
-            )
         access.refreshAccounts(google, eligible)
         access.requestReset(eligible.id)
         val reset = access.prompt.value as AccountPrompt.Reset
@@ -348,7 +442,7 @@ class ModelAccountAccessTest {
         access.disconnect(old)
         access.dismissDisconnect(old)
         assertSame(link, access.prompt.value)
-        access.submit("valid")
+        access.submit(link, "valid")
         access.prompt.first { it == null }
         assertEquals(listOf<String?>(null), changes)
     }
@@ -445,8 +539,7 @@ internal class ModelAccountRefreshTest {
     private suspend fun TestCoroutineScheduler.reconnect(access: ModelAccountAccess) {
         withContext(Dispatchers.Main + this) {
             access.connect(ModelAccountProvider.GoogleAi, google.id)
-            access.awaitLink(LinkPhase.Waiting)
-            access.submit("code")
+            access.submit(access.awaitLink(LinkPhase.Waiting), "code")
             access.prompt.first { it == null }
         }
     }
