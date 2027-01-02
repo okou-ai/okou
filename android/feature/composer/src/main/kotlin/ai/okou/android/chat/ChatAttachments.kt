@@ -20,7 +20,6 @@ import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -357,53 +356,58 @@ internal suspend fun ContentResolver.resolveAttachmentMetadata(
 }
 
 /** The file becomes recoverable only after the entire bounded copy is committed. */
-internal suspend fun ContentResolver.stageChatAttachment(uri: Uri, file: File): Long =
-    stageChatAttachment(file) { openInputStream(uri) ?: throw AttachmentSourceUnavailable() }
-
-internal suspend fun stageChatAttachment(file: File, open: () -> InputStream): Long =
+internal suspend fun ContentResolver.stageChatAttachment(
+    metadata: ResolvedAttachmentMetadata,
+    file: File,
+): DraftChatAttachment =
     withContext(Dispatchers.IO) {
-        val directory = checkNotNull(file.parentFile)
-        val copying = directory.resolve("${file.name}.copy")
-        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory)
-            throw IOException("Cannot create attachment cache")
-        try {
-            val source =
-                try {
-                    open()
-                } catch (error: FileNotFoundException) {
-                    throw AttachmentSourceUnavailable(error)
-                } catch (error: SecurityException) {
-                    throw AttachmentSourceUnavailable(error)
-                } catch (error: IllegalArgumentException) {
-                    throw AttachmentSourceUnavailable(error)
-                }
-            val size = source.use { input ->
-                copying.outputStream().buffered().use { output ->
-                    var written = 0L
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read =
-                            try {
-                                input.read(buffer)
-                            } catch (error: IOException) {
-                                throw AttachmentSourceUnavailable(error)
-                            }
-                        if (read < 0) break
-                        written += read
-                        if (written > MaxChatAttachmentBytes) throw AttachmentTooLarge()
-                        output.write(buffer, 0, read)
-                    }
-                    written
-                }
-            }
-            currentCoroutineContext().ensureActive()
-            if (!copying.renameTo(file)) throw IOException("Cannot commit attachment staging")
-            size
-        } finally {
-            copying.delete()
-        }
+        val size = copyChatAttachment(metadata.source.uri, file)
+        finalizeStagedAttachment(metadata.attachment, file, size, metadata.sniffStagedImage)
     }
+
+private suspend fun ContentResolver.copyChatAttachment(uri: Uri, file: File): Long {
+    val directory = checkNotNull(file.parentFile)
+    val copying = directory.resolve("${file.name}.copy")
+    if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory)
+        throw IOException("Cannot create attachment cache")
+    return try {
+        val source =
+            try {
+                openInputStream(uri) ?: throw AttachmentSourceUnavailable()
+            } catch (error: FileNotFoundException) {
+                throw AttachmentSourceUnavailable(error)
+            } catch (error: SecurityException) {
+                throw AttachmentSourceUnavailable(error)
+            } catch (error: IllegalArgumentException) {
+                throw AttachmentSourceUnavailable(error)
+            }
+        val size = source.use { input ->
+            copying.outputStream().buffered().use { output ->
+                var written = 0L
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read =
+                        try {
+                            input.read(buffer)
+                        } catch (error: IOException) {
+                            throw AttachmentSourceUnavailable(error)
+                        }
+                    if (read < 0) break
+                    written += read
+                    if (written > MaxChatAttachmentBytes) throw AttachmentTooLarge()
+                    output.write(buffer, 0, read)
+                }
+                written
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        if (!copying.renameTo(file)) throw IOException("Cannot commit attachment staging")
+        size
+    } finally {
+        copying.delete()
+    }
+}
 
 internal fun cameraCaptureFilename(epochMillis: Long = System.currentTimeMillis()): String {
     val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(Date(epochMillis))

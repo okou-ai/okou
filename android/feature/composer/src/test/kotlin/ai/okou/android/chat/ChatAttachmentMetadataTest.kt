@@ -15,6 +15,36 @@ import org.robolectric.annotation.*
 @Config(qualifiers = "en-rUS")
 internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     @Test
+    fun freshUploadUsesCopiedBytesAndRetryRechecksTheLocalFile() = check { service, store, create ->
+        val sizes = mutableListOf<Long?>()
+        service.enableAttachments {
+            sizes += it.size
+            if (sizes.size == 1) throw networkError()
+        }
+        val composer = openIdle(create)
+        val authority = "com.external.attachment.size"
+        val uri = store.registerAttachment("notes.txt", "notes", authority)
+        registerStubProvider(authority, AttachmentMetadataProvider("text/plain", "notes.txt", 99L))
+        composer.addAttachments(existing.key, existing.key, listOf(uri))
+        val failed =
+            composer.uiState
+                .first {
+                    it.attachments(existing).singleOrNull()?.failure ==
+                        AttachmentFailure.UploadFailed
+                }
+                .attachments(existing)
+                .single()
+        assertEquals(5L, failed.size)
+
+        composer.attachmentFile(failed.key).writeText("new")
+        composer.retryAttachment(failed.key)
+        val uploaded =
+            composer.uiState.first { it.canSend(existing) }.attachments(existing).single()
+        assertEquals(listOf(5L, 3L), sizes)
+        assertEquals(3L, uploaded.size)
+    }
+
+    @Test
     fun mixedPickerResultsUploadOnlyExternalFilesAndRejectedReplacementsKeepTheDraft() =
         check { service, store, create ->
             val uploads = mutableListOf<String>()
