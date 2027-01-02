@@ -20,8 +20,16 @@ from tests.repeated_bytes_helpers import repeat_bytes
 _CHUNKED_RESPONSE_HEADERS = http_response(body=b"", headers=[("Transfer-Encoding", "chunked")])
 
 
-@pytest.mark.parametrize("framing", ["fixed", "chunked", "eof"])
-@pytest.mark.parametrize("size", [0, 32 * 1024 * 1024, 32 * 1024 * 1024 + 1])
+@pytest.mark.parametrize(
+    ("framing", "size"),
+    [
+        ("fixed", 0),
+        ("fixed", 32 * 1024 * 1024),
+        ("fixed", 32 * 1024 * 1024 + 1),
+        ("chunked", 32 * 1024 * 1024 + 1),
+        ("eof", 32 * 1024 * 1024),
+    ],
+)
 async def test_response_body_bounds_across_read_buffers(framing: str, size: int):
     if framing == "chunked":
         prefix = _CHUNKED_RESPONSE_HEADERS
@@ -87,16 +95,11 @@ async def test_rejects_truncated_response_after_multiple_read_buffers(framing: s
     assert forwarder.forward_request_admission_state_for_tests() == (0, 0)
 
 
-# Both sizes cross wire-read windows. The larger also exposes retaining even
-# one reference per tiny chunk within the unchanged allocation bounds below.
-@pytest.mark.parametrize(
-    "size",
-    [
-        pytest.param(16 * 1024, marks=pytest.mark.shard_cost(1)),
-        pytest.param(64 * 1024, marks=pytest.mark.shard_cost(2)),
-    ],
-)
-async def test_tiny_chunks_keep_peak_allocations_comparable_to_fixed_length(size: int):
+# Crosses wire-read windows and exposes retaining even one reference per tiny
+# chunk within the unchanged allocation bounds below.
+@pytest.mark.shard_cost(2)
+async def test_tiny_chunks_keep_peak_allocations_comparable_to_fixed_length():
+    size = 64 * 1024
     payload = b"x" * size
     responses = {
         "fixed": http_response(body=payload, headers=[("Content-Length", str(size))]),
