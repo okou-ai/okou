@@ -55,6 +55,7 @@ class LocalizedResourcesTest {
                 ConnectorsR.string.connector_name_skip,
                 CardsR.string.conversation_action_unavailable_title,
                 MediaR.string.artifact_find,
+                MediaR.string.result_loading_preview,
                 ArtifactsR.string.artifact_find_hint,
                 AuthenticatedWebR.string.authenticated_web_load_failed,
                 ConversationR.string.conversation_open_browser,
@@ -119,6 +120,15 @@ class LocalizedResourcesTest {
             assertEquals(prunedTag, englishPlayEnable, pruned.getString(playEnable))
             assertEquals(prunedTag, englishClerkSignUp, pruned.getString(clerkSignUp))
         }
+    }
+
+    @Test
+    fun imageStacksUseTheLocalizedImageCount() {
+        val images = MediaR.plurals.result_images
+        val english = resourcesFor("en-US")
+        assertEquals("1 image", english.getQuantityString(images, 1, 1))
+        assertEquals("2 images", english.getQuantityString(images, 2, 2))
+        assertEquals("2 张图片", resourcesFor("zh-Hans").getQuantityString(images, 2, 2))
     }
 
     @Test

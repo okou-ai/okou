@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.ChatCardHeader
@@ -15,7 +16,6 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -146,7 +146,7 @@ private fun RemainingPictures(
     open: () -> Unit,
 ) {
     val keys = remember(cards, turnKey) { cards.mapTo(mutableSetOf()) { it.turnFocusKey(turnKey) } }
-    val label = pluralStringResource(ConversationR.plurals.result_images, cards.size, cards.size)
+    val label = pluralStringResource(MediaR.plurals.result_images, cards.size, cards.size)
     var visible by remember { mutableStateOf(false) }
     OkouImageStack(
         cards.size,
