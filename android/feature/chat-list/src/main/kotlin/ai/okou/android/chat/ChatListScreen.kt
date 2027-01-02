@@ -477,8 +477,16 @@ fun ChatListScreen(
             remember(currentGroups, state.projects, swipingRows, exiting) {
                 groupsWithSwipeExits(currentGroupsByProjectId, state.projects, swipingRows, exiting)
             }
+    // Groups without metadata can change order on chat replay alone. A late header can then
+    // collapse its group without changing that order. Headers always precede unresolved groups.
     val projectLayout =
-        remember(state.projects) { ProjectLayout(state.projects.map { it.id }, archivedProjectIds) }
+        remember(groups, archivedProjectIds) {
+            ProjectLayout(
+                order = groups.map { it.projectId },
+                headerCount = groups.count { it.project != null },
+                archived = archivedProjectIds,
+            )
+        }
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
@@ -1543,7 +1551,11 @@ private suspend fun LazyListState.revealMovedProject(key: String, index: Int, pr
 
 private class PreviousProjects<T>(var value: T)
 
-private data class ProjectLayout(val order: List<String>, val archived: Set<String>)
+private data class ProjectLayout(
+    val order: List<String?>,
+    val headerCount: Int,
+    val archived: Set<String>,
+)
 
 private class RowsShownState {
     var shown = false

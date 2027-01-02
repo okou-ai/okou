@@ -214,6 +214,48 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     }
 
     @Test
+    fun scrolledChatStaysInPlaceWhenGroupsReorderBeforeTheirHeadersArrive() {
+        val design = confirmedProject("Design", "design")
+        val writingRows = List(80) { testConfirmedChat("writing-$it", projectId = "writing") }
+        val designRows = List(200) { testConfirmedChat("design-$it", projectId = design.id) }
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = writingRows + designRows,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Cache,
+                    projectList = ProjectListUiState(phase = ChatReadPhase.Loading),
+                ),
+            )
+        val list = LazyListState(firstVisibleItemIndex = 41, firstVisibleItemScrollOffset = 12)
+        compose.setOkouContent { TestChatListScreen(state, listState = list) }
+        val anchor = tag("chat_writing-40")
+        val bounds = anchor.displayedBounds()
+
+        // The most recent chat now belongs to Design. Its entire group comes first.
+        updateAndSettle {
+            state =
+                state.copy(
+                    threads = listOf(designRows.last()) + writingRows + designRows.dropLast(1),
+                    source = ChatListSource.Network,
+                )
+        }
+        assertEquals(41 + designRows.size, onIdle { list.firstVisibleItemIndex })
+        assertEquals(bounds, anchor.displayedBounds())
+
+        // The group order stays the same when the collapsed header and divider replace the rows.
+        updateAndSettle {
+            state =
+                state.copy(
+                    projectList =
+                        ProjectListUiState(rows = listOf(design), source = ChatListSource.Network),
+                )
+        }
+        assertEquals(43, onIdle { list.firstVisibleItemIndex })
+        assertEquals(bounds, anchor.displayedBounds())
+    }
+
+    @Test
     fun pendingAndConfirmedChildrenFollowLateProjectMetadataAndArchiveChanges() {
         val project = confirmedProject()
         val child = testConfirmedChat("child", "Child", projectId = project.id)
