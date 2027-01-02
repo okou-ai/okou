@@ -1176,7 +1176,7 @@ function registerConnectTools(
       "remote_list",
       routes.list,
       ["okou:remote:read"],
-      "List devices, online state, capabilities and effective grants. With actionId, return only that access request's status (pending, approved or denied).",
+      "List devices, online state, capabilities, effective grants, and Okou web links (urls) for opening live desktop, terminal, or agent sessions in the browser. Share the relevant urls as clickable links when the user wants to view, control, or take over a machine (append ?session=<id> to urls.terminal or ?session=<name> to urls.agentSessions for a specific okou-node session). With actionId, return only that access request's status (pending, approved or denied).",
       readAnnotations,
     ],
     [
