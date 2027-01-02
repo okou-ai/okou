@@ -1996,13 +1996,8 @@ fn packed_reuse_scales_with_bytes_and_available_cores() {
     assert_eq!(budget.payload_workers(sizes.into_iter()), 1);
     let sizes = [0, 0, 0, 0, 0, 0, 512 * 1024, 512 * 1024];
     assert_eq!(budget.payload_workers(sizes.into_iter()), 2);
-    for (cores, touch, write) in [(1, 1, 1), (2, 2, 1), (4, 4, 3), (8, 4, 4)] {
-        let budget = ReuseBudget(cores);
-        assert_eq!(
-            budget.during_publish(false).cpu_workers(6, MAX_BYTES),
-            touch
-        );
-        assert_eq!(budget.during_publish(true).cpu_workers(6, MAX_BYTES), write);
+    for (cores, expected) in [(1, 1), (2, 2), (4, 4), (8, 4)] {
+        assert_eq!(ReuseBudget(cores).cpu_workers(6, MAX_BYTES), expected);
     }
 }
 

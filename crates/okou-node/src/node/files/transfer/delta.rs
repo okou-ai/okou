@@ -457,21 +457,24 @@ impl Signature {
         let full_blocks = data.len() / bs;
         let tail_len = data.len() % bs;
         let total = full_blocks + usize::from(tail_len > 0);
-        // Hash the full contiguous slice once so BLAKE3 engages wide SIMD lanes
-        // instead of buffering one small block at a time.
-        let whole_digest = if include_whole_digest {
-            files::check_active(cancelled)?;
-            Some(digest_bytes(data))
-        } else {
-            None
-        };
         let mut blocks = Vec::with_capacity(total);
-        for chunk in data.chunks(bs) {
+        // `bs` is a power of two >= 1 KiB, so `bs.max(64 KiB)` is an exact multiple
+        // of `bs` that keeps each region hot in L2 across BLAKE3 and block hashing
+        // while preserving wide BLAKE3 SIMD lanes.
+        let region_len = bs.max(64 * 1024);
+        let mut whole_hasher = include_whole_digest.then(blake3::Hasher::new);
+        for region in data.chunks(region_len) {
             files::check_active(cancelled)?;
-            blocks.push(BlockSig {
-                weak: RollingHash::compute(chunk).value(),
-                strong: strong_hash(chunk),
-            });
+            if let Some(hasher) = &mut whole_hasher {
+                hasher.update(region);
+            }
+            for chunk in region.chunks(bs) {
+                files::check_active(cancelled)?;
+                blocks.push(BlockSig {
+                    weak: RollingHash::compute(chunk).value(),
+                    strong: strong_hash(chunk),
+                });
+            }
         }
         Ok(Self::Blocks(BlockTable {
             basis_size,
@@ -479,7 +482,7 @@ impl Signature {
             full_blocks,
             tail_len,
             blocks,
-            whole_digest,
+            whole_digest: whole_hasher.map(finish_digest),
         }))
     }
 
@@ -1625,6 +1628,8 @@ fn compress_delta_chunk(
 
 enum BufferedBasis<'a, F> {
     Slice(&'a [u8]),
+    #[cfg(not(target_os = "android"))]
+    InPlace,
     LazyFile {
         open: F,
         file: Option<fs::File>,
@@ -1664,11 +1669,12 @@ where
                 }
                 let len_usize = usize::try_from(len)
                     .map_err(|_| Error::BadRequest("Delta block length overflow"))?;
-                let out_slice = dst
-                    .get_mut(written..written + len_usize)
-                    .ok_or_else(|| Error::Internal("Delta output buffer unavailable".into()))?;
                 match &mut basis {
                     BufferedBasis::Slice(bytes) => {
+                        let out_slice =
+                            dst.get_mut(written..written + len_usize).ok_or_else(|| {
+                                Error::Internal("Delta output buffer unavailable".into())
+                            })?;
                         let start_idx = usize::try_from(offset)
                             .map_err(|_| Error::BadRequest("Delta block offset overflow"))?;
                         let end_idx = start_idx
@@ -1679,7 +1685,19 @@ where
                             .ok_or(Error::BadRequest("Delta block reference out of bounds"))?;
                         out_slice.copy_from_slice(src);
                     }
+                    #[cfg(not(target_os = "android"))]
+                    BufferedBasis::InPlace => {
+                        if offset != written as u64 {
+                            return Err(Error::Internal(
+                                "Non-in-place delta passed to in-place applier".into(),
+                            ));
+                        }
+                    }
                     BufferedBasis::LazyFile { open, file, pos } => {
+                        let out_slice =
+                            dst.get_mut(written..written + len_usize).ok_or_else(|| {
+                                Error::Internal("Delta output buffer unavailable".into())
+                            })?;
                         let basis_file = match file {
                             Some(file) => file,
                             None => file.insert(open()?),
@@ -1723,8 +1741,91 @@ where
     }
     match basis {
         BufferedBasis::Slice(_) => Ok(None),
+        #[cfg(not(target_os = "android"))]
+        BufferedBasis::InPlace => Ok(None),
         BufferedBasis::LazyFile { file, .. } => Ok(file),
     }
+}
+
+/// Return `true` when every `OP_COPY_BLOCKS` instruction copies from the exact
+/// offset it writes to and the op stream reconstructs `target_len` valid bytes.
+/// Malformed streams return `false` so the standard apply path reports canonical errors.
+#[cfg(not(target_os = "android"))]
+pub(super) fn is_in_place_delta(mut ops: &[u8], sig: &Signature, target_len: usize) -> bool {
+    let expected_size = target_len as u64;
+    let mut written = 0u64;
+    while !ops.is_empty() {
+        let Ok(tag_bytes) = take_bytes(&mut ops, 1) else {
+            return false;
+        };
+        let Some(&tag) = tag_bytes.first() else {
+            return false;
+        };
+        match tag {
+            OP_COPY_BLOCKS => {
+                let Ok(args) = take_bytes(&mut ops, 8) else {
+                    return false;
+                };
+                let (Ok(start), Ok(count)) = (read_u32_be(args, 0), read_u32_be(args, 4)) else {
+                    return false;
+                };
+                let Ok((offset, len)) = sig.block_range(start, count) else {
+                    return false;
+                };
+                if offset != written {
+                    return false;
+                }
+                let Some(new_len) = written.checked_add(len) else {
+                    return false;
+                };
+                if new_len > expected_size {
+                    return false;
+                }
+                written = new_len;
+            }
+            OP_LITERAL => {
+                let Ok(len_bytes) = take_bytes(&mut ops, 4) else {
+                    return false;
+                };
+                let Ok(len) = read_u32_be(len_bytes, 0) else {
+                    return false;
+                };
+                let len_usize = len as usize;
+                if len_usize == 0 || len_usize > MAX_LITERAL_OP {
+                    return false;
+                }
+                let Some(new_len) = written.checked_add(u64::from(len)) else {
+                    return false;
+                };
+                if new_len > expected_size || take_bytes(&mut ops, len_usize).is_err() {
+                    return false;
+                }
+                written = new_len;
+            }
+            _ => return false,
+        }
+    }
+    written == expected_size
+}
+
+/// Apply an in-place delta directly over `dst` (which already holds the verified
+/// basis bytes at identical offsets), writing only literal spans and verifying
+/// exact reconstructed length and 32-byte BLAKE3 digest.
+#[cfg(not(target_os = "android"))]
+pub(super) fn apply_in_place_slice(
+    ops: &[u8],
+    sig: &Signature,
+    dst: &mut [u8],
+    expected_digest: &[u8; DIGEST_LEN],
+) -> files::Result<()> {
+    apply_buffered_slice_core::<fn() -> files::Result<fs::File>>(
+        ops,
+        sig,
+        BufferedBasis::InPlace,
+        dst,
+        expected_digest,
+    )?;
+    Ok(())
 }
 
 /// Apply delta ops directly into an exact-length output slice against an in-memory
@@ -3091,5 +3192,85 @@ mod tests {
             r_res,
             Ok(SignatureOrReceipt::Failure(msg)) if msg.contains("version_mismatch")
         ));
+    }
+
+    #[test]
+    fn from_slice_matches_from_reader_across_super_chunk_boundaries() {
+        let cancelled = CancellationToken::new();
+        for len in [
+            0usize,
+            100,
+            4095,
+            4096,
+            65_536,
+            65_537,
+            131_072 + 13,
+            1_200_000,
+        ] {
+            let data = deterministic_bytes(len, (len % 97) as u8 + 1);
+            for include_whole_digest in [false, true] {
+                let from_slice =
+                    Signature::from_slice(&data, include_whole_digest, &cancelled).unwrap();
+                let mut cursor = io::Cursor::new(&data);
+                let from_reader = Signature::from_reader(
+                    &mut cursor,
+                    len as u64,
+                    include_whole_digest,
+                    &cancelled,
+                )
+                .unwrap();
+                let mut raw_slice = Vec::new();
+                let mut raw_reader = Vec::new();
+                from_slice.encode_into(&mut raw_slice);
+                from_reader.encode_into(&mut raw_reader);
+                assert_eq!(
+                    raw_slice, raw_reader,
+                    "len={len} include_whole_digest={include_whole_digest}"
+                );
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn in_place_delta_detection_and_application() {
+        let cancelled = CancellationToken::new();
+        let basis = deterministic_bytes(150 * 1024, 17);
+        let sig = Signature::from_slice(&basis, true, &cancelled).unwrap();
+
+        // In-place 2-byte edit keeps all copied blocks at identical offsets.
+        let mut edited = basis.clone();
+        edited[0] ^= 0x55;
+        edited[75 * 1024] ^= 0xAA;
+        let (ops, digest) = encode_slice(&edited, sig.clone());
+        assert!(is_in_place_delta(&ops, &sig, edited.len()));
+        let mut buf = basis.clone();
+        apply_in_place_slice(&ops, &sig, &mut buf, &digest).unwrap();
+        assert_eq!(buf, edited);
+
+        // Digest mismatch fails cleanly.
+        let mut bad_digest = digest;
+        bad_digest[0] ^= 1;
+        let mut buf = basis.clone();
+        assert!(matches!(
+            apply_in_place_slice(&ops, &sig, &mut buf, &bad_digest),
+            Err(Error::BadRequest("Reconstructed file digest mismatch"))
+        ));
+
+        // Shifted insertion is rejected by is_in_place_delta so caller uses out_slab.
+        let mut shifted = Vec::with_capacity(basis.len() + 7);
+        shifted.extend_from_slice(b"prefix!");
+        shifted.extend_from_slice(&basis);
+        let (shifted_ops, _) = encode_slice(&shifted, sig.clone());
+        assert!(!is_in_place_delta(&shifted_ops, &sig, shifted.len()));
+
+        // Malformed or truncated op streams return false instead of panicking.
+        assert!(!is_in_place_delta(
+            &ops[..ops.len() - 1],
+            &sig,
+            edited.len()
+        ));
+        assert!(!is_in_place_delta(&[0xFF], &sig, edited.len()));
+        assert!(!is_in_place_delta(&ops, &sig, edited.len() + 1));
     }
 }
