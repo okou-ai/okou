@@ -5696,6 +5696,7 @@
         "label": "Uso de assinaturas",
         "limitReached": "Limite atingido",
         "lowUsage": "Uso de assinaturas: menos de 20% restante",
+        "manage": "Gerenciar assinaturas",
         "modelWeeklyLimit": "Limite semanal de {{model}}",
         "monthlyLimit": "Limite mensal",
         "resetTimeUnavailable": "Horário de redefinição indisponível",

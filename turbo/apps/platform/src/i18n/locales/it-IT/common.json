@@ -5696,6 +5696,7 @@
         "label": "Utilizzo degli abbonamenti",
         "limitReached": "Limite raggiunto",
         "lowUsage": "Utilizzo degli abbonamenti: meno del 20% rimanente",
+        "manage": "Gestisci abbonamenti",
         "modelWeeklyLimit": "Limite settimanale {{model}}",
         "monthlyLimit": "Limite mensile",
         "resetTimeUnavailable": "Orario del ripristino non disponibile",
