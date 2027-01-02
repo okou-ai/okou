@@ -1,3 +1,4 @@
+// Temporary runtime performance preview for 2027-01-02. No runtime change.
 import { createStore } from "ccstate";
 import { tracing } from "cloudflare:workers";
 import type {
