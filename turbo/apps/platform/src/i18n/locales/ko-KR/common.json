@@ -5626,6 +5626,7 @@
         "label": "구독 사용량",
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
+        "manage": "구독 관리",
         "modelWeeklyLimit": "{{model}} 주간 한도",
         "monthlyLimit": "월간 한도",
         "resetTimeUnavailable": "초기화 시간을 확인할 수 없습니다",

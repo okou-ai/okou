@@ -5696,6 +5696,7 @@
         "label": "Utilisation des abonnements",
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
+        "manage": "Gérer les abonnements",
         "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
         "monthlyLimit": "Limite mensuelle",
         "resetTimeUnavailable": "Heure de réinitialisation indisponible",

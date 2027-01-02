@@ -5649,6 +5649,7 @@
         "label": "Subscription usage",
         "limitReached": "Limit reached",
         "lowUsage": "Subscription usage: less than 20% remaining",
+        "manage": "Manage subscriptions",
         "modelWeeklyLimit": "{{model}} weekly limit",
         "monthlyLimit": "Monthly limit",
         "resetTimeUnavailable": "Reset time unavailable",

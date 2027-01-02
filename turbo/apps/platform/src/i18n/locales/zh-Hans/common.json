@@ -5626,6 +5626,7 @@
         "label": "订阅用量",
         "limitReached": "额度已用尽",
         "lowUsage": "订阅用量：剩余额度低于 20%",
+        "manage": "管理订阅",
         "modelWeeklyLimit": "{{model}} 每周额度",
         "monthlyLimit": "每月额度",
         "resetTimeUnavailable": "暂时无法获取重置时间",

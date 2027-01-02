@@ -48,19 +48,23 @@ export function SubscriptionUsageRing({
             compact ? "absolute inset-0 size-6!" : "absolute inset-0 size-8!"
           }
         >
-          {rows.map((row, index) => {
-            return (
-              <UsageArc
-                key={row.type}
-                rotation={segment ? (index * 360) / rows.length : undefined}
-                path={
-                  segment ??
-                  (single ? FULL_ARC : index === 0 ? LEFT_ARC : RIGHT_ARC)
-                }
-                remaining={row.remainingPercent}
-              />
-            );
-          })}
+          {rows.length === 0 ? (
+            <UsageArc path={FULL_ARC} remaining={null} />
+          ) : (
+            rows.map((row, index) => {
+              return (
+                <UsageArc
+                  key={row.type}
+                  rotation={segment ? (index * 360) / rows.length : undefined}
+                  path={
+                    segment ??
+                    (single ? FULL_ARC : index === 0 ? LEFT_ARC : RIGHT_ARC)
+                  }
+                  remaining={row.remainingPercent}
+                />
+              );
+            })
+          )}
         </svg>
         {single ? (
           <ProviderIcon type={single.type} size={compact ? 12 : 14} />
@@ -74,35 +78,37 @@ export function SubscriptionUsageRing({
           />
         )}
       </span>
-      <span id="sidebar-subscription-ring-summary" className="sr-only">
-        {rows
-          .map((row) => {
-            const { label, remainingPercent: remaining } = row;
-            const value =
-              remaining === 0
-                ? t(($) => {
-                    return $.settings.accountMenu.subscriptions.limitReached;
-                  })
-                : remaining === null
-                  ? row.unavailableReason === "resetPassed"
-                    ? t(($) => {
-                        return $.settings.models.usage.resetTimePassedTitle;
-                      })
-                    : t(($) => {
-                        return $.chat.subscriptionReset.unknown;
-                      })
-                  : t(
-                      ($) => {
-                        return $.settings.models.personal.status.left;
-                      },
-                      {
-                        percent: percentFormat.format(remaining / 100),
-                      },
-                    );
-            return `${label}: ${value}`;
-          })
-          .join("; ")}
-      </span>
+      {rows.length > 0 && (
+        <span id="sidebar-subscription-ring-summary" className="sr-only">
+          {rows
+            .map((row) => {
+              const { label, remainingPercent: remaining } = row;
+              const value =
+                remaining === 0
+                  ? t(($) => {
+                      return $.settings.accountMenu.subscriptions.limitReached;
+                    })
+                  : remaining === null
+                    ? row.unavailableReason === "resetPassed"
+                      ? t(($) => {
+                          return $.settings.models.usage.resetTimePassedTitle;
+                        })
+                      : t(($) => {
+                          return $.chat.subscriptionReset.unknown;
+                        })
+                    : t(
+                        ($) => {
+                          return $.settings.models.personal.status.left;
+                        },
+                        {
+                          percent: percentFormat.format(remaining / 100),
+                        },
+                      );
+              return `${label}: ${value}`;
+            })
+            .join("; ")}
+        </span>
+      )}
     </>
   );
 }

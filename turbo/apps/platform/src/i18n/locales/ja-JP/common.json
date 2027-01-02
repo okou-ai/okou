@@ -5626,6 +5626,7 @@
         "label": "サブスクリプションの使用状況",
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
+        "manage": "サブスクリプションを管理",
         "modelWeeklyLimit": "{{model}} 週間上限",
         "monthlyLimit": "月間上限",
         "resetTimeUnavailable": "リセット時刻を取得できません",

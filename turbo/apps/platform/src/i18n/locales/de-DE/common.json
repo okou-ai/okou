@@ -5649,6 +5649,7 @@
         "label": "Abonnementnutzung",
         "limitReached": "Limit erreicht",
         "lowUsage": "Abonnementnutzung: weniger als 20 % verbleibend",
+        "manage": "Abonnements verwalten",
         "modelWeeklyLimit": "{{model}} Wochenlimit",
         "monthlyLimit": "Monatslimit",
         "resetTimeUnavailable": "Zeitpunkt des Resets unbekannt",

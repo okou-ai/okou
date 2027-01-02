@@ -24,7 +24,8 @@ import {
 import { grokAccount } from "./personal-account-settings-fixtures.ts";
 const context = testContext();
 const ordinary = "Subscription usage",
-  low = "Subscription usage: less than 20% remaining";
+  low = "Subscription usage: less than 20% remaining",
+  manage = "Manage subscriptions";
 const timestamp = "2026-03-10T04:48:00Z";
 function quota(
   remaining: number | null,
@@ -963,7 +964,14 @@ test("The single sidebar keeps the subscription ring beside the user and billing
     throw new Error("Expected sidebar footer");
   }
   await started.promise;
-  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user, mcp]);
+  const placeholder = await action(manage, footer);
+  expect(placeholder).toHaveAttribute("aria-haspopup", "dialog");
+  expect(placeholder).not.toHaveAttribute("aria-describedby");
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([
+    user,
+    mcp,
+    placeholder,
+  ]);
 
   release.resolve();
   const ring = await action(ordinary);
@@ -974,4 +982,80 @@ test("The single sidebar keeps the subscription ring beside the user and billing
   await expect(
     within(panel).findByText("ChatGPT"),
   ).resolves.toBeInTheDocument();
+});
+
+test("An unconnected sidebar subscription ring keeps its slot and opens model settings directly", async () => {
+  context.mocks.data.personalModelProviders([]);
+  await setupPage({
+    context,
+    path: "/workflows?sb_type=devices",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+    auth: {
+      user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
+    },
+  });
+  const userButton = await action("Robin");
+  const mcp = await action("Connect MCP");
+  const footer = userButton.closest("footer");
+  if (!footer) {
+    throw new Error("Expected sidebar footer");
+  }
+  const manageButton = await action(manage, footer);
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([
+    userButton,
+    mcp,
+    manageButton,
+  ]);
+  expect(manageButton).toHaveAttribute("aria-haspopup", "dialog");
+  expect(manageButton).not.toHaveAttribute("aria-describedby");
+  expect(
+    document.getElementById("sidebar-subscription-ring-summary"),
+  ).toBeNull();
+
+  const user = userEvent.setup({ delay: null });
+  manageButton.focus();
+  await user.keyboard("{Enter}");
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText("Use more models");
+  expect(screen.queryByRole("dialog", { name: ordinary })).toBeNull();
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    expect(manageButton).toHaveFocus();
+  });
+
+  click(manageButton);
+  const reopened = await screen.findByRole("dialog", { name: "Settings" });
+  await within(reopened).findByText("Use more models");
+});
+
+test("The collapsed rail renders the placeholder subscription ring and opens model settings while usage loads", async () => {
+  const started = context.mocks.deferred<void>();
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(
+    personalModelProvidersMainContract.list,
+    async ({ respond }) => {
+      if (!started.settled()) {
+        started.resolve();
+      }
+      await pending.promise;
+      return respond(200, { modelProviders: [] });
+    },
+  );
+  await visit();
+  await started.promise;
+
+  const rail = await screen.findByTestId("labeled-nav-rail");
+  const manageButton = await action(manage, rail);
+  const accountButton = await action("Robin", rail);
+  expect(manageButton).toAppearBefore(accountButton);
+  expect(manageButton).not.toHaveAttribute("aria-describedby");
+
+  click(manageButton);
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText("Use more models");
+  pending.resolve();
 });
