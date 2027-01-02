@@ -597,6 +597,41 @@ fn codex_requires_a_self_contained_compacting_turn() {
     }
 }
 
+#[test]
+fn grok_exports_the_whole_conversation_or_skips_it() {
+    let session = SessionSource::Grok(GROK_ID.into());
+    // Guest capture from Grok 1.0.122 with the UUID and tool paths normalized.
+    // Both Runs used prompt_index 0. The second still depended on the first.
+    let history = include_str!("grok-session.jsonl");
+    let bytes = history.as_bytes();
+    for limit in [bytes.len() + 1, bytes.len()] {
+        assert_eq!(pack(&session, bytes, limit).unwrap(), bytes);
+    }
+    skipped(&session, bytes, bytes.len() - 1);
+
+    let mut lines = history.split_inclusive('\n');
+    let header = lines.next().unwrap();
+    let first: String = lines.by_ref().take(2).collect();
+    let latest: String = lines.collect();
+    // A summary tag between turns does not reset earlier history on resume.
+    let marker = json!({"type":"user","synthetic_reason":"compaction_meta",
+        "content":[{"type":"text","text":"summary"}]});
+    let tagged = format!("{header}{first}{marker}\n{latest}");
+    skipped(&session, tagged.as_bytes(), tagged.len() - 1);
+
+    // The suffix validates in isolation, but it loses an active exchange.
+    let suffix = format!("{header}{latest}").into_bytes();
+    assert_eq!(pack(&session, &suffix, suffix.len()).unwrap(), suffix);
+    skipped(&session, bytes, suffix.len());
+    skipped(&session, bytes, suffix.len() - 1);
+
+    let incomplete = history.replacen("read-warm-0", "unmatched", 1);
+    assert!(matches!(
+        pack(&session, incomplete.as_bytes(), incomplete.len() - 1),
+        Err(SessionArchiveError::Invalid(_))
+    ));
+}
+
 fn pi_session() -> SessionSource {
     SessionSource::Pi {
         id: PI_ID.to_owned(),

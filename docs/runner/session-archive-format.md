@@ -115,8 +115,12 @@ emitting archive bytes.
 - Codex retains the canonical header, the entire turn containing the latest
   native replacement history and all subsequent records. Native zstd rollouts
   are decoded and re-encoded as streams.
-- Grok has no validated standalone cut point. An oversized transcript skips
-  export and the next cold start can recover from the Thread.
+- Grok rewrites its native history on compaction. The summary falls outside
+  the managed transcript, which starts at the first indexed prompt.
+  `prompt_index` can repeat across Runs, and a `compaction_meta` user record
+  does not reset earlier history on resume. Even a complete turn with all its
+  tool results can lose active context if exported alone. Skip oversized
+  transcripts so a cold miss can recover from the Thread.
 - Pi v3 retains the active branch from the latest compaction's first kept
   entry, carrying forward model, thinking and name state. A cut that loses
   extension data, labels or required targets is ineligible.
