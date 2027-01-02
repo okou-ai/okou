@@ -379,33 +379,21 @@ fun ConversationRoute(
             val artifactCards = artifacts != null
             val inlineImages = artifacts?.hasInlineImages == true
             val markdownTimeFormat = rememberMarkdownTimeFormat()
-            // A fixed suggestion can contradict a preview the reader can still change.
-            val hasOptions =
-                remember(
-                    candidate,
+            val rendering =
+                ReplyRendering(
                     rowActionContext,
                     interactiveLinks,
+                    codeReading != null,
                     artifactCards,
                     inlineImages,
                     markdownTimeFormat,
                     artifacts?.parser,
                     externalActions,
-                ) {
-                    candidate?.replies?.any {
-                        it.hasOptionsCard(
-                            rowActionContext,
-                            interactiveLinks = interactiveLinks,
-                            artifactCards = artifactCards,
-                            inlineImages = inlineImages,
-                            timeFormat = markdownTimeFormat,
-                            artifactParser = artifacts?.parser,
-                            externalActions = externalActions,
-                        )
-                    } == true
-                }
-            val followupKey = candidate?.followupKey.takeUnless { hasOptions }
+                )
+            val hasOptions = rememberHasOptions(candidate, rendering)
+            val followupKey = candidate?.followupKey.takeIf { hasOptions == false }
             LaunchedWhenInteractive(visit, followupKey, hasOptions) {
-                if (hasOptions) visit?.clearFollowup() else visit?.showFollowup(followupKey)
+                if (hasOptions == true) visit?.clearFollowup() else visit?.showFollowup(followupKey)
             }
             // A cached transcript can be laid out before the foreground read visit attaches.
             val followupResult =
@@ -604,19 +592,34 @@ fun ConversationRoute(
                             pendingFind != null && foundIndex < 0 ||
                                 restoredAnchor != null && restoredIndex < 0
                     }
+                val openingRow =
+                    when {
+                        transcriptShown ||
+                            positioned ||
+                            missing ||
+                            shareVisit != null ||
+                            restored == null -> null
+                        pendingFind != null && foundIndex >= 0 -> timeline[foundIndex]
+                        restoredIndex >= 0 -> timeline[restoredIndex]
+                        else -> timeline.firstOrNull { it is ConversationMessage }
+                    }
+                val preparingReply =
+                    preparingOpeningReply(openingRow as? ConversationMessage, rendering)
                 val canPosition =
                     restored != null &&
                         !positioned &&
+                        !preparingReply &&
                         !waitingForAnchor &&
                         !opening.waitingForTarget &&
                         (hasContent || missing)
                 val showTimeline =
-                    !hasContent ||
-                        missing ||
-                        pendingFind != null ||
-                        transcriptShown ||
-                        positioned ||
-                        restored != null
+                    !preparingReply &&
+                        (!hasContent ||
+                            missing ||
+                            pendingFind != null ||
+                            transcriptShown ||
+                            positioned ||
+                            restored != null)
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
                 val ratingModel =
                     model.responseFeedback?.takeIf {

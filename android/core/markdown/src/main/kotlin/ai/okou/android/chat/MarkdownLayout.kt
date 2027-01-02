@@ -13,9 +13,7 @@ import kotlinx.coroutines.withContext
 
 private data class MarkdownLayoutRequest<Input, Layout>(
     val input: Input,
-    val render: (Input) -> Layout,
-    val lookup: ((Input) -> Layout?)?,
-    val store: ((Input, Layout) -> Unit)?,
+    val update: suspend (Input) -> Layout,
 )
 
 /** The first layout is needed during composition. Later updates can reuse its geometry. */
@@ -24,45 +22,29 @@ fun <Input, Layout> rememberMarkdownLayout(
     input: Input,
     beforeUpdate: (() -> Unit)? = null,
     render: (Input) -> Layout,
-): Layout = rememberCurrentMarkdownLayout(input, beforeUpdate, render = render).first
+): Layout =
+    rememberCurrentMarkdownLayout(input, beforeUpdate, initial = render) { next ->
+            withContext(Dispatchers.Default) { render(next) }
+        }
+        .first
 
 @Composable
 fun <Input, Layout> rememberCurrentMarkdownLayout(
     input: Input,
     beforeUpdate: (() -> Unit)? = null,
-    lookup: ((Input) -> Layout?)? = null,
-    store: ((Input, Layout) -> Unit)? = null,
-    render: (Input) -> Layout,
+    initial: (Input) -> Layout,
+    update: suspend (Input) -> Layout,
 ): Pair<Layout, Boolean> {
-    var rendered by remember {
-        val cached = lookup?.invoke(input)
-        val initial =
-            if (cached != null) {
-                cached
-            } else {
-                val parsed = render(input)
-                store?.invoke(input, parsed)
-                parsed
-            }
-        mutableStateOf(input to initial)
-    }
+    var rendered by remember { mutableStateOf(input to initial(input)) }
     val onBeforeUpdate by rememberUpdatedState(beforeUpdate)
-    val latest by rememberUpdatedState(MarkdownLayoutRequest(input, render, lookup, store))
+    val latest by rememberUpdatedState(MarkdownLayoutRequest(input, update))
     LaunchedEffect(Unit) {
         // A parse that has started always lands, then the newest input is next. Cancelling it for
         // each streamed update would hold the reply still until the stream paused.
         snapshotFlow { latest }
-            .collect { (next, renderNext, lookupNext, storeNext) ->
+            .collect { (next, updateNext) ->
                 if (rendered.first == next) return@collect
-                val cached = lookupNext?.invoke(next)
-                val layout =
-                    if (cached != null) {
-                        cached
-                    } else {
-                        val parsed = withContext(Dispatchers.Default) { renderNext(next) }
-                        storeNext?.invoke(next, parsed)
-                        parsed
-                    }
+                val layout = updateNext(next)
                 onBeforeUpdate?.invoke()
                 rendered = next to layout
             }

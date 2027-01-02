@@ -134,8 +134,11 @@ same position if a background refresh fails. Keep the failure silent when a
 sheet opens or closes. Show delivery failures on the affected message.
 
 - **Android** opens directly at the saved message and offset when the history
-  and reading position are ready. Otherwise show the static chat skeleton
-  immediately, including the avatar placeholders when enabled. The shared
+  and reading position are ready. While preparing a long opening reply for
+  the first time, keep the chat skeleton in place until the formatted reply
+  can open at the right offset. Never replace a visible reply with a skeleton
+  during an update. Show the static chat skeleton immediately when needed,
+  including the avatar placeholders when enabled. The shared
   first-read delay applies only to the shimmer. Replace the skeleton as soon
   as the chat is ready. Restore positions per account and workspace. Open at
   latest when no position remains or after reaching the end. Center a fitting
@@ -487,7 +490,9 @@ them cleared on reopening.
   Check that the text stays put while paused and follows arrivals at the end.
 - On Android, reopen a ready chat at the end and partway through. Check that
   the first view is in place. On a slow open, check the transition from static
-  placeholders to shimmer and then to messages.
+  placeholders to shimmer and then to messages. Check a long formatted reply
+  on first open and return. Switch chats or revoke access during preparation
+  and check that no previous reply or suggestion appears.
 - Compare a saved position, a Find hit, and a live reply. Check jump labels,
   unavailable hits, access loss, and `Mark as unread` behavior across platforms.
 - In a non-English chat, compare the visible and spoken status from queueing

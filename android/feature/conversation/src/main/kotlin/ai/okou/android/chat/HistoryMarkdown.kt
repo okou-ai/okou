@@ -9,8 +9,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -18,6 +20,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.LinkReferenceDefinition
@@ -121,36 +128,12 @@ private fun conversationParseHooks(
     )
 }
 
-fun HistoryMessage.hasOptionsCard(
-    context: ConversationActionContext,
-    interactiveLinks: Boolean = true,
-    artifactCards: Boolean = true,
-    inlineImages: Boolean = true,
-    timeFormat: MarkdownTimeFormat? = null,
-    artifactParser: ConversationArtifactParser? = null,
-    externalActions: ConversationExternalActions? = null,
-): Boolean {
-    // CommonMark can decode numeric character references in a link destination or fence info.
-    if (
-        blocks.none {
-            it.kind == HistoryBlockKind.Text && ("options" in it.text || "&#" in it.text)
-        }
-    )
-        return false
-    // An inline image or localized time can consume a link in its description.
-    return ReplyMarkdown(
-            blocks,
-            interactiveLinks,
-            requireUrlTerminator = streaming,
-            actionContext = context,
-            timeFormat = timeFormat,
-            artifactCards = artifactCards,
-            inlineImages = inlineImages,
-            messageId = id,
-            artifactParser = artifactParser,
-            externalActions = externalActions,
-        )
-        .hasOptionsCard()
+private fun HistoryMessage.mayHaveOptions(): Boolean = blocks.any { block ->
+    if (block.kind != HistoryBlockKind.Text) return@any false
+    val text = block.text
+    // CommonMark can decode a numeric entity in either the path or the fence info.
+    "&#" in text ||
+        ("options" in text && ('/' in text || '&' in text || "```" in text || "~~~" in text))
 }
 
 fun imageFocusKey(messageBlock: String, path: String, source: String?): String =
@@ -323,6 +306,7 @@ fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdow
 
 private const val DefaultReplyMarkdownCacheEntries = 128
 private const val DefaultReplyMarkdownCacheChars = 512 * 1024
+private const val LargeReplyChars = 4096L
 
 @Stable
 class ReplyMarkdownCache(
@@ -364,6 +348,39 @@ class ReplyMarkdownCache(
     private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
     private var totalSourceChars = 0L
 
+    // Only the opening, row and follow-up effects on Main coordinate pending parses.
+    private val pending = mutableMapOf<Key, Job>()
+
+    internal fun canPrepare(key: Key): Boolean =
+        isCacheable(key, key.threadId) &&
+            key.estimatedSourceChars() in LargeReplyChars..maxSourceChars.toLong()
+
+    internal suspend fun load(
+        key: Key,
+        threadId: String? = key.threadId,
+        parse: () -> ReplyMarkdown,
+    ): ReplyMarkdown {
+        if (!isCacheable(key, threadId)) return withContext(Dispatchers.Default) { parse() }
+        return coroutineScope {
+            // If the first reader disappears, a remaining reader takes over after cancellation.
+            while (true) {
+                get(key, threadId)?.let {
+                    return@coroutineScope it
+                }
+                val other = pending[key] ?: break
+                other.join()
+            }
+            pending[key] = coroutineContext.job
+            try {
+                val layout = withContext(Dispatchers.Default) { parse() }
+                if (pending[key] === coroutineContext.job) put(key, layout, threadId)
+                layout
+            } finally {
+                pending.remove(key, coroutineContext.job)
+            }
+        }
+    }
+
     fun get(key: Key, threadId: String? = key.threadId): ReplyMarkdown? {
         val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
         if (!isCacheable(key, ownerThreadId)) return null
@@ -395,6 +412,7 @@ class ReplyMarkdownCache(
 
     fun evictThreads(threadIds: Set<String>) {
         if (threadIds.isEmpty()) return
+        pending.keys.removeAll { it.threadId == null || it.threadId in threadIds }
         synchronized(lock) {
             val iterator = entries.entries.iterator()
             while (iterator.hasNext()) {
@@ -408,6 +426,7 @@ class ReplyMarkdownCache(
     }
 
     fun clear() {
+        pending.clear()
         synchronized(lock) {
             entries.clear()
             totalSourceChars = 0L
@@ -459,6 +478,156 @@ private class EarlierReplyArtifactsMemo {
     }
 }
 
+private fun ReplyMarkdownCache.Key.render(
+    parser: ConversationArtifactParser?,
+    actions: ConversationExternalActions?,
+    memo: EarlierReplyArtifactsMemo? = null,
+): ReplyMarkdown {
+    val cards =
+        if (earlier.isEmpty()) emptyList()
+        else memo?.artifactsFor(earlier, parser) ?: earlierReplyArtifacts(earlier, parser)
+    return ReplyMarkdown(
+        blocks,
+        interactiveLinks,
+        cards,
+        requireUrlTerminator,
+        actionContext,
+        timeFormat,
+        artifactCards = artifactCards,
+        inlineImages = inlineImages,
+        showCode = showCode,
+        readOnlyImageLabel = readOnlyImageLabel,
+        messageId = messageId,
+        readOnlyOptions = readOnlyOptions,
+        readOnlyHtmlPreview = readOnlyHtmlPreview,
+        artifactParser = parser,
+        externalActions = actions,
+    )
+}
+
+internal data class ReplyRendering(
+    val context: ConversationActionContext?,
+    val interactiveLinks: Boolean,
+    val showCode: Boolean,
+    val artifactCards: Boolean,
+    val inlineImages: Boolean,
+    val timeFormat: MarkdownTimeFormat?,
+    val parser: ConversationArtifactParser?,
+    val actions: ConversationExternalActions?,
+) {
+    fun key(
+        messageId: String,
+        blocks: List<HistoryBlock>,
+        earlier: List<HistoryMessage>,
+        streaming: Boolean,
+        readOnlyImageLabel: String? = null,
+        readOnlyOptions: OptionsText? = null,
+        readOnlyHtmlPreview: Boolean = false,
+    ) =
+        ReplyMarkdownCache.Key(
+            messageId = messageId,
+            blocks = blocks,
+            earlier = if (artifactCards) earlier else emptyList(),
+            requireUrlTerminator = streaming,
+            actionContext = context,
+            readOnlyImageLabel = readOnlyImageLabel,
+            timeFormat = timeFormat?.takeIf { blocks.hasMarkdownTime() },
+            readOnlyOptions = readOnlyOptions,
+            artifactCards = artifactCards,
+            inlineImages = inlineImages,
+            interactiveLinks = interactiveLinks,
+            showCode = showCode,
+            readOnlyHtmlPreview = readOnlyHtmlPreview,
+            artifactParserKey = parser?.cacheKey,
+            externalActionsKey = actions?.cacheKey,
+        )
+
+    fun key(message: HistoryMessage, work: List<HistoryMessage>) =
+        key(message.id, message.blocks, work, message.streaming)
+}
+
+private fun List<HistoryBlock>.hasMarkdownTime() = any {
+    it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime()
+}
+
+/** Resolve only the opening row. Once mounted, the row owns all its revisions. */
+@Composable
+internal fun preparingOpeningReply(
+    entry: ConversationMessage?,
+    rendering: ReplyRendering,
+): Boolean {
+    val cache = LocalReplyMarkdownCache.current ?: return false
+    if (entry == null || entry.message.role != HistoryRole.Assistant || entry.message.streaming)
+        return false
+    val input = remember(entry, rendering) { rendering.key(entry.message, entry.work) }
+    var waiting by
+        remember(cache, input) {
+            mutableStateOf(cache.canPrepare(input) && cache.get(input) == null)
+        }
+    if (waiting) {
+        LaunchedEffect(cache, input) {
+            cache.load(input) { input.render(rendering.parser, rendering.actions) }
+            waiting = false
+        }
+    }
+    return waiting
+}
+
+private fun List<ReplyMarkdownCache.Key>.readyOptions(
+    cache: ReplyMarkdownCache?,
+    rendering: ReplyRendering,
+): Boolean? {
+    for (input in this) {
+        val cached = cache?.get(input)
+        if (cached == null && cache != null && input.estimatedSourceChars() >= LargeReplyChars)
+            return null
+        val reply =
+            cached
+                ?: input.render(rendering.parser, rendering.actions).also { cache?.put(input, it) }
+        if (reply.hasOptionsCard()) return true
+    }
+    return false
+}
+
+/** A pending answer cannot authorize a suggestion that would contradict an Options card. */
+@Composable
+internal fun rememberHasOptions(
+    candidate: ConversationCompletion?,
+    rendering: ReplyRendering,
+): Boolean? {
+    if (candidate == null) return false
+    val cache = LocalReplyMarkdownCache.current
+    val inputs =
+        remember(candidate, rendering) {
+            val replies = candidate.replies
+            replies
+                .filter { it.mayHaveOptions() }
+                .map { reply ->
+                    // The last result carries the folded work. Recaps have their own visible rows.
+                    val work =
+                        if (rendering.artifactCards && reply === replies.last())
+                            replies.filter { it !== reply && !it.isWorkflowRecap }
+                        else emptyList()
+                    rendering.key(reply, work)
+                }
+        }
+    if (inputs.isEmpty()) return false
+    var result by
+        remember(cache, inputs) {
+            mutableStateOf(inputs.readyOptions(cache, rendering))
+        }
+    if (result == null && cache != null) {
+        LaunchedEffect(cache, inputs) {
+            result = inputs.any { input ->
+                cache
+                    .load(input) { input.render(rendering.parser, rendering.actions) }
+                    .hasOptionsCard()
+            }
+        }
+    }
+    return result
+}
+
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
 @Composable
 fun rememberReplyMarkdown(
@@ -478,40 +647,39 @@ fun rememberReplyMarkdown(
     artifactParser: ConversationArtifactParser? = artifacts?.parser,
 ): Pair<ReplyMarkdown, Boolean> {
     val cache = LocalReplyMarkdownCache.current
-    val artifactCards = artifacts != null
-    val inlineImages = artifacts?.hasInlineImages == true
-    val effectiveEarlier = if (artifactCards) earlier else emptyList()
     val cacheThreadId =
         actionContext?.threadId?.takeIf { it.isNotBlank() }
             ?: readOnlyOptions?.threadId?.takeIf { it.isNotBlank() }
             ?: artifacts?.threadId?.takeIf { it.isNotBlank() }
     val timeFormat =
-        if (blocks.any { it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime() })
-            LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
-        else null
-    val cacheKey =
-        ReplyMarkdownCache.Key(
-            messageId = messageId,
-            blocks = blocks,
-            earlier = effectiveEarlier,
-            requireUrlTerminator = requireUrlTerminator,
-            actionContext = actionContext,
-            readOnlyImageLabel = readOnlyImageLabel,
-            timeFormat = timeFormat,
-            readOnlyOptions = readOnlyOptions,
-            artifactCards = artifactCards,
-            inlineImages = inlineImages,
-            interactiveLinks = interactiveLinks,
-            showCode = showCode,
-            readOnlyHtmlPreview = readOnlyHtmlPreview,
-            artifactParserKey = artifactParser?.cacheKey,
-            externalActionsKey = externalActions?.cacheKey,
-        )
+        LocalMarkdownTimeFormat.current
+            ?: if (blocks.hasMarkdownTime()) rememberMarkdownTimeFormat() else null
+    val input =
+        ReplyRendering(
+                actionContext,
+                interactiveLinks,
+                showCode,
+                artifacts != null,
+                artifacts?.hasInlineImages == true,
+                timeFormat,
+                artifactParser,
+                externalActions,
+            )
+            .key(
+                messageId,
+                blocks,
+                earlier,
+                requireUrlTerminator,
+                readOnlyImageLabel,
+                readOnlyOptions,
+                readOnlyHtmlPreview,
+            )
     return key(
         cache,
+        cacheThreadId,
         messageId,
-        artifactCards,
-        inlineImages,
+        input.artifactCards,
+        input.inlineImages,
         interactiveLinks,
         showCode,
         readOnlyImageLabel,
@@ -519,38 +687,23 @@ fun rememberReplyMarkdown(
     ) {
         val earlierMemo = remember { EarlierReplyArtifactsMemo() }
         rememberCurrentMarkdownLayout(
-            cacheKey,
+            input,
             beforeParsedLayout,
-            lookup =
-                if (cache != null) {
-                    { input -> cache.get(input, cacheThreadId) }
-                } else null,
-            store =
-                if (cache != null) {
-                    { input, layout -> cache.put(input, layout, cacheThreadId) }
-                } else null,
-        ) { input ->
-            val cards =
-                if (input.artifactCards && input.earlier.isNotEmpty()) {
-                    earlierMemo.artifactsFor(input.earlier, artifactParser)
-                } else emptyList()
-            ReplyMarkdown(
-                input.blocks,
-                input.interactiveLinks,
-                cards,
-                input.requireUrlTerminator,
-                input.actionContext,
-                input.timeFormat,
-                artifactCards = input.artifactCards,
-                inlineImages = input.inlineImages,
-                showCode = input.showCode,
-                readOnlyImageLabel = input.readOnlyImageLabel,
-                messageId = input.messageId,
-                readOnlyOptions = input.readOnlyOptions,
-                readOnlyHtmlPreview = input.readOnlyHtmlPreview,
-                artifactParser = artifactParser,
-                externalActions = externalActions,
-            )
+            initial = { first ->
+                cache?.get(first, cacheThreadId)
+                    ?: first.render(artifactParser, externalActions, earlierMemo).also {
+                        cache?.put(first, it, cacheThreadId)
+                    }
+            },
+        ) { next ->
+            if (cache == null)
+                withContext(Dispatchers.Default) {
+                    next.render(artifactParser, externalActions, earlierMemo)
+                }
+            else
+                cache.load(next, cacheThreadId) {
+                    next.render(artifactParser, externalActions, earlierMemo)
+                }
         }
     }
 }
