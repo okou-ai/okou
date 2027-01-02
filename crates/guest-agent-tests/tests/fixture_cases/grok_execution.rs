@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
+use api_contracts::generated::constants::paid_tools::ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR;
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::test_support::{capture_debug_event_payloads, capture_session_output};
 use guest_agent::cli::{
@@ -23,6 +24,14 @@ const THREAD: &str = "61795dd2-782c-420a-9a17-7fe8773aa34d";
 const FOLLOW_UP: &str = "6bd71939-58df-48f2-81d4-468da3c788a5";
 const PREVIOUS: &str = "01a2d5e2-5188-7ba0-be83-bb1f082a9c27";
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[tokio::test]
+async fn grok_native_search_requires_opt_in_and_respects_explicit_denial() -> TestResult {
+    for mode in ["search-default", "search-enabled", "search-denied"] {
+        exercise(mode).await?;
+    }
+    Ok(())
+}
 
 #[tokio::test]
 async fn grok_projects_native_events_once_and_reconciles_previews() -> TestResult {
@@ -101,10 +110,10 @@ async fn exercise(mode: &str) -> TestResult {
                     | "unsaved"
             ),
             append_system_prompt: "current run".into(),
-            disallowed_tools: if mode == "denied" {
-                "Edit,CronCreate,AskUserQuestion,MCPTool"
-            } else {
-                "Edit,CronCreate,AskUserQuestion"
+            disallowed_tools: match mode {
+                "denied" => "Edit,CronCreate,AskUserQuestion,MCPTool",
+                "search-denied" => "Edit,CronCreate,AskUserQuestion,WebSearch",
+                _ => "Edit,CronCreate,AskUserQuestion",
             }
             .into(),
             ..Default::default()
@@ -135,6 +144,11 @@ async fn exercise(mode: &str) -> TestResult {
         ("OKOU_CHAT_THREAD_ID".into(), THREAD.into()),
         ("GROK_TEST_MODE".into(), mode.into()),
     ]);
+    if matches!(mode, "search-enabled" | "search-denied") {
+        config
+            .user_env
+            .insert(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR.into(), "true".into());
+    }
     let paths = GuestPaths::from_runtime_dir(dir);
     let http = HttpClient::for_config(&config)?;
     let input = ActiveInputRuntime::new(RUN, &config.prompt, http.clone());
@@ -216,6 +230,22 @@ async fn exercise(mode: &str) -> TestResult {
     }
     assert_eq!(events.iter().filter(|e| e["type"] == "result").count(), 1);
     let content = |i: usize| &events[i]["message"]["content"][0];
+    if mode.starts_with("search") {
+        let denied = mode != "search-enabled";
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(content(1)["name"], "web_search");
+        assert_eq!(content(2)["tool_use_id"], "search");
+        assert_eq!(content(2)["is_error"], denied);
+        let expected = if denied {
+            "Hook denied"
+        } else {
+            "Native search result"
+        };
+        assert_eq!(content(2)["content"], expected);
+        assert_eq!(events[4]["result"], expected);
+        assert_eq!(common::webhook_event_sequences(&requests)?, [0, 3, 4]);
+        return Ok(());
+    }
     if matches!(
         mode,
         "success" | "retry" | "steer" | "missing" | "corrupt" | "explicit" | "unsaved"
