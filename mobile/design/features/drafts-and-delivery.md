@@ -145,8 +145,9 @@ media, paste and drag and drop. Insert accompanying text once, immediately,
 without inserting a file's URI as text. Keep editing available while files are
 checked. Add eligible external files to the original draft in selection order.
 A wholly invalid selection leaves the draft and any file being replaced untouched.
-When the user chooses `Clear draft`, discard files still being checked for that
-draft. Keep later input and other drafts intact.
+Offer `Clear draft` even when the only input is a file still being checked.
+Clearing the draft discards its pending files. Keep later input and other
+drafts intact.
 
 While the camera opens, show progress in place of `+` without moving the
 composer. Keep the draft and selection, and block another picker or Send.
@@ -317,7 +318,9 @@ For queued triggers see [Automation Queue](workflows.md#automation-queue).
 - On iOS compare a draft that cannot be restored with a failed save. Check
   that `Clear draft` remains available in an empty editor after a restore failure.
 - On Android, paste a file with a caption and keep typing while it loads.
-  Check that the caption appears once. Share into an occupied draft.
+  Check that the caption appears once. Clear a file without a caption while
+  it loads and check that new text can be sent immediately. Share into an
+  occupied draft.
   In the iOS Share Extension, compare dismissal during initial consent and
   upload, after an unconfirmed send and while retrying.
 - Check chip width with large text in a narrow window. When one of several
