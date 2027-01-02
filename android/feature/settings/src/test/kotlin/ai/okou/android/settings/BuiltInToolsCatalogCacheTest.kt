@@ -300,9 +300,12 @@ internal class BuiltInToolsCatalogCacheTest : SettingsModelTestFixture() {
                     override suspend fun userModels() =
                         catalogError?.let { throw it } ?: api.service.userModels()
 
-                    override suspend fun updateDefaultModelPreference(update: PreferenceUpdate) =
+                    override suspend fun updateDefaultModelPreference(
+                        onAttemptFailed: () -> Unit,
+                        prepare: () -> PreferenceUpdate?,
+                    ) =
                         writeError?.let { throw it }
-                            ?: api.service.updateDefaultModelPreference(update)
+                            ?: api.service.updateDefaultModelPreference(onAttemptFailed, prepare)
                 }
             val m =
                 defaultModelSettings(
@@ -428,7 +431,8 @@ internal class BuiltInToolsCatalogCacheTest : SettingsModelTestFixture() {
                         }
 
                     override suspend fun updateDefaultModelPreference(
-                        update: PreferenceUpdate,
+                        onAttemptFailed: () -> Unit,
+                        prepare: () -> PreferenceUpdate?,
                     ): Preference {
                         modelSaves++
                         throw httpError(429, retryAfter = 60)
