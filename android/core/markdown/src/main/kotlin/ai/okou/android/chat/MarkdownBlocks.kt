@@ -410,7 +410,10 @@ private fun MarkdownBlockColumn(
                         for (body in collapsed) fill(body.first - 1, body.first, body.last + 1)
                     }
         }
-    MarkdownLayout(blocks, style, modifier, measureFromEnd, embeds, collapsedInto) { index, block ->
+    MarkdownLayout(blocks, style, modifier, measureFromEnd, embeds, collapsedInto) {
+        index,
+        block,
+        demand ->
         val previousIndex = collapsedInto?.getOrNull(index - 1) ?: (index - 1)
         val previous = blocks.getOrNull(previousIndex)
         val previousEndsWithCard =
@@ -568,6 +571,7 @@ private fun MarkdownBlockColumn(
                     showCards,
                     highlights,
                     blockPath,
+                    demand,
                 )
             is MarkdownBlock.ListItems ->
                 Column(blockModifier) {
@@ -1328,6 +1332,7 @@ private fun MarkdownTable(
     showCards: Boolean,
     highlights: MarkdownHighlightSlots,
     path: String,
+    demand: (() -> MarkdownDemand)?,
 ) {
     val rows = table.rows
     if (rows.firstOrNull().isNullOrEmpty()) return
@@ -1361,46 +1366,48 @@ private fun MarkdownTable(
             contentColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
             border = BorderStroke(OkouSpace.hairline, okouColors.tokens.gray400),
         ) {
-            Column(
+            val body = MaterialTheme.typography.bodyLarge.copy(fontWeight = null)
+            val header = body.copy(fontWeight = FontWeight.SemiBold)
+            MarkdownTableRows(
+                table,
+                widths,
+                body,
+                embeds,
+                demand,
                 Modifier.pagerAwareHorizontalScroll(rememberScrollState()).width(gridWidth),
-            ) {
-                val body = MaterialTheme.typography.bodyLarge.copy(fontWeight = null)
-                val header = body.copy(fontWeight = FontWeight.SemiBold)
-                for ((index, row) in rows.withIndex()) {
-                    val cellStyle = if (index == 0) header else body
-                    Row(
-                        when {
-                            highlighted -> Modifier
-                            index == 0 -> Modifier.background(okouColors.fillSelected)
-                            index % 2 == 0 -> Modifier.background(okouColors.fillHover)
-                            else -> Modifier
-                        },
-                    ) {
-                        for ((column, cell) in row.withIndex()) {
-                            val cellPath = "$path/$index/$column"
-                            val cellHighlighted = highlights.isHighlighted(cellPath)
-                            val cellModifier =
-                                highlights
-                                    .applyModifier(
-                                        Modifier.width(widths[column]),
-                                        cellPath,
-                                        MarkdownTableCellPadding,
-                                    )
-                                    .padding(MarkdownTableCellPadding)
-                            MarkdownContentView(
-                                cell.content,
-                                if (cellHighlighted)
-                                    cellStyle.copy(color = colors.onSecondaryContainer)
-                                else cellStyle,
-                                "$focusPrefix/$index/$column",
-                                links,
-                                cellModifier,
-                                embeds,
-                                showCards,
-                                cellPath,
-                                alignment = cell.alignment,
-                            )
-                        }
+            ) { index, row ->
+                val cellStyle = if (index == 0) header else body
+                Row(
+                    when {
+                        highlighted -> Modifier
+                        index == 0 -> Modifier.background(okouColors.fillSelected)
+                        index % 2 == 0 -> Modifier.background(okouColors.fillHover)
+                        else -> Modifier
+                    },
+                ) {
+                    for ((column, cell) in row.withIndex()) {
+                        val cellPath = "$path/$index/$column"
+                        val cellHighlighted = highlights.isHighlighted(cellPath)
+                        val cellModifier =
+                            highlights
+                                .applyModifier(
+                                    Modifier.width(widths[column]),
+                                    cellPath,
+                                    MarkdownTableCellPadding,
+                                )
+                                .padding(MarkdownTableCellPadding)
+                        MarkdownContentView(
+                            cell.content,
+                            if (cellHighlighted) cellStyle.copy(color = colors.onSecondaryContainer)
+                            else cellStyle,
+                            "$focusPrefix/$index/$column",
+                            links,
+                            cellModifier,
+                            embeds,
+                            showCards,
+                            cellPath,
+                            alignment = cell.alignment,
+                        )
                     }
                 }
             }
