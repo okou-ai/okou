@@ -4689,17 +4689,18 @@
       "mcp": "Okou MCP",
       "next": "下一步",
       "prompt": {
-        "appHint": "選一個應用程式，再將提示詞複製到 {{client}}。這些範例只會讀取資訊。",
         "appTitle": "在 {{client}} 中試用你的應用程式",
         "choose": "選擇任務",
         "chooseApp": "選擇應用程式後，這裡會顯示提示詞。",
         "chooseComputer": "選擇電腦後，這裡會顯示提示詞。",
-        "computerHint": "選一台電腦，再將提示詞複製到 {{client}}。這些範例只會讀取資訊。",
         "computerTitle": "用 {{client}} 試一個任務",
-        "for": "{{client}} 提示詞",
+        "hint": "這些範例只會讀取資訊。",
         "openOkou": "開啟 Okou",
         "paste": "準備好後，將提示詞貼到 {{client}}。",
-        "reply": "{{client}} 的範例回覆"
+        "reply": "{{client}} 的範例回覆",
+        "stepApp": "選擇應用程式",
+        "stepComputer": "選擇電腦",
+        "stepCopy": "將提示詞複製到 {{client}}"
       },
       "questions": {
         "actions": "使用 Okou MCP 尋找我在 Slack #engineering 中未完成的待辦事項。請勿進行任何變更，也不要傳送訊息。",

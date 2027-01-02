@@ -4689,17 +4689,18 @@
       "mcp": "Okou MCP",
       "next": "Berikutnya",
       "prompt": {
-        "appHint": "Pilih aplikasi, lalu salin prompt-nya ke {{client}}. Contoh ini hanya membaca informasi.",
         "appTitle": "Coba aplikasi Anda di {{client}}",
         "choose": "Pilih tugas",
         "chooseApp": "Pilih aplikasi untuk mendapatkan prompt-nya.",
         "chooseComputer": "Pilih komputer untuk mendapatkan prompt.",
-        "computerHint": "Pilih komputer, lalu salin prompt ke {{client}}. Contoh ini hanya membaca informasi.",
         "computerTitle": "Coba tugas dari {{client}}",
-        "for": "Prompt untuk {{client}}",
+        "hint": "Contoh ini hanya membaca informasi.",
         "openOkou": "Buka Okou",
         "paste": "Tempelkan prompt ke {{client}} saat Anda siap.",
-        "reply": "Contoh jawaban dari {{client}}"
+        "reply": "Contoh jawaban dari {{client}}",
+        "stepApp": "Pilih aplikasi",
+        "stepComputer": "Pilih komputer",
+        "stepCopy": "Salin prompt ke {{client}}"
       },
       "questions": {
         "actions": "Gunakan Okou MCP untuk menemukan tugas saya yang belum selesai di #engineering di Slack. Jangan ubah apa pun atau kirim pesan.",

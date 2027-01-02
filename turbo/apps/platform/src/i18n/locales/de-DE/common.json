@@ -4708,17 +4708,18 @@
       "mcp": "Okou MCP",
       "next": "Weiter",
       "prompt": {
-        "appHint": "Wähle eine App und kopiere ihren Prompt in {{client}}. Diese Beispiele lesen nur Informationen.",
         "appTitle": "Probiere deine Apps in {{client}} aus",
         "choose": "Aufgabe wählen",
         "chooseApp": "Wähle eine App, um ihren Prompt zu erhalten.",
         "chooseComputer": "Wähle einen Computer, um einen Prompt zu erhalten.",
-        "computerHint": "Wähle einen Computer und kopiere den Prompt in {{client}}. Diese Beispiele lesen nur Informationen.",
         "computerTitle": "Probiere eine Aufgabe in {{client}} aus",
-        "for": "Prompt für {{client}}",
+        "hint": "Diese Beispiele lesen nur Informationen.",
         "openOkou": "Okou öffnen",
         "paste": "Füge den Prompt in {{client}} ein, wenn du bereit bist.",
-        "reply": "Beispielantwort von {{client}}"
+        "reply": "Beispielantwort von {{client}}",
+        "stepApp": "App wählen",
+        "stepComputer": "Computer wählen",
+        "stepCopy": "Prompt in {{client}} kopieren"
       },
       "questions": {
         "actions": "Finde mit Okou MCP meine offenen Aufgaben in #engineering auf Slack. Ändere nichts und sende keine Nachrichten.",

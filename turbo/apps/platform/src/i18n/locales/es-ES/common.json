@@ -4750,17 +4750,18 @@
       "mcp": "Okou MCP",
       "next": "Siguiente",
       "prompt": {
-        "appHint": "Elige una app y copia su prompt en {{client}}. Estos ejemplos solo leen información.",
         "appTitle": "Prueba tus apps en {{client}}",
         "choose": "Elige una tarea",
         "chooseApp": "Elige una app para obtener su prompt.",
         "chooseComputer": "Elige un ordenador para obtener un prompt.",
-        "computerHint": "Elige un ordenador y copia el prompt en {{client}}. Estos ejemplos solo leen información.",
         "computerTitle": "Prueba una tarea desde {{client}}",
-        "for": "Prompt para {{client}}",
+        "hint": "Estos ejemplos solo leen información.",
         "openOkou": "Abrir Okou",
         "paste": "Pega el prompt en {{client}} cuando quieras.",
-        "reply": "Respuesta de ejemplo de {{client}}"
+        "reply": "Respuesta de ejemplo de {{client}}",
+        "stepApp": "Elige una app",
+        "stepComputer": "Elige un ordenador",
+        "stepCopy": "Copia el prompt en {{client}}"
       },
       "questions": {
         "actions": "Usa Okou MCP para encontrar mis tareas pendientes en #engineering de Slack. No cambies nada ni envíes mensajes.",

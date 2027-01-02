@@ -240,20 +240,40 @@ export function GuideChoice({
   );
 }
 
-/** What the prompt below is for. It stays in reach while the prompt changes. */
-export function GuidePicker({
-  label,
+/** One of two things to do on a page, in order. */
+export function GuideSection({
+  step,
+  title,
   children,
 }: {
-  readonly label: string;
+  readonly step: 1 | 2;
+  readonly title: string;
   readonly children: ReactNode;
 }) {
+  const id = `guide-section-${step}`;
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="mb-4 grid auto-rows-fr grid-cols-3 gap-2 sm:gap-3"
+    <section
+      aria-labelledby={id}
+      className={cn("grid grid-cols-1 gap-3", step > 1 && "mt-8")}
     >
+      <h2
+        id={id}
+        className="flex items-center gap-2 text-base leading-6 font-medium"
+      >
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs">
+          {step}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** The computers or apps a prompt can be for. */
+export function GuidePicker({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="grid auto-rows-fr grid-cols-3 gap-2 sm:gap-3">
       {children}
     </div>
   );
@@ -322,7 +342,7 @@ export function GuidePick({
 /** Holds the prompt's place, so choosing does not move the page. */
 export function GuideAwaiting({ children }: { readonly children: ReactNode }) {
   return (
-    <p className="grid min-h-88 place-items-center rounded-surface bg-muted/60 p-6 text-center text-sm text-muted-foreground">
+    <p className="grid min-h-84 place-items-center rounded-surface bg-muted/60 p-6 text-center text-sm text-muted-foreground">
       {children}
     </p>
   );

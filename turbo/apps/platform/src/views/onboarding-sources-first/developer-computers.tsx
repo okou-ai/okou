@@ -56,6 +56,7 @@ import {
   GuideLoading,
   GuidePick,
   GuidePicker,
+  GuideSection,
   guideInset,
 } from "./developer-guide-parts.tsx";
 import { GuidePreview, TaskScene } from "./developer-guide-visual.tsx";
@@ -356,72 +357,90 @@ function AgentComputer({
   readonly selected: DeveloperComputer | undefined;
 }) {
   const { t } = useTranslation();
+  const { client } = useGet(developerGuide$);
   const select = useSet(selectDeveloperComputer$);
   const add = useSet(addDeveloperComputer$);
   return (
     <>
-      <GuidePicker
-        label={t(($) => {
-          return $.remoteDevices.title;
+      <GuideSection
+        step={1}
+        title={t(($) => {
+          return $.onboarding.developer.prompt.stepComputer;
         })}
       >
-        {rows.map((row) => {
-          return (
-            <GuidePick
-              key={row.id}
-              icon={
-                row.connection.kind === "desktop" ? (
-                  <Laptop size={24} />
-                ) : (
-                  <SquareTerminal size={24} />
-                )
-              }
-              title={row.name}
-              selected={row.id === selected?.id}
-              disabled={row.online !== true}
-              status={
-                row.online ? (
-                  <ConnectorEntryStatus
-                    tone="success"
-                    className="text-xs text-muted-foreground"
-                    label={t(($) => {
-                      return $.remoteDevices.online;
-                    })}
-                  />
-                ) : (
-                  t(($) => {
-                    return row.online === false
-                      ? $.remoteDevices.offline
-                      : $.onboarding.developer.computer.unknown;
-                  })
-                )
-              }
-              onClick={() => {
-                select(row);
-              }}
-            />
-          );
-        })}
-        <GuidePick
-          add
-          icon={<Plus size={20} className="text-muted-foreground" />}
-          title={t(($) => {
-            return $.onboarding.developer.computer.add;
+        <GuidePicker>
+          {rows.map((row) => {
+            return (
+              <GuidePick
+                key={row.id}
+                icon={
+                  row.connection.kind === "desktop" ? (
+                    <Laptop size={24} />
+                  ) : (
+                    <SquareTerminal size={24} />
+                  )
+                }
+                title={row.name}
+                selected={row.id === selected?.id}
+                disabled={row.online !== true}
+                status={
+                  row.online ? (
+                    <ConnectorEntryStatus
+                      tone="success"
+                      className="text-xs text-muted-foreground"
+                      label={t(($) => {
+                        return $.remoteDevices.online;
+                      })}
+                    />
+                  ) : (
+                    t(($) => {
+                      return row.online === false
+                        ? $.remoteDevices.offline
+                        : $.onboarding.developer.computer.unknown;
+                    })
+                  )
+                }
+                onClick={() => {
+                  select(row);
+                }}
+              />
+            );
           })}
-          onClick={() => {
-            add(rows);
-          }}
-        />
-      </GuidePicker>
-      {selected ? (
-        <GuidePrompt kind="computer" name={selected.name} />
-      ) : (
-        <GuideAwaiting>
-          {t(($) => {
-            return $.onboarding.developer.prompt.chooseComputer;
-          })}
-        </GuideAwaiting>
-      )}
+          <GuidePick
+            add
+            icon={<Plus size={20} className="text-muted-foreground" />}
+            title={t(($) => {
+              return $.onboarding.developer.computer.add;
+            })}
+            onClick={() => {
+              add(rows);
+            }}
+          />
+        </GuidePicker>
+      </GuideSection>
+      <GuideSection
+        step={2}
+        title={t(
+          ($) => {
+            return $.onboarding.developer.prompt.stepCopy;
+          },
+          {
+            client: t(($) => {
+              return $.onboarding.developer.clients[client];
+            }),
+          },
+        )}
+      >
+        {selected ? (
+          <GuidePrompt kind="computer" name={selected.name} />
+        ) : (
+          <GuideAwaiting>
+            {t(($) => {
+              return $.onboarding.developer.prompt.chooseComputer;
+            })}
+          </GuideAwaiting>
+        )}
+      </GuideSection>
     </>
   );
 }
@@ -451,12 +470,9 @@ function useComputerIntro(adding: boolean, only: string | undefined) {
         },
         { client },
       ),
-      hint: t(
-        ($) => {
-          return $.onboarding.developer.prompt.computerHint;
-        },
-        { client },
-      ),
+      hint: t(($) => {
+        return $.onboarding.developer.prompt.hint;
+      }),
     };
   }
   return only === undefined

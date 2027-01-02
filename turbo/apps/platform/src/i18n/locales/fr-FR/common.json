@@ -4750,17 +4750,18 @@
       "mcp": "Okou MCP",
       "next": "Suivant",
       "prompt": {
-        "appHint": "Choisissez une application, puis copiez son prompt dans {{client}}. Ces exemples ne font que lire des informations.",
         "appTitle": "Essayez vos applications dans {{client}}",
         "choose": "Choisir une tâche",
         "chooseApp": "Choisissez une application pour obtenir son prompt.",
         "chooseComputer": "Choisissez un ordinateur pour obtenir un prompt.",
-        "computerHint": "Choisissez un ordinateur, puis copiez le prompt dans {{client}}. Ces exemples ne font que lire des informations.",
         "computerTitle": "Essayez une tâche depuis {{client}}",
-        "for": "Prompt pour {{client}}",
+        "hint": "Ces exemples ne font que lire des informations.",
         "openOkou": "Ouvrir Okou",
         "paste": "Collez le prompt dans {{client}} quand vous êtes prêt.",
-        "reply": "Exemple de réponse de {{client}}"
+        "reply": "Exemple de réponse de {{client}}",
+        "stepApp": "Choisissez une application",
+        "stepComputer": "Choisissez un ordinateur",
+        "stepCopy": "Copiez le prompt dans {{client}}"
       },
       "questions": {
         "actions": "Utilise Okou MCP pour trouver mes actions en cours dans #engineering sur Slack. Ne modifie rien et n’envoie aucun message.",

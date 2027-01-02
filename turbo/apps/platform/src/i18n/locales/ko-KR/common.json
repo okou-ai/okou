@@ -4689,17 +4689,18 @@
       "mcp": "Okou MCP",
       "next": "다음",
       "prompt": {
-        "appHint": "앱을 선택한 다음 프롬프트를 {{client}}에 복사하세요. 이 예시는 정보를 읽기만 합니다.",
         "appTitle": "{{client}}에서 앱 사용해 보기",
         "choose": "작업 선택",
         "chooseApp": "앱을 선택하면 프롬프트가 표시됩니다.",
         "chooseComputer": "컴퓨터를 선택하면 프롬프트가 표시됩니다.",
-        "computerHint": "컴퓨터를 선택한 다음 프롬프트를 {{client}}에 복사하세요. 이 예시는 정보를 읽기만 합니다.",
         "computerTitle": "{{client}}에서 작업 해보기",
-        "for": "{{client}}용 프롬프트",
+        "hint": "이 예시는 정보를 읽기만 합니다.",
         "openOkou": "Okou 열기",
         "paste": "준비되면 프롬프트를 {{client}}에 붙여넣으세요.",
-        "reply": "{{client}}의 답변 예시"
+        "reply": "{{client}}의 답변 예시",
+        "stepApp": "앱 선택",
+        "stepComputer": "컴퓨터 선택",
+        "stepCopy": "프롬프트를 {{client}}에 복사"
       },
       "questions": {
         "actions": "Okou MCP로 Slack #engineering에서 내 미완료 할 일을 찾아 주세요. 아무것도 변경하거나 메시지를 보내지 마세요.",

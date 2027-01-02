@@ -1,5 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, CopyButton, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -36,6 +37,7 @@ import {
   GuideLoading,
   GuidePick,
   GuidePicker,
+  GuideSection,
 } from "./developer-guide-parts.tsx";
 import { ClientMark, TaskScene } from "./developer-guide-visual.tsx";
 import { stepSurface } from "./onboarding-step-parts.tsx";
@@ -57,9 +59,12 @@ function useClientName() {
 
 /** The prompt to paste, with a sample of what comes back. */
 function PromptCard({
+  tasks,
   prompt,
   answer,
 }: {
+  /** Switches what this card asks. */
+  readonly tasks: ReactNode;
   readonly prompt: string;
   readonly answer: string;
 }) {
@@ -69,94 +74,81 @@ function PromptCard({
   const copied = useGet(promptCopied$);
   const copy = useSet(markPromptCopied$);
   return (
-    <>
-      <section className={stepSurface({ className: "overflow-hidden" })}>
-        <div className="grid gap-4 p-4 sm:p-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-medium">
-              {t(
+    <div className={stepSurface({ className: "overflow-hidden" })}>
+      <div className="grid gap-4 p-4 sm:p-6">
+        {tasks}
+        <p className="min-h-21 sm:min-h-14 text-base leading-7 text-pretty wrap-anywhere select-text">
+          {prompt}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <CopyButton
+            copyAction={async () => {
+              await navigator.clipboard.writeText(prompt);
+              copy();
+              return true;
+            }}
+            showTooltip={false}
+            onCopyFailed={() => {
+              toast.error(
+                t(($) => {
+                  return $.onboarding.developer.copyError;
+                }),
+              );
+            }}
+            render={(props) => {
+              return (
+                <Button
+                  {...props}
+                  size="sm"
+                  variant="neutral"
+                  className="group min-w-35 shrink-0"
+                  aria-label={t(($) => {
+                    return $.onboarding.developer.copyPrompt;
+                  })}
+                >
+                  {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+                  {t(($) => {
+                    return copied
+                      ? $.chat.actions.copied
+                      : $.onboarding.developer.copyPrompt;
+                  })}
+                </Button>
+              );
+            }}
+          />
+          <p
+            role="status"
+            className="min-w-0 text-sm leading-5 text-muted-foreground max-sm:min-h-5 max-sm:basis-full"
+          >
+            {copied &&
+              t(
                 ($) => {
-                  return $.onboarding.developer.prompt.for;
+                  return $.onboarding.developer.prompt.paste;
                 },
                 { client },
               )}
-            </h2>
-            <CopyButton
-              copyAction={async () => {
-                await navigator.clipboard.writeText(prompt);
-                copy();
-                return true;
-              }}
-              showTooltip={false}
-              onCopyFailed={() => {
-                toast.error(
-                  t(($) => {
-                    return $.onboarding.developer.copyError;
-                  }),
-                );
-              }}
-              render={(props) => {
-                return (
-                  <Button
-                    {...props}
-                    size="sm"
-                    variant="neutral"
-                    className="group min-w-35 shrink-0"
-                    aria-label={t(($) => {
-                      return $.onboarding.developer.copyPrompt;
-                    })}
-                  >
-                    {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-                    {t(($) => {
-                      return copied
-                        ? $.chat.actions.copied
-                        : $.onboarding.developer.copyPrompt;
-                    })}
-                  </Button>
-                );
-              }}
-            />
-          </div>
-          <p className="min-h-21 text-base leading-7 text-pretty wrap-anywhere select-text">
-            {prompt}
           </p>
         </div>
-        <div className="flex gap-3 bg-muted p-4 sm:gap-4 sm:p-6">
-          <span className="grid size-8 shrink-0 place-items-center">
-            <ClientMark client={key} className="size-7" />
-          </span>
-          <div className="grid min-w-0 gap-1">
-            <p className="text-xs leading-5 text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.onboarding.developer.prompt.reply;
-                },
-                { client },
-              )}
-            </p>
-            <p className="min-h-12 text-base leading-6 text-pretty wrap-anywhere">
-              {answer}
-            </p>
-          </div>
-        </div>
-      </section>
-      <p
-        role="status"
-        className="mt-4 flex min-h-5 items-center justify-center gap-2 text-center text-sm text-muted-foreground"
-      >
-        {copied && (
-          <>
-            <Check size={16} aria-hidden className="shrink-0" />
+      </div>
+      <div className="flex gap-3 bg-muted p-4 sm:gap-4 sm:p-6">
+        <span className="grid size-8 shrink-0 place-items-center">
+          <ClientMark client={key} className="size-7" />
+        </span>
+        <div className="grid min-w-0 gap-1">
+          <p className="text-xs leading-5 text-muted-foreground">
             {t(
               ($) => {
-                return $.onboarding.developer.prompt.paste;
+                return $.onboarding.developer.prompt.reply;
               },
               { client },
             )}
-          </>
-        )}
-      </p>
-    </>
+          </p>
+          <p className="min-h-12 text-base leading-6 text-pretty wrap-anywhere">
+            {answer}
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -179,38 +171,38 @@ export function GuidePrompt({
     }) ?? options[0]!;
   const values = { name };
   return (
-    <>
-      <Tabs value={active} onValueChange={select} className="mb-4 min-w-0">
-        <TabsList
-          className="h-auto w-full flex-wrap"
-          aria-label={t(($) => {
-            return $.onboarding.developer.prompt.choose;
-          })}
-        >
-          {options.map((key) => {
-            return (
-              <TabsTrigger
-                key={key}
-                value={key}
-                className="h-auto min-h-8 grow px-2 sm:px-3"
-              >
-                {t(($) => {
-                  return $.onboarding.developer.labels[key];
-                })}
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-      </Tabs>
-      <PromptCard
-        prompt={t(($) => {
-          return $.onboarding.developer.questions[active];
-        }, values)}
-        answer={t(($) => {
-          return $.onboarding.developer.answers[active];
-        }, values)}
-      />
-    </>
+    <PromptCard
+      tasks={
+        <Tabs value={active} onValueChange={select} className="min-w-0">
+          <TabsList
+            className="h-auto w-full flex-wrap"
+            aria-label={t(($) => {
+              return $.onboarding.developer.prompt.choose;
+            })}
+          >
+            {options.map((key) => {
+              return (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  className="h-auto min-h-8 grow px-2 sm:px-3"
+                >
+                  {t(($) => {
+                    return $.onboarding.developer.labels[key];
+                  })}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
+      }
+      prompt={t(($) => {
+        return $.onboarding.developer.questions[active];
+      }, values)}
+      answer={t(($) => {
+        return $.onboarding.developer.answers[active];
+      }, values)}
+    />
   );
 }
 
@@ -314,12 +306,9 @@ export function DeveloperAppStep() {
         },
         { client },
       )}
-      hint={t(
-        ($) => {
-          return $.onboarding.developer.prompt.appHint;
-        },
-        { client },
-      )}
+      hint={t(($) => {
+        return $.onboarding.developer.prompt.hint;
+      })}
       illustration={<TaskScene />}
       primary={{
         label: t(($) => {
@@ -350,27 +339,40 @@ export function DeveloperAppStep() {
         </GuideCard>
       ) : (
         <>
-          <GuidePicker
-            label={t(($) => {
-              return $.onboarding.developer.appsLabel;
+          <GuideSection
+            step={1}
+            title={t(($) => {
+              return $.onboarding.developer.prompt.stepApp;
             })}
           >
-            {developerApps.map((slug) => {
-              const item = items.find((candidate) => {
-                return candidate.slug === slug;
-              });
-              return item && <AppPick key={slug} app={slug} item={item} />;
-            })}
-          </GuidePicker>
-          {ready ? (
-            <GuidePrompt kind={ready.app} name={ready.name} />
-          ) : (
-            <GuideAwaiting>
-              {t(($) => {
-                return $.onboarding.developer.prompt.chooseApp;
+            <GuidePicker>
+              {developerApps.map((slug) => {
+                const item = items.find((candidate) => {
+                  return candidate.slug === slug;
+                });
+                return item && <AppPick key={slug} app={slug} item={item} />;
               })}
-            </GuideAwaiting>
-          )}
+            </GuidePicker>
+          </GuideSection>
+          <GuideSection
+            step={2}
+            title={t(
+              ($) => {
+                return $.onboarding.developer.prompt.stepCopy;
+              },
+              { client },
+            )}
+          >
+            {ready ? (
+              <GuidePrompt kind={ready.app} name={ready.name} />
+            ) : (
+              <GuideAwaiting>
+                {t(($) => {
+                  return $.onboarding.developer.prompt.chooseApp;
+                })}
+              </GuideAwaiting>
+            )}
+          </GuideSection>
         </>
       )}
       <AppReviewDialog items={items} />

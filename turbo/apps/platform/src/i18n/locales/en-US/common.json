@@ -4708,17 +4708,18 @@
       "mcp": "Okou MCP",
       "next": "Next",
       "prompt": {
-        "appHint": "Choose an app, then copy its prompt into {{client}}. These examples only read information.",
         "appTitle": "Try your apps in {{client}}",
         "choose": "Choose a task",
         "chooseApp": "Choose an app to get its prompt.",
         "chooseComputer": "Choose a computer to get a prompt.",
-        "computerHint": "Choose a computer, then copy the prompt into {{client}}. These examples only read information.",
         "computerTitle": "Try a task from {{client}}",
-        "for": "Prompt for {{client}}",
+        "hint": "These examples only read information.",
         "openOkou": "Open Okou",
         "paste": "Paste the prompt into {{client}} when you’re ready.",
-        "reply": "Example reply from {{client}}"
+        "reply": "Example reply from {{client}}",
+        "stepApp": "Choose an app",
+        "stepComputer": "Choose a computer",
+        "stepCopy": "Copy the prompt into {{client}}"
       },
       "questions": {
         "actions": "Use Okou MCP to find my open action items in #engineering on Slack. Don’t change anything or send messages.",

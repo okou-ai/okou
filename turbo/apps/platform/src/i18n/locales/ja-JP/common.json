@@ -4689,17 +4689,18 @@
       "mcp": "Okou MCP",
       "next": "次へ",
       "prompt": {
-        "appHint": "アプリを選び、プロンプトを {{client}} にコピーしてください。これらの例は情報を読み取るだけです。",
         "appTitle": "{{client}} でアプリを試す",
         "choose": "タスクを選択",
         "chooseApp": "アプリを選ぶと、プロンプトが表示されます。",
         "chooseComputer": "パソコンを選ぶと、プロンプトが表示されます。",
-        "computerHint": "パソコンを選び、プロンプトを {{client}} にコピーしてください。これらの例は情報を読み取るだけです。",
         "computerTitle": "{{client}} からタスクを試す",
-        "for": "{{client}} 用のプロンプト",
+        "hint": "これらの例は情報を読み取るだけです。",
         "openOkou": "Okou を開く",
         "paste": "準備ができたら、プロンプトを {{client}} に貼り付けてください。",
-        "reply": "{{client}} の返信例"
+        "reply": "{{client}} の返信例",
+        "stepApp": "アプリを選ぶ",
+        "stepComputer": "パソコンを選ぶ",
+        "stepCopy": "プロンプトを {{client}} にコピー"
       },
       "questions": {
         "actions": "Okou MCP で Slack の #engineering にある私の未完了のアクション項目を探してください。変更やメッセージの送信はしないでください。",
