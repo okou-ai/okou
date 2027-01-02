@@ -14,11 +14,13 @@ import ai.okou.android.feature.conversation.R
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -27,6 +29,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -164,6 +168,96 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         awaitLabel("Question 8").assertIsDisplayed()
         text("Question 32").assertDoesNotExist()
+    }
+
+    @Test
+    fun aShortOpeningReplyReusesTheOptionsCheckStartedBeforeItsPositionArrives() {
+        val position = CompletableDeferred<ConversationAnchor?>()
+        val cache =
+            object : ConversationHistoryCache by FakeConversationHistoryCache() {
+                override suspend fun loadReadingAnchor(threadId: String) = position.await()
+            }
+        val events =
+            listOf(
+                testHistoryEvent(
+                    eventId(1),
+                    1,
+                    type = "input.prompt",
+                    payload = promptPayload("Question"),
+                ),
+                testHistoryEvent(
+                    eventId(2),
+                    2,
+                    payload = """{"content":"[Guide](https://example.org/options)\n\nDone."}""",
+                ),
+                testHistoryEvent(eventId(3), 3, type = "run.completed", payload = "null"),
+            )
+        val suggestion = ConversationFollowup("Read more", ConversationFollowupKind.Talk)
+        val model =
+            createIsolatedModel(
+                IsolatedConversationService(events, suggestedFollowup = suggestion),
+                cache = cache,
+            )
+        val bridge = ConversationRunControlBridge()
+        val main = compose.runOnUiThread { Thread.currentThread() }
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val actions =
+            object : ConversationExternalActions {
+                override val cacheKey: Any
+                    get() = this
+
+                override fun classifyUrl(
+                    destination: PlatformUrlCandidate,
+                    context: ConversationActionContext,
+                ): ConversationActionBlock? {
+                    check(Thread.currentThread() !== main) {
+                        "Opening the reply parsed the link again on Main"
+                    }
+                    entered.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    return null
+                }
+
+                @Composable
+                override fun Card(
+                    action: ConversationActionBlock.External,
+                    messageBlock: String,
+                    focusPrefix: String,
+                    links: ConversationLinkActions?,
+                    modifier: Modifier,
+                    inlineText: @Composable () -> Unit,
+                ) = inlineText()
+            }
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                CompositionLocalProvider(
+                    LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
+                ) {
+                    ConversationRoute(
+                        model,
+                        CHAT_PERSONAL,
+                        EmptyConversationThreadState,
+                        runControlHost = bridge,
+                        onLink = { _, _ -> },
+                        onFollowup = {},
+                        externalActions = actions,
+                    )
+                }
+            }
+            compose.waitUntil("Options check to start", 5_000) { entered.isCompleted }
+            onIdle { position.complete(null) }
+            waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
+            desc(str(R.string.history_loading)).assertIsDisplayed()
+            text("Done.").assertDoesNotExist()
+            onIdle { assertNull(bridge.followup) }
+        } finally {
+            position.complete(null)
+            release.countDown()
+        }
+        awaitLabel("Done.").assertIsDisplayed()
+        waitIdle { bridge.followup == suggestion.prompt }
     }
 
     @Test

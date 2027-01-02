@@ -134,8 +134,8 @@ same position if a background refresh fails. Keep the failure silent when a
 sheet opens or closes. Show delivery failures on the affected message.
 
 - **Android** opens directly at the saved message and offset when the history
-  and reading position are ready. While preparing a long opening reply for
-  the first time, keep the chat skeleton in place until the formatted reply
+  and reading position are ready. If the opening reply is long or is already
+  being formatted, keep the chat skeleton in place until the formatted reply
   can open at the right offset. Never replace a visible reply with a skeleton
   during an update. Show the static chat skeleton immediately when needed,
   including the avatar placeholders when enabled. The shared

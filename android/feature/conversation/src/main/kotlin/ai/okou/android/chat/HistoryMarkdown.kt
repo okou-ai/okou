@@ -307,7 +307,7 @@ fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdow
 
 private const val DefaultReplyMarkdownCacheEntries = 128
 private const val DefaultReplyMarkdownCacheChars = 512 * 1024
-// Keep medium replies immediate. Waiting for a second frame costs more than their first parse.
+// For a fresh medium reply, waiting for another frame costs more than parsing it inline.
 private const val LargeReplyChars = 16 * 1024L
 
 @Stable
@@ -353,9 +353,12 @@ class ReplyMarkdownCache(
     // Only the opening, row and follow-up effects on Main coordinate pending parses.
     private val pending = mutableMapOf<Key, Job>()
 
-    internal fun canPrepare(key: Key): Boolean =
-        isCacheable(key, key.threadId) &&
-            key.estimatedSourceChars() in LargeReplyChars..maxSourceChars.toLong()
+    internal fun canPrepare(key: Key): Boolean {
+        if (!isCacheable(key, key.threadId)) return false
+        val chars = key.estimatedSourceChars()
+        // The Options check can start while the opening row waits for its reading position.
+        return chars <= maxSourceChars && (chars >= LargeReplyChars || key in pending)
+    }
 
     internal suspend fun load(
         key: Key,
