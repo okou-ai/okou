@@ -303,6 +303,21 @@ test("subscription-linking-005 cancelling Claude approval keeps the account menu
     within(await accountMenu()).findByText("Use more models"),
   ).resolves.toBeVisible();
 });
+test("with the Builder onboarding switch on, the Claude code field sits under a visible label", async () => {
+  serveClaudeLogin(context);
+  await home({ [FeatureSwitchKey.DeveloperTaskOnboarding]: true });
+  const menu = within(await accountMenu());
+  click(menu.getByText("Use more models"));
+  click(await screen.findByText("Claude", { exact: true }));
+  const auth = await screen.findByRole("dialog", { name: "Connect Claude" });
+  await expect(
+    findAction("link", "Open Claude approval page", auth),
+  ).resolves.toHaveAttribute("href", approvalUrl);
+  expect(within(auth).getByText("Authorization code")).toBeInTheDocument();
+  expect(auth).toHaveAccessibleDescription(
+    expect.stringContaining(subscriptionScopeNotice),
+  );
+});
 test("subscription-linking-007 expired Codex retains its picker and subscription usage entry", async () => {
   linked(true);
   await home();

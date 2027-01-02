@@ -19,6 +19,31 @@ export function OnboardingIllustration() {
 }
 
 /**
+ * A guide card. Its edge matches the sheet around it, and hover stays on the
+ * warm ramp so it agrees with the fills drawn inside the card.
+ */
+export function stepSurface({
+  radius,
+  interactive,
+  selected,
+  className,
+}: {
+  readonly radius?: "standard" | "compact";
+  readonly interactive?: boolean;
+  readonly selected?: boolean;
+  readonly className?: string;
+} = {}) {
+  return cn(
+    surfaceVariants({ radius }),
+    "border-border",
+    selected
+      ? "border-primary bg-primary-0 dark:bg-brand-subtle"
+      : interactive && "hover:bg-gray-50 dark:hover:bg-card-hover",
+    className,
+  );
+}
+
+/**
  * A product mark from the settings icon set. `mark` is the size a mark takes
  * inside a line of text, next to the words it belongs to.
  */
@@ -54,18 +79,23 @@ export function OnboardingPosterCard({
   value,
   selected,
   mark,
+  preview,
   title,
   description,
   mobileTitle,
   mobileDescription,
+  className,
 }: {
   readonly value: string;
   readonly selected: boolean;
   readonly mark: ReactNode;
+  /** Takes the place of the mark where the card has room for a picture. */
+  readonly preview?: ReactNode;
   readonly title: string;
   readonly description: string;
   readonly mobileTitle?: string;
   readonly mobileDescription?: string;
+  readonly className?: string;
 }) {
   const mobile = useMobileOnboarding();
   return (
@@ -75,6 +105,7 @@ export function OnboardingPosterCard({
         // Share the mark and copy rows so wrapped descriptions cannot move the titles.
         "relative cursor-default overflow-hidden text-center sm:row-span-2 sm:grid sm:grid-cols-1 sm:grid-rows-subgrid",
         "max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:p-4 max-sm:text-left",
+        className,
         selected && "border-primary",
       )}
     >
@@ -97,7 +128,13 @@ export function OnboardingPosterCard({
           aria-hidden="true"
         />
       )}
-      <span className="flex items-center justify-center px-4 pb-7 pt-12 max-sm:size-11 max-sm:flex-none max-sm:rounded-xl max-sm:bg-gray-50 max-sm:p-0">
+      {preview && <span className="hidden p-2 pb-5 sm:block">{preview}</span>}
+      <span
+        className={cn(
+          "flex items-center justify-center px-4 pb-7 pt-12 max-sm:size-11 max-sm:flex-none max-sm:rounded-xl max-sm:bg-gray-50 max-sm:p-0",
+          preview && "sm:hidden",
+        )}
+      >
         {mark}
       </span>
       <span className="block px-8 pb-9 max-sm:min-w-0 max-sm:flex-1 max-sm:p-0 lg:max-xl:px-4">

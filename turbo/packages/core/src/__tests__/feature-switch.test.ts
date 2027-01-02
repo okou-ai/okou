@@ -106,8 +106,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("keeps subscription usage tokens opt-in for all workspaces", () => {
-    const key = FeatureSwitchKey.UsageSubscriptionTokens;
+  it.each([
+    FeatureSwitchKey.UsageSubscriptionTokens,
+    FeatureSwitchKey.DeveloperTaskOnboarding,
+  ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
       expect(getAllFeatureStates({ orgId })[key]).toBe(false);

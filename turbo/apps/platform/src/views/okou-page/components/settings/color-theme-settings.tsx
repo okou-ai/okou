@@ -14,12 +14,12 @@ import {
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { SettingsRow } from "./settings-list.tsx";
 
-interface ColorThemeOption {
+export interface ColorThemeOption {
   readonly value: ColorTheme;
   readonly label: string;
 }
 
-function useColorThemeOptions(): readonly ColorThemeOption[] {
+export function useColorThemeOptions(): readonly ColorThemeOption[] {
   const { t } = useTranslation();
 
   return [

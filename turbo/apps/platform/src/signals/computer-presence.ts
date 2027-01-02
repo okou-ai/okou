@@ -3,9 +3,10 @@ import type {
   RemotePresenceTarget,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Command } from "ccstate";
+import { delay } from "signal-timers";
 import { setAblyPresenceLoop$ } from "./realtime.ts";
 import { registerOwnedComputersListener$ } from "./owned-computers.ts";
-import { onDomEventFn, resetSignal } from "./utils.ts";
+import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
 
 function sameTarget(
   a: RemotePresenceTarget | null,
@@ -50,6 +51,10 @@ function createPresenceWatcher(target: RemotePresenceTarget | null) {
     online$: computed((get) => {
       return get(value$);
     }),
+    /** Presence has given its first answer. */
+    settled$: computed((get) => {
+      return get(value$) !== null;
+    }),
     setup$,
     cleanup$,
   };
@@ -84,17 +89,61 @@ function findDevicePresenceTarget(
   })?.presence;
 }
 
+function createPresenceSettleDeadline(
+  waitMs: number | undefined,
+  snapshot$: ReturnType<
+    typeof state<ReadonlyMap<string, RemotePresenceTarget | null>>
+  >,
+  watchers$: ReturnType<typeof state<ReadonlyMap<string, PresenceWatcher>>>,
+) {
+  const overdue$ = state(false);
+  const wait$ = command(
+    async ({ set }, ms: number, signal: AbortSignal): Promise<void> => {
+      set(overdue$, false);
+      await delay(ms, { signal });
+      signal.throwIfAborted();
+      set(overdue$, true);
+    },
+  );
+  const start$ = command(({ set }, signal: AbortSignal) => {
+    if (waitMs !== undefined) {
+      detach(set(wait$, waitMs, signal), Reason.Daemon, "presence settle wait");
+    }
+  });
+  const reset$ = command(({ set }) => {
+    set(overdue$, false);
+  });
+  const settled$ = computed((get) => {
+    if (get(overdue$)) {
+      return true;
+    }
+    const watchers = get(watchers$);
+    return [...get(snapshot$).keys()].every((id) => {
+      const watcher = watchers.get(id);
+      return watcher !== undefined && get(watcher.settled$);
+    });
+  });
+  return { settled$, start$, reset$ };
+}
+
 /**
  * Independent Ably Presence pool owned by one device list surface (e.g. the
  * Device sidebar, Computers page, or Computers panel). Subscribes only while
  * that surface is active and releases every channel immediately on exit.
  */
-export function createDevicePresenceScope() {
+export function createDevicePresenceScope(options?: {
+  readonly settleTimeoutMs?: number;
+}) {
   const watchers$ = state<ReadonlyMap<string, PresenceWatcher>>(new Map());
   const snapshot$ = state<ReadonlyMap<string, RemotePresenceTarget | null>>(
     new Map(),
   );
   const suspended$ = state(false);
+  const deadline = createPresenceSettleDeadline(
+    options?.settleTimeoutMs,
+    snapshot$,
+    watchers$,
+  );
 
   const syncWatchers$ = command(
     (
@@ -172,6 +221,7 @@ export function createDevicePresenceScope() {
 
   const clear$ = command(({ get, set }) => {
     set(suspended$, false);
+    set(deadline.reset$);
     set(snapshot$, new Map());
     for (const watcher of get(watchers$).values()) {
       set(watcher.cleanup$);
@@ -184,6 +234,7 @@ export function createDevicePresenceScope() {
       return;
     }
     set(suspended$, document.hidden);
+    set(deadline.start$, signal);
     signal.addEventListener(
       "abort",
       () => {
@@ -209,7 +260,7 @@ export function createDevicePresenceScope() {
     return map;
   });
 
-  return { onlineMap$, start$ };
+  return { onlineMap$, settled$: deadline.settled$, start$ };
 }
 
 function createSingleDeviceChannel(onOnline$: Command<void, [boolean | null]>) {

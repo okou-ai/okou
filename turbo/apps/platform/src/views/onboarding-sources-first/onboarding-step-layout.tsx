@@ -1,7 +1,7 @@
 import { PersonalSubscriptionDialogs } from "../okou-page/subscription-linking.tsx";
 import type { ReactNode } from "react";
-import { Button, IconButton } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { Button, cn, IconButton } from "@okouai/ui";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -13,23 +13,48 @@ import {
   canSkipPreviewOnboarding$,
   skipPreviewOnboarding$,
 } from "../../signals/onboarding/onboarding-actions.ts";
+import { developerTasksEnabled$ } from "../../signals/onboarding/developer-guide.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  paletteColorTheme$,
+  shellDocumentAttributesRef$,
+} from "../../signals/theme.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 
-/** One track that fills with the flow, rather than a segment per step. */
+/** The guide lets people pick a theme, so its pages show it right away. */
+function useGuideTheme() {
+  const enabled = useLastResolved(developerTasksEnabled$) === true;
+  const palette = useGet(paletteColorTheme$);
+  const ref = useSet(shellDocumentAttributesRef$);
+  return enabled
+    ? {
+        ref,
+        "data-gradient-color-themes": palette === undefined ? undefined : true,
+        "data-color-theme": palette,
+      }
+    : {};
+}
+
+/** One track that fills with the flow, or one segment per step in the guide. */
 function OnboardingStepProgress({
   current,
   total,
+  segmented,
 }: {
   readonly current: number;
   readonly total: number;
+  readonly segmented: boolean;
 }) {
   const { t } = useTranslation();
 
   return (
     <div
-      className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"
+      className={
+        segmented
+          ? "flex h-1.5 w-full gap-1.5"
+          : "h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"
+      }
       role="progressbar"
       aria-valuenow={current}
       aria-valuemin={1}
@@ -41,11 +66,25 @@ function OnboardingStepProgress({
         { current, total },
       )}
     >
-      <span
-        data-testid="onboarding-progress-fill"
-        className="block h-full rounded-full bg-foreground transition-[width] duration-300"
-        style={{ width: `${String((current / total) * 100)}%` }}
-      />
+      {segmented ? (
+        Array.from({ length: total }, (_, index) => {
+          return (
+            <span
+              key={index}
+              className={cn(
+                "h-full min-w-0 flex-1 rounded-full transition-colors duration-300",
+                index < current ? "bg-foreground" : "bg-foreground/10",
+              )}
+            />
+          );
+        })
+      ) : (
+        <span
+          data-testid="onboarding-progress-fill"
+          className="block h-full rounded-full bg-foreground transition-[width] duration-300"
+          style={{ width: `${String((current / total) * 100)}%` }}
+        />
+      )}
     </div>
   );
 }
@@ -80,8 +119,12 @@ function OnboardingTrustPoints({
   );
 }
 
+/** Off, held at one height for a picture, or followed closely by a video. */
+type GuideIntro = boolean | "media";
+
 /** The step's left column: what it asks, and why it is worth answering. */
 function OnboardingStepExplanation({
+  guide,
   title,
   description,
   mobileTitle,
@@ -91,6 +134,7 @@ function OnboardingStepExplanation({
   supplement,
   illustration,
 }: {
+  readonly guide: GuideIntro;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly mobileTitle?: string;
@@ -104,16 +148,29 @@ function OnboardingStepExplanation({
   const body = mobile ? (mobileDescription ?? description) : description;
   return (
     <>
-      <h1
-        className={`${illustration ? "mt-8" : "mt-12"} text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] lg:text-[34px]`}
+      {/* A short title and a long one leave the picture in the same place. */}
+      <div
+        className={cn(
+          guide &&
+            "flex min-h-36 flex-col max-[360px]:min-h-44 lg:min-h-58 xl:min-h-52",
+          // A framed video has no air of its own, so it follows the text.
+          guide === "media" && "lg:min-h-40 xl:min-h-40",
+        )}
       >
-        {mobile ? (mobileTitle ?? title) : title}
-      </h1>
-      {body ? (
-        <p className="mt-5 text-base leading-[1.7] text-muted-foreground max-sm:mt-2 max-sm:text-sm max-sm:leading-6">
-          {body}
-        </p>
-      ) : null}
+        <h1
+          className={cn(
+            "mt-12 text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] lg:text-[34px]",
+            guide && "text-balance",
+          )}
+        >
+          {mobile ? (mobileTitle ?? title) : title}
+        </h1>
+        {body ? (
+          <p className="mt-5 text-base leading-[1.7] text-muted-foreground max-sm:mt-2 max-sm:text-sm max-sm:leading-6">
+            {body}
+          </p>
+        ) : null}
+      </div>
       {illustration}
       {mobile ? null : <OnboardingTrustPoints points={trustPoints} />}
       {!mobile && footnote ? (
@@ -230,7 +287,14 @@ function OnboardingStepActions({
   const { t } = useTranslation();
 
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8">
+    <div
+      className={cn(
+        "flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8",
+        // Hold the row's height, so the step does not move when an action appears.
+        primaryAction === false && "max-sm:hidden sm:min-h-[73px]",
+        primaryAction === false && !onBack && "border-transparent",
+      )}
+    >
       {onBack ? (
         <Button
           type="button"
@@ -280,11 +344,40 @@ function OnboardingStepActions({
 }
 
 /**
+ * Centred while it fits, scrolled from the top when it does not. Guide steps
+ * start level with the title instead, so the answers hold their place from one
+ * step to the next.
+ */
+function OnboardingStepBody({
+  guide,
+  footer,
+  children,
+}: {
+  readonly guide: boolean;
+  readonly footer: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex min-h-full flex-col justify-center max-sm:justify-start",
+        guide && "lg:justify-start lg:pt-[125px]",
+      )}
+    >
+      {children}
+      {footer ? <div className="mt-5">{footer}</div> : null}
+    </div>
+  );
+}
+
+/**
  * Every sources-first step reads the same way: the app's rail on the left, and
  * the step centred on the canvas -- the question and its one action beside the
  * cards that answer it.
  */
 interface OnboardingStepLayoutProps {
+  /** Reserve the introduction so the picture stays put between guide steps. */
+  readonly guide?: GuideIntro;
   readonly currentStep: number;
   readonly totalSteps: number;
   readonly showProgress?: boolean;
@@ -314,6 +407,7 @@ interface OnboardingStepLayoutProps {
 }
 
 export function OnboardingStepLayout({
+  guide = false,
   currentStep,
   totalSteps,
   showProgress = true,
@@ -340,9 +434,14 @@ export function OnboardingStepLayout({
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const progress = showProgress ? (
-    <OnboardingStepProgress current={currentStep} total={totalSteps} />
+    <OnboardingStepProgress
+      current={currentStep}
+      total={totalSteps}
+      segmented={Boolean(guide)}
+    />
   ) : null;
   const canSkipPreview = useGet(canSkipPreviewOnboarding$);
+  const theme = useGuideTheme();
   const pageSignal = useGet(pageSignal$);
   const [skipLoadable, skipPreview] = useLoadableSet(skipPreviewOnboarding$);
   const skipping = canSkipPreview && skipLoadable.state === "loading";
@@ -358,7 +457,10 @@ export function OnboardingStepLayout({
     : onSecondary;
 
   return (
-    <div className="relative box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-sidebar pb-safe text-foreground max-sm:bg-background">
+    <div
+      {...theme}
+      className="relative box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-sidebar pb-safe text-foreground max-sm:bg-background"
+    >
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />
       {/* The app's own rail: the workspace at the top, the account at the
@@ -383,12 +485,11 @@ export function OnboardingStepLayout({
         />
         {/* The rail is 3.5rem wide, so account for half of it in each track:
             the sheet begins at the viewport's actual midpoint. */}
-        <div
-          className={`w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 ${illustration ? "lg:pt-24" : "lg:pt-28"} lg:pb-10`}
-        >
+        <div className="w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 lg:pt-28 lg:pb-10">
           <div className="lg:mx-auto lg:w-full lg:max-w-[480px]">
             {progress ? <div className="max-sm:hidden">{progress}</div> : null}
             <OnboardingStepExplanation
+              guide={guide}
               title={title}
               description={description}
               mobileTitle={mobileTitle}
@@ -405,14 +506,12 @@ export function OnboardingStepLayout({
             page, so the answers are never squeezed under the question. */}
         <div className="m-2 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background max-sm:m-0 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:rounded-none max-sm:border-0 lg:ml-0 lg:mt-2">
           <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8">
-            {/* Centred while it fits, scrolled from the top when it does
-                not. */}
-            <div className="flex min-h-full flex-col justify-center max-sm:justify-start">
+            <OnboardingStepBody
+              guide={guide !== false}
+              footer={mobile && mobileFooter}
+            >
               {children}
-              {mobile && mobileFooter ? (
-                <div className="mt-5">{mobileFooter}</div>
-              ) : null}
-            </div>
+            </OnboardingStepBody>
           </div>
           <OnboardingStepActions
             primaryAction={primaryAction}

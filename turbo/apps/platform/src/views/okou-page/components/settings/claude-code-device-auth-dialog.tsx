@@ -22,7 +22,9 @@ import {
   DeviceAuthDialogShell,
   DeviceAuthStartContent,
   DeviceAuthTerminal,
+  useOneScreenSignIn,
 } from "./device-auth-dialog-shell.tsx";
+import { DeviceAuthCodeForm } from "./device-auth-code-form.tsx";
 
 type ClaudeCodeDeviceAuthDialogState = {
   open: boolean;
@@ -140,6 +142,7 @@ function ClaudeCodeDeviceAuthBody({
   setAuthorizationCode: (value: string) => void;
   submitting: boolean;
 }) {
+  const oneScreen = useOneScreenSignIn();
   const { t } = useTranslation();
   if (
     startLoadable.state !== "loading" &&
@@ -162,8 +165,11 @@ function ClaudeCodeDeviceAuthBody({
       />
     );
   }
+  const Form = oneScreen
+    ? ClaudeCodeDeviceAuthCodeForm
+    : ClaudeCodeDeviceAuthPendingForm;
   return (
-    <ClaudeCodeDeviceAuthPendingForm
+    <Form
       flow={flow.status === "pending" ? flow : null}
       onSubmit={onSubmit}
       setAuthorizationCode={setAuthorizationCode}
@@ -265,5 +271,50 @@ function ClaudeCodeDeviceAuthPendingForm({
         </div>
       </DeviceAuthTerminal>
     </form>
+  );
+}
+
+function ClaudeCodeDeviceAuthCodeForm({
+  flow,
+  onSubmit,
+  setAuthorizationCode,
+  submitting,
+}: {
+  flow: Extract<ClaudeCodeDeviceAuthFlowState, { status: "pending" }> | null;
+  onSubmit: () => void;
+  setAuthorizationCode: (value: string) => void;
+  submitting: boolean;
+}) {
+  const brandName = useGet(brandName$);
+  const { t } = useTranslation();
+  return (
+    <DeviceAuthCodeForm
+      cli="claude"
+      id="claude-code-device-auth"
+      browserUrl={flow?.browserUrl}
+      label={t(($) => {
+        return $.settings.models.deviceAuth.claude.authorizationCode;
+      })}
+      openLabel={t(($) => {
+        return $.settings.models.deviceAuth.claude.openApproval;
+      })}
+      placeholder={t(($) => {
+        return $.settings.models.deviceAuth.claude.codePlaceholder;
+      })}
+      submitLabel={t(($) => {
+        return $.settings.models.deviceAuth.claude.submit;
+      })}
+      fallback={t(
+        ($) => {
+          return $.settings.models.deviceAuth.claude.instructions;
+        },
+        { brandName },
+      )}
+      error={flow?.errorMessage ?? null}
+      value={flow?.authorizationCode ?? ""}
+      submitting={submitting}
+      onChange={setAuthorizationCode}
+      onSubmit={onSubmit}
+    />
   );
 }

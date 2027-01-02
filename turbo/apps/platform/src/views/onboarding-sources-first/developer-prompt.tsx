@@ -1,0 +1,369 @@
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Button, CopyButton, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
+import { toast } from "@okouai/ui/components/ui/sonner";
+import { Check, Copy } from "lucide-react";
+import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
+import { reloadBuiltinConnectors$ } from "../../signals/external/connectors.ts";
+import { defaultBuiltinConnectorAccountOptions } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
+import {
+  selectedBuiltinConnectorSlug$,
+  setSelectedBuiltinConnectorSlug$,
+} from "../../signals/okou-page/settings/connectors.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import {
+  chooseDeveloperApp$,
+  connectDeveloperApp$,
+  markPromptCopied$,
+  developerApps,
+  developerConnectors$,
+  developerGuide$,
+  developerTarget$,
+  promptCopied$,
+  selectedTask$,
+  selectTask$,
+  type DeveloperApp,
+} from "../../signals/onboarding/developer-guide.ts";
+import { ConnectModal } from "../okou-page/components/settings/add-connection-dialog.tsx";
+import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
+import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import {
+  GuideAwaiting,
+  GuideCard,
+  GuideLayout,
+  GuideLoading,
+  GuidePick,
+  GuidePicker,
+  GuideSection,
+} from "./developer-guide-parts.tsx";
+import { TaskScene } from "./developer-guide-visual.tsx";
+import { stepSurface } from "./onboarding-step-parts.tsx";
+
+const taskExamples = {
+  computer: ["disk", "build", "activity"],
+  github: ["reviews", "checks"],
+  slack: ["mentions", "actions"],
+  vercel: ["deploy", "previewBuild"],
+} as const;
+
+function useClientName() {
+  const { t } = useTranslation();
+  const { client } = useGet(developerGuide$);
+  return t(($) => {
+    return $.onboarding.developer.clients[client];
+  });
+}
+
+/** The prompt to paste, with a sample of what comes back. */
+function PromptCard({
+  tasks,
+  prompt,
+  answer,
+}: {
+  /** Switches what this card asks. */
+  readonly tasks: ReactNode;
+  readonly prompt: string;
+  readonly answer: string;
+}) {
+  const { t } = useTranslation();
+  const client = useClientName();
+  const copied = useGet(promptCopied$);
+  const copy = useSet(markPromptCopied$);
+  return (
+    <div className={stepSurface({ className: "overflow-hidden" })}>
+      <div className="grid gap-4 p-4 sm:p-5">
+        {tasks}
+        <div className="flex min-h-10 items-center justify-between gap-3">
+          <p role="status" className="min-w-0 text-sm leading-5 font-medium">
+            {t(
+              ($) => {
+                return copied
+                  ? $.onboarding.developer.prompt.paste
+                  : $.onboarding.developer.prompt.for;
+              },
+              { client },
+            )}
+          </p>
+          <CopyButton
+            copyAction={async () => {
+              await navigator.clipboard.writeText(prompt);
+              copy();
+              return true;
+            }}
+            showTooltip={false}
+            onCopyFailed={() => {
+              toast.error(
+                t(($) => {
+                  return $.onboarding.developer.copyError;
+                }),
+              );
+            }}
+            render={(props) => {
+              return (
+                <Button
+                  {...props}
+                  size="sm"
+                  variant="neutral"
+                  className="group min-w-35 shrink-0"
+                  aria-label={t(($) => {
+                    return $.onboarding.developer.copyPrompt;
+                  })}
+                >
+                  {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+                  {t(($) => {
+                    return copied
+                      ? $.chat.actions.copied
+                      : $.onboarding.developer.copyPrompt;
+                  })}
+                </Button>
+              );
+            }}
+          />
+        </div>
+        <p className="min-h-21 sm:min-h-14 text-base leading-7 text-pretty wrap-anywhere select-text">
+          {prompt}
+        </p>
+      </div>
+      <div className="grid gap-0.5 bg-muted p-4 sm:px-5">
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t(
+            ($) => {
+              return $.onboarding.developer.prompt.reply;
+            },
+            { client },
+          )}
+        </p>
+        <p className="text-sm leading-5 text-pretty wrap-anywhere">{answer}</p>
+      </div>
+    </div>
+  );
+}
+
+/** The tasks to try, and the prompt for the one that is open. */
+export function GuidePrompt({
+  kind,
+  name,
+}: {
+  readonly kind: keyof typeof taskExamples;
+  readonly name: string;
+}) {
+  const { t } = useTranslation();
+  const task = useGet(selectedTask$);
+  const select = useSet(selectTask$);
+  const options: readonly (typeof taskExamples)[typeof kind][number][] =
+    taskExamples[kind];
+  const active =
+    options.find((option) => {
+      return option === task;
+    }) ?? options[0]!;
+  const values = { name };
+  return (
+    <PromptCard
+      tasks={
+        <Tabs value={active} onValueChange={select} className="min-w-0">
+          <TabsList
+            className="h-auto w-full flex-wrap"
+            aria-label={t(($) => {
+              return $.onboarding.developer.prompt.choose;
+            })}
+          >
+            {options.map((key) => {
+              return (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  className="h-auto min-h-8 grow px-2 sm:px-3"
+                >
+                  {t(($) => {
+                    return $.onboarding.developer.labels[key];
+                  })}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
+      }
+      prompt={t(($) => {
+        return $.onboarding.developer.questions[active];
+      }, values)}
+      answer={t(($) => {
+        return $.onboarding.developer.answers[active];
+      }, values)}
+    />
+  );
+}
+
+/** Connect opens the app's own authorization; a connected app shows its prompt. */
+function AppPick({
+  app,
+  item,
+}: {
+  readonly app: DeveloperApp;
+  readonly item: PlatformConnectorCatalogStatusItem;
+}) {
+  const { t } = useTranslation();
+  const choose = useSet(chooseDeveloperApp$);
+  const signal = useGet(pageSignal$);
+  const [connection, connect] = useLoadableSet(connectDeveloperApp$);
+  const { app: current } = useGet(developerTarget$);
+  const pending = connection.state === "loading";
+  return (
+    <GuidePick
+      icon={<ConnectorIcon icon={item.icon} size={28} />}
+      title={item.label}
+      selected={item.connected && current === app}
+      pending={pending}
+      status={
+        item.connected ? (
+          <ConnectorEntryStatus
+            tone="success"
+            className="text-xs text-muted-foreground"
+            label={t(($) => {
+              return $.connectors.card.connected;
+            })}
+          />
+        ) : pending ? (
+          t(($) => {
+            return $.settings.shared.connecting;
+          })
+        ) : (
+          <span className="font-medium text-brand-text">
+            {t(($) => {
+              return $.connectors.actions.connect;
+            })}
+          </span>
+        )
+      }
+      onClick={() => {
+        if (item.connected) {
+          choose(app);
+        } else {
+          detach(connect(app, item, signal), Reason.DomCallback);
+        }
+      }}
+    />
+  );
+}
+
+/** Only for an account the app's own authorization cannot settle by itself. */
+function AppReviewDialog({
+  items,
+}: {
+  readonly items: readonly PlatformConnectorCatalogStatusItem[];
+}) {
+  const slug = useGet(selectedBuiltinConnectorSlug$);
+  const select = useSet(setSelectedBuiltinConnectorSlug$);
+  const item = items.find((candidate) => {
+    return candidate.slug === slug;
+  });
+  const accountOptions = defaultBuiltinConnectorAccountOptions(item);
+  return (
+    item &&
+    accountOptions && (
+      <ConnectModal
+        item={item}
+        accountOptions={accountOptions}
+        onClose={() => {
+          select(null);
+        }}
+        origin={{ kind: "selected-connector", captureOnboardingSource: false }}
+      />
+    )
+  );
+}
+
+export function DeveloperAppStep() {
+  const { t } = useTranslation();
+  const client = useClientName();
+  const apps = useLastLoadable(developerConnectors$);
+  const reload = useSet(reloadBuiltinConnectors$);
+  const { app } = useGet(developerTarget$);
+  const copied = useGet(promptCopied$);
+  const items = apps.state === "hasData" ? apps.data : [];
+  const selected = items.find((item) => {
+    return item.slug === app;
+  });
+  const ready =
+    app && selected?.connected ? { app, name: selected.label } : null;
+  return (
+    <GuideLayout
+      title={t(
+        ($) => {
+          return $.onboarding.developer.prompt.appTitle;
+        },
+        { client },
+      )}
+      hint={t(($) => {
+        return $.onboarding.developer.prompt.hint;
+      })}
+      illustration={<TaskScene />}
+      primary={{
+        label: t(($) => {
+          return $.onboarding.developer.prompt.openOkou;
+        }),
+        disabled: !ready || !copied,
+        finish: "home",
+      }}
+    >
+      {apps.state === "loading" ? (
+        <GuideLoading />
+      ) : items.length === 0 ? (
+        <GuideCard>
+          <p role="alert" className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.connectors.catalog.directory.builtinLoadFailed;
+            })}
+          </p>
+          <Button
+            variant="neutral"
+            className="justify-self-start"
+            onClick={reload}
+          >
+            {t(($) => {
+              return $.remoteDevices.retry;
+            })}
+          </Button>
+        </GuideCard>
+      ) : (
+        <>
+          <GuideSection
+            title={t(($) => {
+              return $.onboarding.developer.prompt.stepApp;
+            })}
+          >
+            <GuidePicker>
+              {developerApps.map((slug) => {
+                const item = items.find((candidate) => {
+                  return candidate.slug === slug;
+                });
+                return item && <AppPick key={slug} app={slug} item={item} />;
+              })}
+            </GuidePicker>
+          </GuideSection>
+          <GuideSection
+            title={t(
+              ($) => {
+                return $.onboarding.developer.prompt.stepCopy;
+              },
+              { client },
+            )}
+          >
+            {ready ? (
+              <GuidePrompt kind={ready.app} name={ready.name} />
+            ) : (
+              <GuideAwaiting>
+                {t(($) => {
+                  return $.onboarding.developer.prompt.chooseApp;
+                })}
+              </GuideAwaiting>
+            )}
+          </GuideSection>
+        </>
+      )}
+      <AppReviewDialog items={items} />
+    </GuideLayout>
+  );
+}

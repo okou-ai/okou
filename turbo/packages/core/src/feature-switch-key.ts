@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  DeveloperTaskOnboarding = "developerTaskOnboarding",
   WorkflowAsSkills = "workflowAsSkills",
   SessionRestore = "sessionRestore",
   WorkspaceMode = "workspaceMode",

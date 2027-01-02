@@ -91,6 +91,18 @@ export default defineConfig({
       // The connect pages select their provider at runtime.
       "connectors.providerConnect.feishu.*",
       "connectors.providerConnect.lark.*",
+      // Developer setup selects instructions by MCP client and examples by app.
+      "onboarding.developer.clients.*",
+      "onboarding.developer.instructions.*",
+      "onboarding.developer.agentHints.*",
+      "onboarding.developer.cloud.*",
+      "onboarding.developer.theme.*",
+      "onboarding.developer.prompt.*",
+      "onboarding.developer.computer.*",
+      // The task switcher uses one sample ID for the label, prompt and response.
+      "onboarding.developer.labels.*",
+      "onboarding.developer.questions.*",
+      "onboarding.developer.answers.*",
       // Source-first onboarding indexes these by industry, source family, or
       // connector slug at runtime.
       "onboarding.sourcesFirst.industries.*",

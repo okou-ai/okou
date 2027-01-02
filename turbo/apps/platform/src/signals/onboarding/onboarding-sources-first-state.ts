@@ -19,6 +19,8 @@ import {
 interface SourcesFirstFlow {
   readonly isOwner: boolean;
   readonly developer: boolean;
+  /** The role question came first, so it counts as a step already taken. */
+  readonly roleFirst: boolean;
 }
 export type SourcesFirstStep = Exclude<
   OnboardingDraftPayload["step"],
@@ -227,6 +229,7 @@ export const clearSourcesFirstDraft$ = command(({ set }): void => {
  * Keep workspace role for funnel telemetry; both roles use the same steps.
  */
 const internalOwner$ = state(true);
+const internalRoleFirst$ = state(false);
 
 /**
  * One `onboarding-start` per application start, beside the draft it belongs
@@ -248,12 +251,14 @@ export const sourcesFirstFlow$ = computed((get): SourcesFirstFlow => {
   return {
     isOwner: get(internalOwner$),
     developer: get(internalDraft$).flow === "developer",
+    roleFirst: get(internalRoleFirst$),
   };
 });
 
 export const setSourcesFirstFlow$ = command(
   ({ get, set }, flow: SourcesFirstFlow) => {
     set(internalOwner$, flow.isOwner);
+    set(internalRoleFirst$, flow.roleFirst);
     const draft = get(internalDraft$);
     const selected = flow.developer ? "developer" : "source_first";
     if (draft.flow !== selected) {

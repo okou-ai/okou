@@ -1,0 +1,488 @@
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useTranslation } from "react-i18next";
+import {
+  RadioGroup,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@okouai/ui";
+import {
+  Blocks,
+  BriefcaseBusiness,
+  Check,
+  CodeXml,
+  Cpu,
+  Laptop,
+  Layers2,
+  MemoryStick,
+  Monitor,
+} from "lucide-react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import {
+  clientCommands,
+  connectDeveloperPlan$,
+  developerClients,
+  developerGuide$,
+  developerPlans$,
+  navigateDeveloperGuide$,
+  onboardingRole$,
+  pickOnboardingRole$,
+  selectDeveloperClient$,
+  selectOnboardingRole$,
+} from "../../signals/onboarding/developer-guide.ts";
+import { OkouLogomark } from "../components/okou-logomark.tsx";
+import { ProviderIcon } from "../okou-page/components/settings/provider-icons.tsx";
+import { DeveloperComputerStep } from "./developer-computers.tsx";
+import {
+  GuideCard,
+  GuideChoice,
+  GuideCommand,
+  GuideLayout,
+  GuideRow,
+  guideInset,
+} from "./developer-guide-parts.tsx";
+import {
+  ClientMark,
+  GuidePath,
+  GuideRoute,
+  McpDemoVideo,
+  RolePreview,
+  GuideScene,
+  GoalPreview,
+  PreviewStage,
+  TaskScene,
+} from "./developer-guide-visual.tsx";
+import { DeveloperAppStep } from "./developer-prompt.tsx";
+import { DeveloperThemeStep } from "./developer-theme.tsx";
+import { OnboardingPosterCard } from "./onboarding-step-parts.tsx";
+import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
+
+export function OnboardingRolePage() {
+  const { t } = useTranslation();
+  const open = useSet(selectOnboardingRole$);
+  const role = useGet(onboardingRole$);
+  const pick = useSet(pickOnboardingRole$);
+  const title = t(($) => {
+    return $.onboarding.developer.roleTitle;
+  });
+  return (
+    <OnboardingStepLayout
+      guide
+      currentStep={1}
+      // The longest Builder path, so choosing one never adds a step.
+      totalSteps={6}
+      title={title}
+      description={t(($) => {
+        return $.onboarding.developer.roleHint;
+      })}
+      illustration={
+        <GuideScene
+          picture="onboarding-role"
+          inset="-translate-x-[20.1%] rtl:translate-x-[18.3%]"
+        />
+      }
+      primaryLabel={t(($) => {
+        return $.onboarding.sourcesFirst.common.continue;
+      })}
+      primaryDisabled={!role}
+      onPrimary={() => {
+        if (role) {
+          open(role);
+        }
+      }}
+    >
+      <RadioGroup
+        aria-label={title}
+        value={role ?? ""}
+        onValueChange={(value) => {
+          if (value === "builder" || value === "source_first") {
+            pick(value);
+          }
+        }}
+        className="mx-auto grid w-full max-w-[640px] gap-y-3 sm:min-h-[300px] sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0"
+      >
+        <OnboardingPosterCard
+          className="border-border hover:bg-gray-50 dark:hover:bg-card-hover"
+          value="source_first"
+          selected={role === "source_first"}
+          mark={<BriefcaseBusiness aria-hidden className="size-6" />}
+          preview={<RolePreview kind="work" />}
+          title={t(($) => {
+            return $.onboarding.developer.work;
+          })}
+          description={t(($) => {
+            return $.onboarding.developer.workHint;
+          })}
+        />
+        <OnboardingPosterCard
+          className="border-border hover:bg-gray-50 dark:hover:bg-card-hover"
+          value="builder"
+          selected={role === "builder"}
+          mark={<CodeXml aria-hidden className="size-6" />}
+          preview={<RolePreview kind="builder" />}
+          title={t(($) => {
+            return $.onboarding.developer.developer;
+          })}
+          description={t(($) => {
+            return $.onboarding.developer.developerHint;
+          })}
+        />
+      </RadioGroup>
+    </OnboardingStepLayout>
+  );
+}
+
+const plans = {
+  "claude-code-oauth-token": "claude",
+  "codex-oauth-token": "codex",
+  antigravity: "gemini",
+} as const;
+
+function CloudSpecs() {
+  const { t } = useTranslation();
+  const specs = [
+    {
+      Icon: Cpu,
+      label: t(($) => {
+        return $.onboarding.developer.cloud.cpu;
+      }),
+    },
+    {
+      Icon: MemoryStick,
+      label: t(($) => {
+        return $.onboarding.developer.cloud.memory;
+      }),
+    },
+    {
+      Icon: Layers2,
+      label: t(($) => {
+        return $.onboarding.developer.cloud.sandboxes;
+      }),
+    },
+  ];
+  return (
+    <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+      {specs.map(({ Icon, label }) => {
+        return (
+          <li key={label} className="flex items-center gap-1.5">
+            <Icon size={16} aria-hidden />
+            {label}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function CloudStep() {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const loaded = useLastLoadable(developerPlans$);
+  const connect = useSet(connectDeveloperPlan$);
+  const go = useSet(navigateDeveloperGuide$);
+  const rows = loaded.state === "hasData" ? loaded.data : [];
+  const next = () => {
+    go({ stage: "theme" });
+  };
+  return (
+    <GuideLayout
+      title={t(($) => {
+        return $.onboarding.developer.cloud.title;
+      })}
+      hint={t(($) => {
+        return $.onboarding.developer.cloud.hint;
+      })}
+      illustration={<TaskScene />}
+      supplement={<CloudSpecs />}
+      primary={
+        rows.some((row) => {
+          return row.connected;
+        })
+          ? {
+              label: t(($) => {
+                return $.onboarding.developer.next;
+              }),
+              onClick: next,
+            }
+          : undefined
+      }
+    >
+      <h2 className="text-lg leading-6 font-medium">
+        {t(($) => {
+          return $.onboarding.developer.cloud.plans;
+        })}
+      </h2>
+      <p className="mt-1 mb-5 text-sm leading-5 text-muted-foreground">
+        {t(($) => {
+          return $.onboarding.developer.cloud.limits;
+        })}
+      </p>
+      <div className="grid gap-3">
+        {rows.map(({ type, connected }) => {
+          const plan = plans[type];
+          return (
+            <GuideRow
+              key={type}
+              icon={<ProviderIcon type={type} size={28} />}
+              title={t(($) => {
+                return type === "antigravity"
+                  ? $.onboarding.developer.cloud.antigravityName
+                  : type === "codex-oauth-token"
+                    ? $.onboarding.developer.clients.codex
+                    : $.onboarding.developer.clients.claude;
+              })}
+              hint={t(($) => {
+                return $.onboarding.developer.cloud[plan];
+              })}
+              status={
+                connected ? (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Check
+                      size={16}
+                      aria-hidden
+                      className="text-emerald-600 dark:text-emerald-400"
+                    />
+                    {t(($) => {
+                      return $.onboarding.developer.cloud.signedIn;
+                    })}
+                  </span>
+                ) : undefined
+              }
+              action={
+                connected
+                  ? undefined
+                  : {
+                      id: `guide-${type}`,
+                      label: t(($) => {
+                        return $.onboarding.developer.cloud.signIn;
+                      }),
+                    }
+              }
+              onClick={
+                connected
+                  ? undefined
+                  : () => {
+                      detach(connect(type, signal), Reason.DomCallback);
+                    }
+              }
+            />
+          );
+        })}
+      </div>
+      <p className="my-4 text-center text-xs leading-5 text-muted-foreground">
+        {t(($) => {
+          return $.onboarding.developer.cloud.or;
+        })}
+      </p>
+      <GuideRow
+        icon={<OkouLogomark className="size-7 text-primary-300" />}
+        title={t(($) => {
+          return $.onboarding.developer.cloud.okou;
+        })}
+        hint={t(($) => {
+          return $.onboarding.developer.cloud.credits;
+        })}
+        onClick={next}
+      />
+    </GuideLayout>
+  );
+}
+
+function GoalStep() {
+  const { t } = useTranslation();
+  const go = useSet(navigateDeveloperGuide$);
+  return (
+    <GuideLayout
+      title={t(($) => {
+        return $.onboarding.developer.title;
+      })}
+      hint={t(($) => {
+        return $.onboarding.developer.intro;
+      })}
+      illustration={<TaskScene />}
+    >
+      <div className="grid gap-3">
+        <GuideChoice
+          icon={<Monitor size={22} />}
+          preview={<GoalPreview kind="remote" />}
+          title={t(($) => {
+            return $.onboarding.developer.remoteSelf;
+          })}
+          hint={t(($) => {
+            return $.onboarding.developer.remoteSelfHint;
+          })}
+          onClick={() => {
+            go({ goal: "remote", self: true, stage: "device" });
+          }}
+        />
+        <GuideChoice
+          icon={<Laptop size={22} />}
+          preview={
+            <PreviewStage className="h-32">
+              <GuideRoute
+                ends={[
+                  <ClientMark key="agent" client="codex" className="size-7" />,
+                  <Laptop key="computer" className="size-7" />,
+                ]}
+                via={<OkouLogomark className="size-7 text-primary-300" />}
+              />
+            </PreviewStage>
+          }
+          title={t(($) => {
+            return $.onboarding.developer.remoteAgent;
+          })}
+          hint={t(($) => {
+            return $.onboarding.developer.remoteAgentHint;
+          })}
+          onClick={() => {
+            go({ goal: "remote", self: false, stage: "mcp" });
+          }}
+        />
+        <GuideChoice
+          icon={<Blocks size={22} />}
+          preview={<GoalPreview kind="apps" />}
+          title={t(($) => {
+            return $.onboarding.developer.apps;
+          })}
+          hint={t(($) => {
+            return $.onboarding.developer.appsHint;
+          })}
+          onClick={() => {
+            go({ goal: "apps", stage: "mcp" });
+          }}
+        />
+      </div>
+    </GuideLayout>
+  );
+}
+
+function ClientStep() {
+  const { t } = useTranslation();
+  const { client, goal } = useGet(developerGuide$);
+  const select = useSet(selectDeveloperClient$);
+  const go = useSet(navigateDeveloperGuide$);
+  const question = t(($) => {
+    return $.onboarding.developer.agentQuestion;
+  });
+  return (
+    <GuideLayout
+      title={t(($) => {
+        return $.onboarding.developer.agentTitle;
+      })}
+      hint={t(
+        ($) => {
+          return $.onboarding.developer.agentHints[goal ?? "remote"];
+        },
+        {
+          client: t(($) => {
+            return $.onboarding.developer.clients[client];
+          }),
+        },
+      )}
+      illustration={
+        <>
+          <McpDemoVideo />
+          <GuidePath />
+        </>
+      }
+      primary={{
+        label: t(($) => {
+          return $.onboarding.sourcesFirst.common.continue;
+        }),
+        onClick: () => {
+          go({ stage: goal === "apps" ? "apps" : "device" });
+        },
+      }}
+    >
+      <GuideCard>
+        <h2 className="text-lg leading-6 font-medium">{question}</h2>
+        <Tabs
+          value={client}
+          onValueChange={(value) => {
+            const next = developerClients.find((item) => {
+              return item === value;
+            });
+            if (next) {
+              select(next);
+            }
+          }}
+          className="min-w-0"
+        >
+          <TabsList className="h-auto w-full flex-wrap" aria-label={question}>
+            {developerClients.map((key) => {
+              return (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  className="h-auto min-h-8 grow px-1 sm:px-3"
+                >
+                  <ClientMark
+                    client={key}
+                    className="hidden size-4 sm:inline-flex"
+                  />
+                  {t(($) => {
+                    return $.onboarding.developer.clients[key];
+                  })}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+          <TabsContent value={client} className="mt-5 grid min-w-0 gap-5">
+            <div className={guideInset}>
+              <p className="mb-2 font-medium">
+                {client === "cursor"
+                  ? "mcp.json"
+                  : t(($) => {
+                      return client === "t3"
+                        ? $.onboarding.developer.serverUrl
+                        : $.webTerminal.title;
+                    })}
+              </p>
+              <GuideCommand
+                text={clientCommands[client]}
+                label={t(($) => {
+                  return client === "cursor"
+                    ? $.onboarding.developer.cursorLabel
+                    : client === "t3"
+                      ? $.onboarding.developer.copyUrl
+                      : $.remoteDevices.copyCommand;
+                })}
+              />
+            </div>
+            <p className="min-h-15 text-sm leading-5 text-pretty text-muted-foreground sm:min-h-10">
+              {t(($) => {
+                return $.onboarding.developer.instructions[client];
+              })}
+            </p>
+          </TabsContent>
+        </Tabs>
+      </GuideCard>
+    </GuideLayout>
+  );
+}
+
+export function DeveloperGuidePage() {
+  const { stage } = useGet(developerGuide$);
+  switch (stage) {
+    case "cloud": {
+      return <CloudStep />;
+    }
+    case "theme": {
+      return <DeveloperThemeStep />;
+    }
+    case "goals": {
+      return <GoalStep />;
+    }
+    case "mcp": {
+      return <ClientStep />;
+    }
+    case "device": {
+      return <DeveloperComputerStep />;
+    }
+    case "apps": {
+      return <DeveloperAppStep />;
+    }
+  }
+}

@@ -83,10 +83,13 @@ function serveSignIn() {
   return calls;
 }
 
-async function openModels() {
+async function openModels(
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
   await setupPage({
     context,
     path: "/?settings=model",
+    featureSwitches,
   });
 }
 
@@ -229,6 +232,61 @@ test("closing the dialog ignores an outstanding clipboard read", async () => {
   read.resolve(redirect);
   await read.promise;
   expect(calls.complete).toStrictEqual([]);
+});
+
+test("with the Builder onboarding switch on, one screen connects a Google AI account", async () => {
+  const calls = serveSignIn();
+  await openModels({ [FeatureSwitchKey.DeveloperTaskOnboarding]: true });
+  const group = await providerGroup("Google AI");
+  await group.findByText("No accounts connected.");
+  click(group.button("Connect account"));
+
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect your Gemini plan",
+  });
+  const signIn = await findAction("link", "Open Google approval page", dialog);
+  expect(
+    within(dialog).getByText("agy login --no-browser"),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("signin to okou cloud sandbox"),
+  ).toBeInTheDocument();
+  expect(signIn).toHaveAttribute("href", browserUrl);
+  expect(signIn).toHaveAttribute("rel", "noopener noreferrer");
+  expect(calls.start).toStrictEqual([{ mode: "add" }]);
+
+  expect(signIn).toHaveAttribute("target", "_blank");
+  const address = within(dialog).getByRole("textbox", {
+    name: "Page address",
+  });
+  expect(address).toHaveAccessibleDescription(
+    /Use your Google AI Pro or Ultra account/,
+  );
+  click(getAction("button", "Connect", dialog));
+  await within(dialog).findByText(/That isn’t the full address/);
+  await fill(address, browserUrl);
+  click(getAction("button", "Connect", dialog));
+  await within(dialog).findByText(/That isn’t the full address/);
+  await fill(address, redirect.replace("state-1", "other"));
+  click(getAction("button", "Connect", dialog));
+  await within(dialog).findByText(/This URL belongs to another sign-in/);
+  expect(calls.complete).toStrictEqual([]);
+
+  await fill(address, redirect + "&retry=1");
+  click(getAction("button", "Connect", dialog));
+  await within(dialog).findByText(
+    "The pasted address belongs to another sign-in",
+  );
+
+  await fill(address, redirect);
+  click(getAction("button", "Connect", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+  const connected = await providerGroup("Google AI");
+  await connected.findByText("pilot@gmail.com");
+  expect(connected.queryByText("Connect account")).toBeNull();
+  expect(calls.cancel).toBe(0);
 });
 
 test("closing before submitting the Google redirect keeps retry available with the account list offline", async () => {

@@ -1,4 +1,5 @@
 import { modelControlsContract } from "@okouai/api-contracts/client/model-controls";
+import { developerPanel$, isBuilderFlowParam } from "./developer-guide.ts";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
@@ -125,6 +126,25 @@ export const completeOnboarding$ = command(
   },
 );
 
+/** Finish the task guide and open what the person set up beside a new chat. */
+export const finishDeveloperGuide$ = command(
+  async (
+    { get, set },
+    openPanel: boolean,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const panel = openPanel ? get(developerPanel$) : null;
+    await set(completeOnboarding$, signal);
+    signal.throwIfAborted();
+    set(captureSourceOnboardingCompleted$);
+    set(clearSourcesFirstDraft$);
+    set(detachedNavigateTo$, ROUTES.home, {
+      searchParams: panel ?? new URLSearchParams(),
+      replace: true,
+    });
+  },
+);
+
 export const continueToPromptOrHome$ = command(
   ({ set }, searchParams: URLSearchParams) => {
     const prompt = searchParams.get("prompt")?.trim();
@@ -151,7 +171,7 @@ const completeAutomaticOnboarding$ = command(
       await set(completeOnboarding$, signal);
       const draft = get(sourcesFirstDraft$);
       if (
-        params.get("flow") === "developer" &&
+        isBuilderFlowParam(params.get("flow")) &&
         draft.flow === "developer" &&
         draft.experienced !== null
       ) {

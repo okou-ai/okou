@@ -187,8 +187,11 @@ const checkSession$ = command(({ get, set }, session: SignInSession) => {
   return false;
 });
 
+/** The one-screen form explains a bad address in its own words. */
+type SubmitSource = "paste" | "manual" | "form";
+
 const completeSignIn$ = command(
-  async ({ get, set }, source: "paste" | "manual", signal: AbortSignal) => {
+  async ({ get, set }, source: SubmitSource, signal: AbortSignal) => {
     const session = get(internalSession$);
     if (!session || !set(checkSession$, session)) {
       return;
@@ -217,7 +220,10 @@ const completeSignIn$ = command(
                 return $.settings.models.deviceAuth.antigravity.notApproved;
               })
             : i18n.t(($) => {
-                return $.settings.models.deviceAuth.antigravity.invalidAddress;
+                return source === "form"
+                  ? $.settings.models.deviceAuth.antigravity.codeForm
+                      .invalidAddress
+                  : $.settings.models.deviceAuth.antigravity.invalidAddress;
               }),
       );
       return;
@@ -272,7 +278,7 @@ const completeSignIn$ = command(
 // The form observes this promise with useLoadable. Editing the URL or
 // restarting the session clears both the request and any prior rejection.
 export const submitAntigravitySignIn$ = command(
-  ({ set }, source: "paste" | "manual", signal: AbortSignal) => {
+  ({ set }, source: SubmitSource, signal: AbortSignal) => {
     set(internalSubmission$, set(completeSignIn$, source, signal));
   },
 );

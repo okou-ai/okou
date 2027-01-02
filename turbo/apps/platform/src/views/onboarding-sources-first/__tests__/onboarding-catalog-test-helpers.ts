@@ -154,7 +154,7 @@ export function mockOnboardingConnectorCatalog(
 
 export function onboardingOAuth(
   context: TestContext,
-  slug: "notion" | "gmail",
+  slug: "notion" | "gmail" | "github",
   label: string,
 ) {
   const item = {

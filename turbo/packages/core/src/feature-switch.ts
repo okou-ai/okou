@@ -44,6 +44,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.DeveloperTaskOnboarding]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Let new web users choose Work or Builder, and show the one-screen subscription sign-in.",
+    enabled: false,
+  },
   [FeatureSwitchKey.WorkflowAsSkills]: {
     maintainer: "lancy@okou.ai",
     description:

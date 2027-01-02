@@ -15,13 +15,16 @@ import {
   setAntigravitySignInAddress$,
   submitAntigravitySignIn$,
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
+import { GEMINI_CALLBACK } from "../../../../lib/gemini-callback.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { GeminiSignInSteps } from "./gemini-sign-in-steps.tsx";
 import {
   DeviceAuthDialogShell,
   DeviceAuthStartContent,
+  useOneScreenSignIn,
 } from "./device-auth-dialog-shell.tsx";
+import { DeviceAuthCodeForm } from "./device-auth-code-form.tsx";
 
 export function AntigravitySignInDialog() {
   const { t } = useTranslation();
@@ -48,6 +51,7 @@ export function AntigravitySignInDialog() {
 }
 
 function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
+  const oneScreen = useOneScreenSignIn();
   const { t } = useTranslation();
   const start = useLoadable(antigravitySignInStart$);
   const session = useGet(antigravitySignInSession$);
@@ -81,12 +85,8 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
       />
     );
   }
-  return (
-    <AntigravitySignInForm
-      browserUrl={session?.browserUrl}
-      reconnect={reconnect}
-    />
-  );
+  const Form = oneScreen ? AntigravityCodeForm : AntigravitySignInForm;
+  return <Form browserUrl={session?.browserUrl} reconnect={reconnect} />;
 }
 
 function AntigravitySignInForm({
@@ -156,5 +156,61 @@ function AntigravitySignInForm({
         }}
       />
     </form>
+  );
+}
+
+function AntigravityCodeForm({
+  browserUrl,
+  reconnect,
+}: {
+  readonly browserUrl: string | undefined;
+  readonly reconnect: boolean;
+}) {
+  const { t } = useTranslation();
+  const address = useGet(antigravitySignInAddress$);
+  const submission = useLoadable(antigravitySignInSubmission$);
+  const error = useGet(antigravitySignInError$);
+  const setAddress = useSet(setAntigravitySignInAddress$);
+  const submit = useSet(submitAntigravitySignIn$);
+  const pageSignal = useGet(pageSignal$);
+  const hint = reconnect
+    ? t(($) => {
+        return $.settings.models.deviceAuth.antigravity.codeForm.reconnectHint;
+      })
+    : t(($) => {
+        return $.settings.models.deviceAuth.antigravity.codeForm.accountHint;
+      });
+  return (
+    <DeviceAuthCodeForm
+      cli="agy"
+      id="antigravity-sign-in"
+      browserUrl={browserUrl}
+      label={t(($) => {
+        return $.settings.models.deviceAuth.antigravity.codeForm.address;
+      })}
+      openLabel={t(($) => {
+        return $.settings.models.deviceAuth.antigravity.codeForm.openApproval;
+      })}
+      placeholder={`${GEMINI_CALLBACK}?…`}
+      submitLabel={t(($) => {
+        return $.settings.models.deviceAuth.antigravity.codeForm.submit;
+      })}
+      fallback={hint}
+      hint={hint}
+      error={
+        error ??
+        (submission.state === "hasError"
+          ? t(($) => {
+              return $.settings.models.deviceAuth.antigravity.failed;
+            })
+          : null)
+      }
+      value={address}
+      submitting={submission.state === "loading"}
+      onChange={setAddress}
+      onSubmit={() => {
+        submit("form", pageSignal);
+      }}
+    />
   );
 }

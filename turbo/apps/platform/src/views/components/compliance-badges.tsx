@@ -74,6 +74,20 @@ function useComplianceItems(): readonly ComplianceItem[] {
   ];
 }
 
+function groupByStatus(
+  items: readonly ComplianceItem[],
+): readonly ComplianceItem[] {
+  const groups = new Map<string, ComplianceItem>();
+  for (const item of items) {
+    const group = groups.get(item.status);
+    groups.set(
+      item.status,
+      group ? { ...group, name: `${group.name}, ${item.name}` } : item,
+    );
+  }
+  return [...groups.values()];
+}
+
 /** The heading every compliance block is announced by. */
 export function useComplianceTitle(): string {
   const { t } = useTranslation();
@@ -108,11 +122,15 @@ export function SecurityDetailsLink() {
 export function ComplianceBadges({
   className,
   quiet = false,
+  grouped = false,
 }: {
   className?: string;
   quiet?: boolean;
+  /** Frameworks that share a status share one item, so a narrow row fits. */
+  grouped?: boolean;
 }) {
-  const items = useComplianceItems();
+  const all = useComplianceItems();
+  const items = grouped ? groupByStatus(all) : all;
   const Item = quiet ? "span" : Badge;
 
   return (

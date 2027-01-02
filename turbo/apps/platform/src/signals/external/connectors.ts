@@ -348,7 +348,7 @@ export function connectorCatalogItemsForSlugs(
 /**
  * Trigger a reload of connectors data.
  */
-const reloadBuiltinConnectors$ = command(({ set }) => {
+export const reloadBuiltinConnectors$ = command(({ set }) => {
   set(reloadUserConnectedConnectors$);
   set(internalReloadBuiltinConnectors$, (x) => {
     return x + 1;
