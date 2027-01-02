@@ -354,40 +354,7 @@ function CleanChanges() {
         description={t(($) => {
           return $.projectGit.cleanHint;
         })}
-        image={
-          <svg
-            aria-hidden
-            className="h-16 w-24 text-muted-foreground"
-            viewBox="0 0 96 64"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path
-              className="opacity-30"
-              d="M6 39h83M8 17h4m-2-2v4m69-8h4m-2-2v4M37 53h4m-2-2v4"
-            />
-            <path
-              className="stroke-primary"
-              d="M16 39C32 39 23 17 39 17H50C65 17 55 39 74 39"
-            />
-            <path d="M15 39H74" />
-            <g className="fill-card">
-              <circle cx="16" cy="39" r="4.5" />
-              <circle cx="44" cy="39" r="4.5" />
-              <circle className="stroke-primary" cx="44" cy="17" r="4.5" />
-            </g>
-            <circle
-              className="fill-primary stroke-primary"
-              cx="74"
-              cy="39"
-              r="11"
-            />
-            <path className="stroke-primary-foreground" d="m69 39 3 3 7-7" />
-          </svg>
-        }
+        image="git-clean"
       />
     </PanelBody>
   );

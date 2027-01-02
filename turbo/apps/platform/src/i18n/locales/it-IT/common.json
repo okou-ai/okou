@@ -1225,6 +1225,7 @@
     "close": "Chiudi il browser cloud",
     "documentTitle": "Browser cloud",
     "notFound": "Browser non trovato",
+    "notFoundDescription": "Questa chat potrebbe essere stata eliminata oppure non hai accesso. Controlla il link o torna alla chat e riapri il browser.",
     "open": "Apri il browser {{name}}",
     "openAction": "Aperto",
     "panel": {

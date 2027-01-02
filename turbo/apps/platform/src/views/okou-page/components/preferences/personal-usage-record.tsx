@@ -40,7 +40,6 @@ import { closeSettingsModal$ } from "../../../../signals/okou-page/settings/sett
 import { nowDate } from "../../../../lib/time.ts";
 import { Link } from "../../../router/link.tsx";
 import { MemberUsageTable } from "../org-manage/org-usage-tab.tsx";
-import { emptyUsageImg } from "../../platform-assets.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../../i18n/index.ts";
 import {
@@ -48,6 +47,7 @@ import {
   USAGE_KIND_META,
   usageKindLabel,
 } from "../usage-breakdown-bar.tsx";
+import { ProductIllustration } from "../../../components/product-illustration.tsx";
 
 const RANGE_OPTIONS = [
   "today",
@@ -283,10 +283,8 @@ function UsageRecordEmpty({
       })}
       data-testid="usage-records-empty"
     >
-      <img
-        src={emptyUsageImg}
-        alt=""
-        role="presentation"
+      <ProductIllustration
+        name="empty-usage"
         loading="lazy"
         className="h-24 w-36 object-contain"
       />

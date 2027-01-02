@@ -106,7 +106,7 @@ private fun LetterStamp() {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f)
     Box(Modifier.padding(start = 30.dp), contentAlignment = Alignment.CenterStart) {
         Image(
-            painterResource(R.drawable.okou_for_you_rest),
+            painterResource(R.drawable.okou_for_you_stamp),
             contentDescription = null,
             modifier =
                 Modifier.rotate(7f)

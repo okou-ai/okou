@@ -892,6 +892,30 @@ test("An empty unfiltered Library explains where artifacts will appear", async (
   expect(getCategoryTab("All")).toHaveAttribute("aria-selected", "true");
 });
 
+test("An empty Library's picture follows the system into dark mode", async () => {
+  const media = context.mocks.browser.matchMedia(() => {
+    return false;
+  });
+  await setupLibraryPage();
+
+  await screen.findByRole("heading", { name: "No artifacts found" });
+  const picture = getCatalogMain().querySelector("img");
+  expect(picture).toHaveAttribute(
+    "src",
+    expect.stringMatching(/\/empty-artifact-[0-9a-f]+\.webp$/u),
+  );
+
+  media.setMatches((query) => {
+    return query === "(prefers-color-scheme: dark)";
+  });
+  await waitFor(() => {
+    expect(picture).toHaveAttribute(
+      "src",
+      expect.stringMatching(/\/empty-artifact-dark-[0-9a-f]+\.webp$/u),
+    );
+  });
+});
+
 test("Clearing an empty keyword and category intersection restores All without resetting the chosen order", async () => {
   serveArtifactDirectory(context, [
     artifact({ title: "Available launch plan.txt" }),

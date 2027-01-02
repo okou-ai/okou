@@ -1,4 +1,9 @@
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Laptop, Plug, Plus, Terminal } from "lucide-react";
 import {
@@ -36,9 +41,10 @@ import {
 } from "./device-setup-dialog.tsx";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import {
-  agentConnectEverythingImg,
-  deviceOfflineImg,
-} from "./platform-assets.ts";
+  DialogIllustrationBand,
+  DialogIllustrationClose,
+} from "../components/dialog-illustration.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 export function AgentShortcuts() {
   const { t } = useTranslation();
@@ -129,23 +135,13 @@ function NoComputersEmpty() {
   const { t } = useTranslation();
   return (
     <DialogBody className="grid gap-4">
-      <figure className="flex justify-center rounded-xl bg-muted p-4">
-        <img
-          src={agentConnectEverythingImg}
-          alt=""
-          role="presentation"
-          width={240}
-          height={160}
-          className="h-40 w-60 object-contain"
-        />
-      </figure>
-      <div className="grid gap-1 text-center">
-        <h3 className="text-base font-semibold tracking-tight">
+      <div className="grid gap-1.5">
+        <h3 className="text-lg font-semibold tracking-tight">
           {t(($) => {
             return $.localAgent.noComputersTitle;
           })}
         </h3>
-        <p className="text-sm text-balance text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {t(($) => {
             return $.localAgent.noComputersDescription;
           })}
@@ -285,12 +281,8 @@ function ComputerSelector({ disabled }: { readonly disabled: boolean }) {
       </Select>
       {allOffline && (
         <div className="mt-2 flex flex-col items-center gap-3 rounded-xl bg-muted p-5 text-center">
-          <img
-            src={deviceOfflineImg}
-            alt=""
-            role="presentation"
-            width={144}
-            height={96}
+          <ProductIllustration
+            name="device-offline"
             className="h-24 w-36 object-contain"
           />
           <div className="grid gap-1">
@@ -345,12 +337,8 @@ function Preparation() {
   if (phase === "denied" || phase === "disconnected") {
     return (
       <DialogBody className="flex flex-col items-center gap-3 rounded-xl bg-muted p-5 text-center">
-        <img
-          src={deviceOfflineImg}
-          alt=""
-          role="presentation"
-          width={144}
-          height={96}
+        <ProductIllustration
+          name="device-offline"
           className="h-24 w-36 object-contain"
         />
         <p role="alert" className="text-sm font-medium text-foreground">
@@ -389,6 +377,7 @@ export function AgentLauncher() {
   const { open, target, locked, phase, installation } = useGet(
     agentLauncher.view$,
   );
+  const noComputers = useLastResolved(agentLauncher.noComputers$) ?? false;
   const show = useSet(agentLauncher.show$);
   const busy = phase === "pending" || installation?.status === "pending";
   return (
@@ -407,10 +396,12 @@ export function AgentLauncher() {
       <DialogContent
         maxWidth="lg"
         hideWhenNestedOpen
-        showCloseButton={!busy}
+        showCloseButton={!busy && !noComputers}
         contentClassName="ph-no-capture"
       >
-        <DialogHeader>
+        {noComputers && <DialogIllustrationBand name="agent-no-computer" />}
+        {/* Without a computer the empty state's own title is the one to read. */}
+        <DialogHeader className={noComputers ? "sr-only" : undefined}>
           <DialogTitle>
             {t(($) => {
               return $.localAgent.create;
@@ -421,6 +412,7 @@ export function AgentLauncher() {
         {open && !locked && <ComputerSelector disabled={busy} />}
         {open && <Preparation />}
         <DeviceSetupMount surface="launcher" />
+        {noComputers && <DialogIllustrationClose />}
       </DialogContent>
     </Dialog>
   );

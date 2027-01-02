@@ -1225,6 +1225,7 @@
     "close": "Fermer le navigateur cloud",
     "documentTitle": "Navigateur cloud",
     "notFound": "Navigateur introuvable",
+    "notFoundDescription": "Cette conversation a peut-être été supprimée, ou vous n'y avez pas accès. Vérifiez le lien, ou retournez dans la conversation et rouvrez le navigateur.",
     "open": "Ouvrir le navigateur {{name}}",
     "openAction": "Ouvrir",
     "panel": {

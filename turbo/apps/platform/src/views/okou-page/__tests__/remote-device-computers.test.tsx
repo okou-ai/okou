@@ -47,7 +47,7 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { deviceOfflineImg } from "../platform-assets.ts";
+import { productIllustration } from "../../../lib/product-illustrations.ts";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId,
@@ -966,7 +966,7 @@ test("an offline node sidebar renders the offline illustration and automatic rec
   ).toBeInTheDocument();
   expect(within(panel).getByRole("presentation")).toHaveAttribute(
     "src",
-    deviceOfflineImg,
+    productIllustration("device-offline", "light").src,
   );
 });
 

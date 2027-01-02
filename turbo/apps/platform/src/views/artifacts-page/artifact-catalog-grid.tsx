@@ -1,12 +1,12 @@
 import { useTranslation } from "react-i18next";
 import type { CatalogArtifact } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
-import { emptyArtifactImg } from "../okou-page/platform-assets.ts";
 import {
   ArtifactCatalogCover,
   artifactGalleryKind,
   artifactKindIcon,
   useArtifactKindLabel,
 } from "./artifact-catalog-cover.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 const ARTIFACT_GALLERY_CLASS_NAME =
   "grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-6 gap-y-8";
@@ -117,10 +117,8 @@ export function ArtifactCatalogEmpty() {
   const { t } = useTranslation();
   return (
     <div className="rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center">
-      <img
-        src={emptyArtifactImg}
-        alt=""
-        role="presentation"
+      <ProductIllustration
+        name="empty-artifact"
         loading="lazy"
         className="mx-auto h-24 w-36 object-contain"
       />

@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -11,14 +11,16 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  IconButton,
 } from "@okouai/ui";
 
-import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import {
   numberFormat$,
   usdWholeFormat$,
 } from "../../signals/locale-formatters.ts";
+import {
+  DialogIllustrationBand,
+  DialogIllustrationClose,
+} from "../components/dialog-illustration.tsx";
 
 const CREDITS_PER_DOLLAR = 1000;
 
@@ -130,21 +132,10 @@ export function PayAsYouGoDialog({
         contentClassName="gap-5 max-[360px]:p-5"
         showCloseButton={false}
       >
-        <div
-          aria-hidden="true"
-          className="-mx-6 -mt-6 flex h-40 items-center justify-center bg-[#F8F5F3] max-[360px]:-mx-5 max-[360px]:-mt-5"
-        >
-          <img
-            src={platformStaticAssetUrl(
-              "views/okou-page/assets/pay-as-you-go-top-up-5ec674f8a9af.webp",
-            )}
-            alt=""
-            width={720}
-            height={480}
-            decoding="async"
-            className="h-40 w-60 max-w-full object-contain"
-          />
-        </div>
+        <DialogIllustrationBand
+          name="pay-as-you-go"
+          className="max-[360px]:-mx-5 max-[360px]:-mt-5"
+        />
         <DialogHeader className="min-w-0 gap-0 pr-8 text-left">
           <DialogTitle className="break-words leading-6">
             {t(($) => {
@@ -178,20 +169,7 @@ export function PayAsYouGoDialog({
           )}
         </DialogClose>
         <PayAsYouGoProOption onComparePlans={onComparePlans} />
-        {/* The close control sits on artwork that stays light in both themes. */}
-        <DialogClose
-          render={
-            <IconButton
-              type="button"
-              aria-label={t(($) => {
-                return $.actions.close;
-              })}
-              className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
-            />
-          }
-        >
-          <X aria-hidden="true" size={18} />
-        </DialogClose>
+        <DialogIllustrationClose />
       </DialogContent>
     </Dialog>
   );

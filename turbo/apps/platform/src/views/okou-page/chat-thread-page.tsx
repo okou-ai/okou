@@ -183,11 +183,7 @@ import {
   userModelShortName,
   userModels$,
 } from "../../signals/external/user-models.ts";
-import {
-  emptyAutomationsImg,
-  emptyChatImg,
-  thinkingBrandMotionImg,
-} from "./platform-assets.ts";
+import { thinkingBrandMotionImg } from "./platform-assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   ChatComputersAction,
@@ -416,6 +412,7 @@ import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ShimmerText } from "./shimmer-text.tsx";
 import { SCROLL_FADE_Y_END } from "./scroll-fade.ts";
 import { assistantName$ } from "../../signals/branding.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 type UserMessageAnnotationRenderPart = Extract<
   UserMessageRenderPart,
@@ -1438,7 +1435,7 @@ function HeaderAutomationSidebar({
           </div>
         ) : isEmpty ? (
           <ChatPanelEmptyState
-            image={emptyAutomationsImg}
+            image="empty-automations-compact"
             title={t(($) => {
               return $.chat.automations.emptyTitle;
             })}
@@ -1677,10 +1674,8 @@ function ChatThreadEmptyState({ thread }: { thread: ChatPanelSignals }) {
   }
   return (
     <div className="flex-1 flex flex-col items-center justify-center py-16 gap-3">
-      <img
-        src={emptyChatImg}
-        alt=""
-        role="presentation"
+      <ProductIllustration
+        name="empty-chat"
         loading="lazy"
         className="h-24 w-36 object-contain"
       />

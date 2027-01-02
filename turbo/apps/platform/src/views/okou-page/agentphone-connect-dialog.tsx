@@ -326,7 +326,7 @@ function AgentPhoneConnectDialogBody({
       figure={
         // On a narrow viewport the code needs the full width.
         <div className="hidden sm:contents">
-          <QuestFigure art="slack" />
+          <QuestFigure name="get-started-channel" />
         </div>
       }
     >

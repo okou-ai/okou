@@ -62,8 +62,8 @@ otherwise. A settings visit leaves the session deadline and access untouched.
   move the access value below the folder source on narrow cards or at
   large text sizes, just as in the loaded list.
 - Open `File access` from the local phone detail. Use the grouped settings
-  page and standard Back action. For an empty list, show the Okou carrying a
-  folder illustration, a brief explanation, and `Add folder`. With folders,
+  page and standard Back action. For an empty list, show the file folder
+  illustration, a brief explanation, and `Add folder`. With folders,
   show each name, storage provider, and access level, keep `Add folder` below
   the list, and omit the illustration. Use text with icons for unavailable
   locations. Allow long labels and large text to wrap. While offline or paused,

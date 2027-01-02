@@ -47,7 +47,6 @@ import {
 } from "../../signals/workflows-page/workflows-signals.ts";
 import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import { Link } from "../router/link.tsx";
-import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
 import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
 import {
@@ -64,6 +63,7 @@ import {
   PAGE_TOOLBAR_LABEL_CLASS,
   PAGE_TOOLBAR_TRIGGER_CLASS,
 } from "../components/page-toolbar.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 function WorkflowRow({
   workflow,
@@ -233,9 +233,8 @@ function WorkflowListPanel({
               "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
           })}
         >
-          <img
-            src={emptyWorkflowImg}
-            alt=""
+          <ProductIllustration
+            name="empty-workflow"
             className="h-24 w-36 object-contain"
           />
           <p className="mt-3 text-sm font-medium text-foreground">

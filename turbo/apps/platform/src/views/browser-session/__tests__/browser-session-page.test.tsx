@@ -15,10 +15,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  browserBlankImg,
-  browserNotLiveImg,
-} from "../../okou-page/platform-assets.ts";
+import { productIllustration } from "../../../lib/product-illustrations.ts";
 import {
   arrangeNativePage,
   expectStreamingAt,
@@ -90,7 +87,7 @@ test("browser-session-page-003 The blank tab's guidance follows the selected rem
   expect(screen.getByText(guidance)).toBeVisible();
   expect(screen.getByRole("presentation")).toHaveAttribute(
     "src",
-    browserBlankImg,
+    productIllustration("browser-blank", "light").src,
   );
   expect(address).toBeEnabled();
   await userEvent.click(await control("tab", "Example"));
@@ -105,7 +102,7 @@ test("browser-session-page-003 The blank tab's guidance follows the selected rem
   expect(screen.getByText("Nothing open yet")).toBeVisible();
   expect(screen.getByRole("presentation")).toHaveAttribute(
     "src",
-    browserBlankImg,
+    productIllustration("browser-blank", "light").src,
   );
   expect(address).toBeEnabled();
 });
@@ -834,7 +831,7 @@ test("An idle-reclaimed browser offers a fresh start from its stopped state", as
   await screen.findByText("Browser not live");
   expect(screen.getByRole("presentation")).toHaveAttribute(
     "src",
-    browserNotLiveImg,
+    productIllustration("browser-not-live", "light").src,
   );
   expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
   await userEvent.click(

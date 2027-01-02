@@ -8,16 +8,12 @@ import {
 } from "@okouai/ui";
 import { ChevronDown, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import {
   useAccountSessions,
   type SessionAccount,
 } from "../components/account-sessions.ts";
 import { UserAvatar } from "../components/avatar.tsx";
-
-const accountArt = platformStaticAssetUrl(
-  "views/hosted-site-authorization/switch-account-066670a6bbc4.webp",
-);
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 function SiteAccountChoice({
   account,
@@ -81,11 +77,8 @@ export function SiteAccountPicker({
   return (
     <div className="flex min-h-full items-center justify-center bg-background px-5 py-8">
       <div className="w-full min-w-0 max-w-[366px] text-center">
-        <img
-          src={accountArt}
-          alt=""
-          width={432}
-          height={430}
+        <ProductIllustration
+          name="switch-account"
           className="mx-auto mb-4 size-32 object-contain sm:size-36"
         />
         <h2 className="text-2xl font-semibold leading-8 tracking-tight">

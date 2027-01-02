@@ -2,18 +2,15 @@ import { Laptop } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MacInstallControl } from "./app-install-controls.tsx";
 import { LinuxInstall } from "./linux-install.tsx";
-import { computerUseInstallIllustrationImg } from "./platform-assets.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 export function ComputerInstallOptions() {
   const { t } = useTranslation();
   return (
     <div className="grid min-w-0 gap-4">
       <figure className="flex justify-center rounded-xl bg-muted p-4">
-        <img
-          src={computerUseInstallIllustrationImg}
-          alt=""
-          width={216}
-          height={132}
+        <ProductIllustration
+          name="computer-install"
           className="h-32 w-auto object-contain"
         />
       </figure>

@@ -1219,6 +1219,7 @@
     "close": "關閉雲端瀏覽器",
     "documentTitle": "雲端瀏覽器",
     "notFound": "未找到瀏覽器",
+    "notFoundDescription": "這個對話可能已被刪除，也可能是你沒有檢視權限。請檢查連結，或回到對話裡重新開啟。",
     "open": "開啟 {{name}} 瀏覽器",
     "openAction": "開啟",
     "panel": {

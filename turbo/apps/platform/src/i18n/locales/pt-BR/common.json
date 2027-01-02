@@ -1225,6 +1225,7 @@
     "close": "Fechar navegador na nuvem",
     "documentTitle": "Navegador na nuvem",
     "notFound": "Navegador não encontrado",
+    "notFoundDescription": "Esta conversa pode ter sido excluída ou talvez você não tenha acesso a ela. Verifique o link ou volte à conversa e abra o navegador de novo.",
     "open": "Abrir o navegador {{name}}",
     "openAction": "Abrir",
     "panel": {
