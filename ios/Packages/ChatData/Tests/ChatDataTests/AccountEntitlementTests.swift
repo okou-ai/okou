@@ -125,6 +125,140 @@ final class AccountEntitlementTests: XCTestCase {
     }
   }
 
+  func testOnlyALiveWeeklyLimitCapsOtherWindowsDuringRefresh() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/me/model-providers")
+      return .init(
+        body: """
+          {"modelProviders":[{"id":"\(fixtureRun)","type":"claude-code-oauth-token",
+            "isActive":true,"needsReconnect":false,"subscriptionUsage":{
+              "fiveHour":{"remainingPercent":80,"resetAt":"2027-01-02T02:00:00Z"},
+              "weekly":{"remainingPercent":0,"resetAt":"2027-01-02T01:00:00Z"},
+              "modelWindows":[{"key":"opus","label":"Opus","remainingPercent":35,
+                "resetAt":"2027-01-03T01:00:00Z"}]}}]}
+          """)
+    }
+    let accounts = try await PersonalSubscriptionService(client: api.client).list()
+    let account = try XCTUnwrap(accounts.first)
+    let reset = try Date("2027-01-02T01:00:00Z", strategy: .iso8601)
+    let limited = account.currentUsageWindows(at: reset.addingTimeInterval(-1))
+    XCTAssertEqual(limited.map(\.window.remaining), [0, 0, 0])
+    let live = account.currentUsageWindows(at: reset)
+    XCTAssertEqual(live.map(\.kind), [.fiveHour, .model("Opus")])
+    XCTAssertEqual(live.map(\.window.remaining), [80, 35])
+  }
+
+  func testGrokUsageFollowsTheReportedPeriodAndObservationAcrossReset() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/me/model-providers")
+      return .init(
+        body: """
+          {"modelProviders":[
+            {"id":"\(fixtureRun)","type":"grok","framework":"grok","isActive":true,
+             "accountLabel":"work","needsReconnect":false,"planType":"SuperGrok",
+             "subscriptionUsageCachedAt":"2027-01-01T12:00:00.000Z",
+             "subscriptionUsage":{"fiveHour":null,"weekly":null,
+               "monthly":{"usedPercent":100,"remainingPercent":0,"resetAt":"2027-02-01T00:00:00Z","windowSeconds":null}}},
+            {"id":"\(fixtureThread)","type":"grok","isActive":false,"needsReconnect":false,
+             "subscriptionUsageCachedAt":"2027-01-02T01:00:00Z",
+             "subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":30,"resetAt":"2027-01-08T00:00:00Z"}}},
+            {"id":"\(ModelHTTPFixtures.accountID)","type":"grok","isActive":false,"needsReconnect":false,
+             "subscriptionUsage":null,"subscriptionUsageBeforeReset":{"observedAt":"2026-12-31T23:00:00Z",
+               "fiveHour":null,"weekly":null,"monthly":{"remainingPercent":0,"resetAt":"2027-01-01T00:00:00Z"}}}
+          ]}
+          """)
+    }
+    let accounts = try await PersonalSubscriptionService(client: api.client).list()
+    let current = try XCTUnwrap(accounts.first { $0.isActive == true })
+    XCTAssertEqual(current.accountLabel, "work")
+    XCTAssertEqual(current.planType, "SuperGrok")
+    XCTAssertEqual(current.observedAt, try Date("2027-01-01T12:00:00Z", strategy: .iso8601))
+    let now = try Date("2027-01-02T02:00:00Z", strategy: .iso8601)
+    let monthly = try XCTUnwrap(current.currentUsageWindows(at: now).first)
+    XCTAssertEqual(monthly.kind, .monthly)
+    XCTAssertEqual(monthly.window.remaining, 0)
+    let reset = try XCTUnwrap(monthly.window.resetAt)
+    XCTAssertTrue(current.currentUsageWindows(at: reset).isEmpty)
+    let weekly = try XCTUnwrap(accounts.first { $0.id == fixtureThread }?.limitingUsage)
+    XCTAssertEqual(weekly.kind, .weekly)
+    XCTAssertEqual(weekly.window.remaining, 70)
+    let expired = try XCTUnwrap(accounts.first { $0.id == ModelHTTPFixtures.accountID })
+    XCTAssertTrue(expired.currentUsageWindows(at: now).isEmpty)
+    XCTAssertEqual(expired.observedAt, try Date("2026-12-31T23:00:00Z", strategy: .iso8601))
+  }
+
+  func testGrokDefaultAndConversationUseOnlyCatalogEffortsAndNoCodexSpeed() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { request in
+      switch request.url?.path {
+      case "/api/v2/models":
+        return .init(
+          body: """
+            {"preference":{"selectedModel":"grok-4.7","serviceTier":"priority",
+             "modelSettings":{"grok-4.7":{"effort":"high"}}},
+             "providerClis":{"grok":{"name":"Grok Build","version":"2.0.31"}},
+             "models":[{"id":"auto","provider":"built-in","name":"Okou","shortName":"Okou"},
+              {"id":"grok-4.7","name":"Grok 4.7","shortName":"4.7","provider":"grok",
+               "efforts":["medium","high"],"defaultEffort":"medium"},
+              {"id":"other","name":"Other","shortName":"Other","provider":"unsupported"}]}
+            """)
+      case "/api/chat-threads/\(fixtureThread)/model-selection":
+        try request.require("POST", "/api/chat-threads/\(fixtureThread)/model-selection")
+        return .init(status: 204, body: "")
+      default: return try ModelHTTPFixtures.response(request)
+      }
+    }
+    let service = ChatModelService(client: api.client)
+    let catalog = try await service.load()
+    let selection = catalog.defaultSelection
+    XCTAssertEqual(selection.model, "grok-4.7")
+    XCTAssertEqual(catalog.row(for: selection)?.subscriptionType, .grok)
+    XCTAssertEqual(catalog.providerLabels["grok"], "Grok Build 2.0.31")
+    XCTAssertEqual(catalog.models.map(\.id), ["auto", "grok-4.7"])
+    XCTAssertNil(selection.serviceTier)
+    XCTAssertFalse(catalog.canUseFast(selection))
+    try await service.save(
+      selection, effort: catalog.requestedEffort(for: selection), threadID: fixtureThread)
+    let saved = try XCTUnwrap(trace.all.last).fields()
+    XCTAssertEqual(saved["model"]?.string, "grok-4.7")
+    XCTAssertEqual(saved["reasoningEffort"]?.string, "high")
+    XCTAssertEqual(saved["codexServiceTier"], .null)
+  }
+
+  func testNewThreadWithoutAPickerValidatesThePreferredModelAndEffort() async throws {
+    for availability in ["available", "reconnect_required", "plan_restricted"] {
+      let trace = RequestEvidence()
+      let api = trace.server { request in
+        if request.url?.path == "/api/v2/models" {
+          return userModelsResponse(
+            preference: """
+              {"selectedModel":"grok-4.7","serviceTier":"priority",
+               "modelSettings":{"grok-4.7":{"effort":"retired"}}}
+              """,
+            subscriptions: [
+              .init(model: "grok-4.7", providerType: "grok", availability: availability)
+            ])
+        }
+        try request.require("POST", "/api/chat-threads")
+        return try .createdThread(id: fixtureThread, createdAt: fixtureDate)
+      }
+      if availability == "available" {
+        _ = try await api.commands.createThread()
+        let fields = try XCTUnwrap(trace.all.last).fields()
+        XCTAssertEqual(fields["model"]?.string, "grok-4.7")
+        XCTAssertNil(fields["reasoningEffort"]?.string)
+        XCTAssertNil(fields["serviceTier"]?.string)
+      } else {
+        do {
+          _ = try await api.commands.createThread()
+          XCTFail("A blocked default created a thread")
+        } catch {
+          XCTAssertEqual(try trace.single().url?.path, "/api/v2/models")
+        }
+      }
+    }
+  }
+
   func testReconnectingCodexTargetsTheExistingPersonalAccount() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in

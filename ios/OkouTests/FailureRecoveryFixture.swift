@@ -11,6 +11,7 @@ final class FailureRecoveryFixture: Sendable {
   struct State {
     var rows: [String]
     var model = "codex-model"
+    var userModels = ModelHTTPFixtures.userModels
     var loseModelSaveResponse = false
     var modelSaveGate: HTTPResponseGate?
     var modelSaveRequested: (@Sendable () -> Void)?
@@ -113,7 +114,9 @@ final class FailureRecoveryFixture: Sendable {
         return try await Self.modelSelectionResponse(request, state: state)
       case ("POST", "/api/chat/events"):
         return try Self.sendResponse(request, state: state)
-      case ("GET", "/api/me/3rd-party-subscriptions"):
+      case ("GET", "/api/v2/models"):
+        return ChatHTTPResponse(body: state.value.withLock { $0.userModels })
+      case ("GET", "/api/me/model-providers"):
         return state.value.withLock { value in
           value.accountStatus == 200
             ? ChatHTTPResponse(body: value.accounts)

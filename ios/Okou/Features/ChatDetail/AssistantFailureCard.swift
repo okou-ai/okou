@@ -183,7 +183,7 @@ struct AssistantFailureCard: View {
           Text(copy.description).textSelection(.enabled)
         }
         if let account = state.accountLabel {
-          Text("Personal subscription \(account)").textSelection(.enabled)
+          Text("Active subscription \(account)").textSelection(.enabled)
         }
         if state.disconnected {
           Text("Personal subscription disconnected")

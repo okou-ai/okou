@@ -291,6 +291,11 @@ without replacing the draft.
 | Claude or Google verification | Explain provider verification. For Google open Antigravity with the same account. Avoid automatic retry. |
 | Other failures including internal sign-in errors | `This run couldn’t finish` and `Send “continue” here to ask Okou to pick up where it left off.` Omit recovery buttons. |
 
+On iOS, `Active subscription` identifies the account for the next attempt.
+From model settings, open `Manage subscriptions` to choose an account to
+reconnect or switch. For Grok show known future renewal times and offer
+model switching without a paid reset.
+
 Use the [conversation resource card](conversation-cards.md#conversation-resource-cards)
 surface and header geometry (aligning the muted `16dp` glyph to the title’s
 first line on Android) with a
@@ -480,8 +485,8 @@ them cleared on reopening.
 - In a non-English chat, compare the visible and spoken status from queueing
   through the first summary. Follow another instruction through completion,
   failure or pause. Check avatar visibility settings and reduced motion.
-- Compare a historical failure with the latest one. Keep the user's draft when
-  continuing or changing models.
+- Compare a historical failure with the latest one. Check the active account
+  after switching and keep the user's draft when continuing or changing models.
 - Copy a reply with a Markdown link. Compare it with copying, quoting or forking
   a selection. On iOS check what `Share text…` and a share link include. Check
   focus on return from Find, Resources, and reply actions.

@@ -8,6 +8,7 @@ struct OkouUsageMeter: View {
   /// Percent remaining, 0–100.
   let remaining: Double
   var resetsAt: Date?
+  var now: Date = .now
   @ScaledMetric(relativeTo: .body) private var barHeight = OkouControl.meterHeight
 
   enum Tone { case normal, low, exhausted }
@@ -51,11 +52,9 @@ struct OkouUsageMeter: View {
       }
       .frame(height: barHeight)
       if let resetsAt {
-        TimelineView(.everyMinute) { context in
-          Text(Self.resetText(resetsAt, now: context.date))
-            .font(.okou(.caption))
-            .foregroundStyle(OkouColor.mutedForeground)
-        }
+        Text(Self.resetText(resetsAt, now: now))
+          .font(.okou(.caption))
+          .foregroundStyle(OkouColor.mutedForeground)
       }
     }
     .padding(.vertical, OkouSpace.xs)
@@ -74,7 +73,10 @@ struct OkouUsageMeter: View {
       let value = formatter.string(from: interval) ?? ""
       return String(localized: "Resets in \(value)")
     }
-    let value = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    let value =
+      interval >= 7 * 24 * 3600
+      ? date.formatted(date: .abbreviated, time: .shortened)
+      : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     return String(localized: "Resets \(value)")
   }
 }
