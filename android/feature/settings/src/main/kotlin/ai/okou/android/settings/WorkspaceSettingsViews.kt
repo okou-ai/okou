@@ -216,11 +216,13 @@ private fun resetExitedSettings(model: WorkspaceSettingsModel) {
 fun WorkspaceSettingsVisibility(
     model: WorkspaceSettingsModel?,
     destination: SettingsDestination?,
-    settingsMounted: () -> Boolean = { false },
+    settingsMounted: () -> Boolean,
+    conversationVisible: Boolean,
 ) {
     if (model == null) return
     val activity = LocalActivity.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val inSettings = destination != null
     val pendingExitReset = remember(model) { mutableStateOf(false) }
 
@@ -229,6 +231,7 @@ fun WorkspaceSettingsVisibility(
     // configuration change after Settings already closed).
     DisposableEffect(model, activity) {
         onDispose {
+            model.showConversation(false)
             if (pendingExitReset.value) {
                 pendingExitReset.value = false
                 resetExitedSettings(model)
@@ -239,7 +242,6 @@ fun WorkspaceSettingsVisibility(
     // Track active Settings visit entry/exit in composition order before OkouNavDisplay child
     // pages, so rapid re-entry flushes a deferred reset before the reopened page calls show().
     if (inSettings) {
-        val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
         DisposableEffect(model, activity) {
             if (pendingExitReset.value) {
                 pendingExitReset.value = false
@@ -258,9 +260,6 @@ fun WorkspaceSettingsVisibility(
                 }
             }
         }
-        SideEffect {
-            model.visible(destination, foreground = foreground)
-        }
     } else if (pendingExitReset.value) {
         // Observe mounted Settings scenes only while a deferred exit reset is pending so normal
         // Settings navigation and outside-Settings rendering incur zero extra recompositions.
@@ -275,19 +274,11 @@ fun WorkspaceSettingsVisibility(
             }
         }
     }
-}
-
-@Composable
-fun ConversationDebugVisibility(
-    model: WorkspaceSettingsModel?,
-    visible: Boolean,
-) {
-    if (model == null || !visible) return
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    // Let Subscriptions join a pending switch read before the conversation releases it.
     SideEffect {
-        model.showConversation(lifecycle.isAtLeast(Lifecycle.State.RESUMED))
+        if (inSettings) model.visible(destination, foreground = foreground)
+        model.showConversation(conversationVisible && foreground)
     }
-    DisposableEffect(model) { onDispose { model.showConversation(false) } }
 }
 
 @Composable

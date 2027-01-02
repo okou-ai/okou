@@ -49,7 +49,6 @@ import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.SettingsOverviewSlots
 import ai.okou.android.settings.SettingsPageActions
 import ai.okou.android.settings.SettingsReturnFocus
@@ -420,18 +419,19 @@ internal fun SessionRoot(
                                             actionsEnabled = ready != null,
                                         )
                                     },
-                                    settingsVisibility = { destination, settingsMounted ->
+                                    settingsVisibility = {
+                                        destination,
+                                        settingsMounted,
+                                        conversationVisible ->
                                         WorkspaceSettingsVisibility(
                                             settingsModel,
                                             destination,
                                             settingsMounted,
+                                            conversationVisible,
                                         )
                                         LaunchedEffect(destination) {
                                             settingsReturn.reconcile(destination)
                                         }
-                                    },
-                                    conversationDebugVisibility = { visible ->
-                                        ConversationDebugVisibility(settingsModel, visible)
                                     },
                                     consumeIncomingShare = consumeIncomingShare,
                                     retryStartup = retry,

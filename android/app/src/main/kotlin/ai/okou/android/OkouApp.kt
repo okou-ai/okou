@@ -126,8 +126,9 @@ internal data class OkouAppHost(
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
-    val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean) -> Unit = { _, _ -> },
-    val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
+    val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
+        { _, _, _ ->
+        },
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
     val retryStartup: () -> Unit = {},
@@ -281,13 +282,6 @@ private fun WorkspaceContentHost(
     }
     var mountedSettingsScenes by remember { mutableIntStateOf(0) }
     val settingsMounted = remember { { mountedSettingsScenes > 0 } }
-    host.settingsVisibility(
-        state.navigation.settings.takeUnless {
-            state.showingDirectConnector || state.hub.showingDirectWorkflow
-        },
-        settingsMounted,
-    )
-
     val session = rememberWorkspaceConversationSession(state)
     // Search and deep links can show workflow labels before the first chat is opened.
     // Keep the shared switch read alive when a directory covers the conversation.
@@ -296,7 +290,13 @@ private fun WorkspaceContentHost(
             state.hub.showingDirectWorkflow ||
             state.showingDirectConnector ||
             state.resourcesId != null
-    host.conversationDebugVisibility(session.targets.modelVisible || workflowLabelsVisible)
+    host.settingsVisibility(
+        state.navigation.settings.takeUnless {
+            state.showingDirectConnector || state.hub.showingDirectWorkflow
+        },
+        settingsMounted,
+        session.targets.modelVisible || workflowLabelsVisible,
+    )
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(

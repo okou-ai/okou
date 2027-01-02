@@ -180,6 +180,19 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
         }
 
     @Test
+    fun openingSubscriptionsRefreshesCompletedConversationSwitches() =
+        withDeveloperSettings(enabledSwitches = emptyList()) { api, fixture ->
+            val model = developerSettings(api)
+            model.showConversation(true)
+            model.awaitDebug(false)
+            fixture.enabledFeatureSwitches = listOf("_grokSubscription")
+            model.visible(SettingsDestination.ModelAccounts)
+            model.showConversation(false)
+            model.uiState.first { it.canAdd(ModelAccountProvider.Grok) }
+            assertEquals(2, fixture.featureSwitchReads.get())
+        }
+
+    @Test
     fun directConversationToModelAccountsSharesThePendingSwitchRead() =
         withDeveloperSettings(enabledSwitches = listOf("_grokSubscription")) { api, fixture ->
             withBlockedFeatureSwitches(api) { service, read ->

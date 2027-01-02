@@ -544,10 +544,6 @@ class WorkspaceSettingsModel(
         val active = destination.takeIf { foreground }
         if (visible == active) return
         visible = active
-        // Direct entry from chat can reuse the switches already read for this visit.
-        if (active == SettingsDestination.ModelAccounts && conversationDebugRefreshedForVisit) {
-            settingsDebugRefreshedForVisit = true
-        }
         if (active == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
