@@ -144,7 +144,7 @@ internal fun ComposerSuggestionsHost(
     latestActiveFocus: State<FocusRequester>,
     activeMentions: List<ComposerInlineMention>,
     activeEditorReady: Boolean,
-    anyEditorFocused: Boolean,
+    editorHasFocus: () -> Boolean,
     editingEnabled: Boolean,
     dismissChatOptions: Boolean,
     imeVisible: Boolean,
@@ -168,7 +168,7 @@ internal fun ComposerSuggestionsHost(
     val canSuggest =
         editingEnabled &&
             activeEditorReady &&
-            (anyEditorFocused || visit != null) &&
+            (editorHasFocus() || visit != null) &&
             !dismissChatOptions
     val activeInput = activeController.editor
     val hasMentionSource = model.mentionSource != null
@@ -343,9 +343,10 @@ internal fun ComposerSuggestionsHost(
         }
     }
     fun chooseMention(item: ComposerMentionTarget, token: MentionToken) {
-        // Dismiss and a queued row action can arrive before the popup leaves composition.
+        // Focus or dismissal can change before the next frame. A compact sheet owns focus itself.
         if (
             suggestions.compactMention !== mentionVisit ||
+                (mentionVisit == null && !editorHasFocus()) ||
                 suggestions.dismissedInput == activeInput.draftPosition()
         )
             return

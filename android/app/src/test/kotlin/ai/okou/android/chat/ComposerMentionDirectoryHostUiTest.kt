@@ -101,9 +101,15 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             waitTag("composer_feedback_blocks")
             tag("composer_gap_body").performClick().performTextReplacement("@al")
             waitDesc("Alpha chat, chat")
+            val bodyTap = desc("Alpha chat, chat").clickAction()
             val note = tag("composer_quote_note_q")
-            note.performClick().performTextReplacement("@al")
+            note.performSemanticsAction(SemanticsActions.RequestFocus) { focus ->
+                assertTrue(focus())
+                assertTrue(bodyTap())
+            }
             note.assertIsFocused()
+            assertEquals(draft.textGaps, checkNotNull(model.uiState.value.draft(target)).textGaps)
+            note.performTextReplacement("@al")
             waitDesc("Alpha chat, chat")
             val previous = desc("Alpha chat, chat").clickAction()
             onIdle {

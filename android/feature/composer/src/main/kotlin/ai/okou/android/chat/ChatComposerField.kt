@@ -1094,7 +1094,10 @@ fun ChatComposerField(
         latestActiveFocus = latestActiveFocusState,
         activeMentions = activeMentions,
         activeEditorReady = activeEditorReady,
-        anyEditorFocused = anyEditorFocused,
+        editorHasFocus = {
+            val blockId = activeController.blockId
+            if (blockId == null) inputFocused else focusedBlockId == blockId
+        },
         editingEnabled = editingEnabled,
         dismissChatOptions = dismissChatOptions,
         imeVisible = imeVisible,
