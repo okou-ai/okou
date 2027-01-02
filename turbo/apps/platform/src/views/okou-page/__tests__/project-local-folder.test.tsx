@@ -361,6 +361,26 @@ test("keeps browsing folders after the node tunnel connection drops", async () =
   ).resolves.toBeInTheDocument();
 });
 
+test("keeps browsing folders when the dropped node tunnel session was due for a new ticket", async () => {
+  installDesktopDevice();
+  const node = mockTunnelNode(context, {
+    nodeId: DEVICE_ID,
+    fs: homeFolderFs,
+    // Inside the client's renewal margin, so the next request asks for a new
+    // ticket. The crash has already evicted the session, so it opens a new one.
+    ticketTtlSeconds: 20,
+  });
+  const dialog = await openComputerFolders();
+  const dev = await findFastControl("button", "dev", dialog);
+
+  node.crash();
+  click(dev);
+
+  await expect(
+    findFastControl("button", "okou", dialog),
+  ).resolves.toBeInTheDocument();
+});
+
 test("IME preedit preserves the in-flight file search for an unchanged @ mention", async () => {
   installDesktopDevice();
   const searching = context.mocks.deferred<void>();

@@ -612,6 +612,45 @@ test("Computer use offers only workspace durations and targets this Mac's direct
   expect(applySetting).not.toHaveBeenCalled();
 });
 
+test("a helper without in-window settings can show Chrome profiles and open setup", async () => {
+  const { open, update } = computerWindow({
+    settings: macSettings(),
+    permissionsReady: true,
+  });
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText(
+    "This Mac must be online to connect a Chrome profile.",
+  );
+  expect(queryFastControl("button", "Reconnect", settings)).toBeNull();
+  update({ status: "online" });
+  click(await findFastControl("button", "Set up Chrome", settings));
+  const profile = {
+    profileId: localId,
+    name: "Work",
+    version: "1.2",
+    active: 2,
+    compatible: true,
+  };
+  update({
+    status: "online",
+    settings: {
+      ...macSettings(),
+      profiles: [
+        profile,
+        { ...profile, profileId: deviceId, name: "Personal" },
+      ],
+    },
+  });
+  const work = await within(settings).findByRole("group", { name: "Work" });
+  expect(queryFastControl("button", "Rename Work", settings)).toBeNull();
+  expect(queryFastControl("button", "Stop", work)).toBeNull();
+  expect(queryFastControl("button", "Stop all", settings)).toBeNull();
+  expect(open.mock.calls).toStrictEqual([["installChrome"]]);
+  update({ chromeAvailable: false });
+  await within(settings).findByRole("heading", { name: "General" });
+});
+
 test("older Mac clients list this Mac but only offer viewers for other devices", async () => {
   const { open, update } = computerWindow();
   await setupPage({ context, path: "/" });
@@ -731,25 +770,31 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   expect(open).toHaveBeenCalledExactlyOnceWith("desktop", deviceId);
 });
 
-test("Mac desktop panel links wait for confirmation before connecting inline", async () => {
-  const { open } = computerWindow();
-  context.mocks.api(orgContract.reverification, ({ respond }) => {
-    return respond(200, { enabled: true, required: true });
-  });
-  await setupPage({
-    context,
-    path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=desktop&pnl_deviceId=${deviceId}`,
-  });
-  const button = await findFastControl("button", "Open Remote Desktop");
-  expect(verifySession).not.toHaveBeenCalled();
-  click(button);
-  const panel = await screen.findByRole("region", { name: "Build Mac" });
-  await within(panel).findByRole("region", { name: "Desktop" });
-  await waitFor(() => {
-    expect(verifySession).toHaveBeenCalledWith();
-  });
-  expect(open).not.toHaveBeenCalled();
-});
+test.each([
+  ["terminal", "Open Terminal", "Terminal"],
+  ["desktop", "Open Remote Desktop", "Desktop"],
+])(
+  "Mac %s panel links wait for confirmation before connecting inline",
+  async (type, label, title) => {
+    const { open } = computerWindow();
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      return respond(200, { enabled: true, required: true });
+    });
+    await setupPage({
+      context,
+      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_deviceId=${deviceId}`,
+    });
+    const button = await findFastControl("button", label);
+    expect(verifySession).not.toHaveBeenCalled();
+    click(button);
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    await within(panel).findByRole("region", { name: title });
+    await waitFor(() => {
+      expect(verifySession).toHaveBeenCalledWith();
+    });
+    expect(open).not.toHaveBeenCalled();
+  },
+);
 
 const answer = "The launch plan is ready.";
 

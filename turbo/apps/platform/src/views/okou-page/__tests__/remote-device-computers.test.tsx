@@ -424,34 +424,42 @@ test("opens terminal and desktop beside the directory and returns to the same de
   });
 });
 
-test("the dashboard shows live resources before Terminal requests verification", async () => {
-  mockResourceDevice(false, undefined, true);
-  mockResourceHost();
-  context.mocks.api(orgContract.reverification, ({ respond }) => {
-    return respond(200, { enabled: true, required: true });
-  });
-  verifySession.mockRejectedValueOnce(
-    new ClerkRuntimeError("User cancelled attempted verification", {
-      code: "reverification_cancelled",
-    }),
-  );
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-  });
-  click(await findFastControl("link", /Build Mac.*Online/));
-  await screen.findByTitle("macOS · office");
-  expect(verifySession).not.toHaveBeenCalled();
+test.each(["Terminal", "Desktop"])(
+  "the dashboard shows live resources before %s requests verification",
+  async (tab) => {
+    mockResourceDevice(false, undefined, true);
+    mockResourceHost();
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      return respond(200, { enabled: true, required: true });
+    });
+    verifySession.mockRejectedValueOnce(
+      new ClerkRuntimeError("User cancelled attempted verification", {
+        code: "reverification_cancelled",
+      }),
+    );
+    await setupPage({
+      context,
+      path: "/connectors?scope=remote-control",
+    });
+    click(await findFastControl("link", /Build Mac.*Online/));
+    await screen.findByTitle("macOS · office");
+    expect(verifySession).not.toHaveBeenCalled();
 
-  click(await findFastControl("button", "New"));
-  click(await findFastControl("menuitem", "New terminal"));
-  await waitFor(() => {
+    click(await findFastControl("button", "New"));
+    click(
+      await findFastControl(
+        "menuitem",
+        tab === "Terminal" ? "New terminal" : "New desktop",
+      ),
+    );
+    await waitFor(() => {
+      expect(verifySession).toHaveBeenCalledTimes(1);
+    });
+    click(await findFastControl("button", "Build Mac"));
+    await screen.findByTitle("macOS · office");
     expect(verifySession).toHaveBeenCalledTimes(1);
-  });
-  click(await findFastControl("button", "Build Mac"));
-  await screen.findByTitle("macOS · office");
-  expect(verifySession).toHaveBeenCalledTimes(1);
-});
+  },
+);
 
 test("closing a standalone Node's link returns to its settings", async () => {
   mockDeviceDirectory(context, () => {

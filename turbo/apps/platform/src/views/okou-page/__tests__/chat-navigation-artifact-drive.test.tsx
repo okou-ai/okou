@@ -529,6 +529,52 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
   ).resolves.toHaveAttribute("href", originalUrl);
 });
 
+test("Closing a pending Drive upload leaves the reopened artifact ready for download", async () => {
+  const file = installArtifactConversation("delivery.pdf", addAccount);
+  const auth = authorization("add");
+  const download = context.mocks.browser.blobDownload();
+  const began = context.mocks.deferred<void>(),
+    aborted = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    async ({ request, respond }) => {
+      request.signal.addEventListener(
+        "abort",
+        () => {
+          return aborted.resolve();
+        },
+        {
+          once: true,
+        },
+      );
+      began.resolve();
+      await aborted.promise;
+      return respond(200, {
+        id: "cancelled-delivery",
+        name: file.filename,
+        webViewLink: null,
+      });
+    },
+  );
+  const first = await preview();
+  await choose(first, "Connect Google Drive");
+  await waitFor(() => {
+    return expect(auth.popup.location.href).toBe(providerUrl);
+  });
+  auth.complete();
+  await began.promise;
+  click(await findNamedButton("Close artifact", first));
+  await aborted.promise;
+  click(await screen.findByText("Review the file"));
+  const reopened = await screen.findByTestId("artifact-sidebar");
+  const menu = await options(reopened);
+  click(await findNamedMenuItem("Download", menu));
+  await waitFor(() => {
+    return expect(download.downloads.at(-1)?.filename).toBe(file.filename);
+  });
+  expect(screen.queryByText("Synced to Google Drive")).not.toBeInTheDocument();
+});
+
 const reviewError = Object.freeze({
   code: "GOOGLE_DRIVE_REVIEW_REQUIRED",
   message: "Review this Google Drive action to continue.",

@@ -722,6 +722,34 @@ test("a statistics dial timeout stops loading until the user opens a fresh subsc
   ]);
 });
 
+test("a late timeout from a cancelled dial leaves the new subscription connected", async () => {
+  const reports = captureDiagnosticsReports();
+  const run = crypto.randomUUID();
+  const connected =
+    context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+  const node = mockLiveDiagnostics(run, speedSample(24), connected.resolve);
+  const dial = node.stallNextDial();
+  await show(
+    [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  await dial.started;
+  await user.keyboard("{Escape}");
+  mockNow(now() + 60_000, context.signal);
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText("24.0 t/s");
+  const send = await connected.promise;
+  dial.reject(dialTimeoutError);
+  send(speedSample(36));
+  await panel.findByText("36.0 t/s");
+  expect(panel.queryByText("Live statistics are unavailable.")).toBeNull();
+  expect(reports).toHaveLength(0);
+});
+
 async function openStatistics(
   epochs: readonly string[],
   rejections: readonly PublicationRejection[],
@@ -1145,6 +1173,14 @@ async function reconnectDiagnosticsAfter(
   expect(screen.queryByText("Live updates paused")).toBeNull();
   return sentry;
 }
+
+test.each(["publication_withdrawn", "timeout"] as const)(
+  "live statistics pause quietly and reconnect after a streaming %s",
+  async (cause) => {
+    const sentry = await reconnectDiagnosticsAfter(cause);
+    expect(sentry.reports).toStrictEqual([]);
+  },
+);
 
 test("a node crash pauses live statistics and reports the lost stream once", async () => {
   const sentry = await reconnectDiagnosticsAfter("crash");

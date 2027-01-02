@@ -42,6 +42,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
+import { formatLocalDateTime } from "../../../i18n/format.ts";
+import { now } from "../../../lib/time.ts";
 import {
   click,
   fill,
@@ -990,6 +992,56 @@ function pairedDevice(
     connections: [{ id, kind, displayName, lastSeenAt: null }],
   };
 }
+
+test("The device sidebar shows an unlock indicator only for active control and reveals its expiry on hover", async () => {
+  const expiresAt = new Date(now() + 3_600_000).toISOString();
+  const page = workspacePage(threadPath + "?sb_type=devices", true, [
+    {
+      ...pairedDevice("Studio", crypto.randomUUID()),
+      services: [
+        { service: "exec", action: "allow", expiresAt: null },
+        { service: "fs", action: "allow", expiresAt },
+        { service: "forward", action: "ask", expiresAt: null },
+      ],
+    },
+    {
+      ...pairedDevice("Lab", crypto.randomUUID()),
+      accessAllowed: true,
+    },
+    {
+      ...pairedDevice("Expired", crypto.randomUUID()),
+      accessAllowed: true,
+      accessExpiresAt: new Date(now() - 3_600_000).toISOString(),
+    },
+    {
+      ...pairedDevice("Office", crypto.randomUUID()),
+      services: [{ service: "exec", action: "ask", expiresAt: null }],
+    },
+    {
+      ...pairedDevice("Partial", crypto.randomUUID()),
+      services: [
+        { service: "exec", action: "allow", expiresAt },
+        { service: "fs", action: "deny", expiresAt: null },
+      ],
+    },
+  ]);
+  await setupPage(page);
+  const marker = { name: "Agent permissions" };
+  for (const name of ["Build Mac", "Expired", "Office", "Partial"]) {
+    const device = await button(name);
+    expect(within(device).queryByRole("img", marker)).toBeNull();
+    expect(device).not.toHaveTextContent("Ask every time");
+  }
+  const user = userEvent.setup();
+  const temporary = within(await button("Studio")).getByRole("img", marker);
+  await user.hover(temporary);
+  await screen.findByRole("tooltip", {
+    name: "until " + formatLocalDateTime(expiresAt),
+  });
+  await user.unhover(temporary);
+  await user.hover(within(await button("Lab")).getByRole("img", marker));
+  await screen.findByRole("tooltip", { name: "Always allowed" });
+});
 
 test("Reopening a device after a file restores its project in the same tab", async () => {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
@@ -2079,6 +2131,47 @@ test("a saved side chat is available only while another conversation is primary"
   await within(panel()).findByText("Pending review", {
     selector: '[data-testid="chat-thread-header-title"]',
   });
+});
+
+test("an unrelated device update preserves a pending rename while details are open", async () => {
+  const backup = {
+    id: crypto.randomUUID(),
+    displayName: "Backup Mac",
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [],
+  };
+  await setupPage(
+    workspacePage(
+      threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
+      true,
+      [backup],
+    ),
+  );
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(
+    await findFastControl(
+      "button",
+      "More options for Spare Mac",
+      screen.getByRole("complementary"),
+    ),
+  );
+  click(await findFastControl("menuitem", "Rename"));
+  const dialog = await screen.findByRole("dialog", { name: "Rename device" });
+  await fill(within(dialog).getByRole("textbox"), "Working name");
+  await waitFor(() => {
+    return expect(
+      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
+    ).toBeTruthy();
+  });
+  backup.displayName = "New build machine";
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await screen.findByText("New build machine");
+  expect(
+    within(screen.getByRole("dialog", { name: "Rename device" })).getByRole(
+      "textbox",
+    ),
+  ).toHaveValue("Working name");
 });
 
 test("adding a connector account from the sidebar finishes after opening a new chat", async () => {

@@ -602,6 +602,60 @@ test("A failed draft and an uncertain sending draft stay isolated while sibling 
   expect(new Set(mailbox.sends).size).toBe(4);
 });
 
+test.each(["missing", "duplicate"])(
+  "A %s receipt locks only the email with an uncertain outcome",
+  async (receipt) => {
+    const ids = [batchMailId(1), batchMailId(2)];
+    installBatchMailApi(
+      context,
+      ids.map((id, index) => {
+        return [id, batchGmailDraft(index + 1)] as const;
+      }),
+    );
+    context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+      return respond(200, {
+        results: [
+          { mailDraftId: body.mailDraftIds[0]!, outcome: "failed" },
+          ...(receipt === "duplicate"
+            ? [
+                {
+                  mailDraftId: body.mailDraftIds[1]!,
+                  outcome: "queued" as const,
+                },
+                {
+                  mailDraftId: body.mailDraftIds[1]!,
+                  outcome: "failed" as const,
+                },
+              ]
+            : []),
+        ],
+      });
+    });
+    installCapabilityChat({
+      events: completedConversation(
+        batchMailUrl(context, ids, "Unknown delivery"),
+      ),
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await readyChat();
+    const panel = await openBatch();
+    click(await findBatchSendButton(panel, "Send 2 emails"));
+    const dialog = await sendConfirmation(2);
+    click(await findMailButton("Send", dialog));
+    await findBatchStatus(panel, ids[0]!, "Failed");
+    await findBatchStatus(panel, ids[1]!, "Outcome unknown");
+    expectSelectionBlocked(batchRow(panel, ids[1]!), "Proposal 2");
+    expect(
+      within(batchRow(panel, ids[0]!)).getByRole("checkbox"),
+    ).toBeChecked();
+  },
+);
+
 test("A lost batch response releases confirmation but keeps every dispatched email locked", async () => {
   const ids = [batchMailId(1), batchMailId(2)];
   installBatchMailApi(
@@ -827,6 +881,43 @@ test("An unknown batch member blocks resending when opened directly", async () =
   expectSelectionBlocked(batchRow(reopened, id), "Proposal 1");
   await expect(findBatchSendButton(reopened, "Send")).resolves.toBeDisabled();
   expect(mailbox.sends).toStrictEqual([id]);
+});
+
+test("reviewed Gmail headers keep the batch on the reviewed endpoint when the browser switch is stale", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [
+    [id, batchGmailDraft(1, { gmailReview: "ready" })],
+  ]);
+  const choices: string[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    if (body.answer) {
+      choices.push(body.answer.choice);
+      return respond(204);
+    }
+    return respond(202, gmailApproval(id, "Confirm this Gmail revision"));
+  });
+  installCapabilityChat({
+    events: completedConversation(batchMailUrl(context, [id], "Review emails")),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 1 email"));
+  click(await findMailButton("Send", await sendConfirmation(1)));
+  const review = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  await within(review).findByText("Confirm this Gmail revision");
+  click(await findMailButton("Deny", review));
+  await within(panel).findByText("0 completed · 0 failed");
+  expect(choices).toStrictEqual(["DENY_ONCE"]);
+  expect(mailbox.sends).toStrictEqual([]);
 });
 
 test("Gmail pauses the batch on each Google approval and resumes only that draft", async () => {

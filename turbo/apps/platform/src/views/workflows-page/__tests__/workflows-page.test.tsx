@@ -382,6 +382,56 @@ test("Gmail forms keep independent inboxes and refresh only when opened", async 
   ]);
 });
 
+test("a late inbox response from a closed Gmail rule leaves the next choice intact", async () => {
+  const { base } = directory();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowAutomationsContract.gmailMailboxes,
+    async ({ respond }) => {
+      if (!started.settled()) {
+        started.resolve();
+        await release.promise;
+        return respond(200, {
+          mailboxes: [
+            {
+              id: crypto.randomUUID(),
+              email: "old@example.com",
+              action: "use",
+            },
+          ],
+        });
+      }
+      return respond(200, {
+        mailboxes: [
+          {
+            id: crypto.randomUUID(),
+            email: "sales@example.com",
+            action: "use",
+          },
+          { id: crypto.randomUUID(), email: "ops@example.com", action: "use" },
+        ],
+      });
+    },
+  );
+  await openReviewedAutomations(base);
+  await chooseAutomation("Email", "Gmail new message");
+  await started.promise;
+  await expect(
+    findAction("button", "Add Gmail automation"),
+  ).resolves.toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  await chooseAutomation("Email", "Gmail label applied");
+  const mailbox = await screen.findByLabelText("ops@example.com");
+  const add = await findAction("button", "Add label automation");
+  expect(add).toBeDisabled();
+  click(mailbox);
+  release.resolve();
+  await fill(await screen.findByLabelText("Label name"), "Support");
+  expect(screen.getByLabelText("ops@example.com")).toBeChecked();
+  expect(add).toBeEnabled();
+});
+
 function mockGmailAuthorization(scenario: "add" | "reconnect") {
   const connectionId = crypto.randomUUID();
   const reconnect = scenario === "reconnect";
@@ -501,6 +551,65 @@ async function startGmailAuthorization(scenario: "add" | "reconnect") {
   return { ...oauth, calls, authorize };
 }
 
+test("closing a Gmail rule leaves OAuth open without submitting a reopened rule", async () => {
+  const { calls, popup, complete } = await startGmailAuthorization("add");
+  await userEvent.keyboard("{Escape}");
+  expect(popup.closed).toBeFalsy();
+  await chooseAutomation("Email", "Gmail new message");
+  const authorize = await findAction("button", "Allow and continue");
+  expect(authorize).toBeDisabled();
+  await complete();
+  await waitFor(() => {
+    expect(authorize).toBeEnabled();
+  });
+  expect(screen.getByLabelText("From contains")).toHaveValue("");
+  expect(calls).toStrictEqual([]);
+});
+
+test("reopening the same Gmail rule requires a new enable confirmation after OAuth", async () => {
+  const { sales, base } = directory();
+  const mail = disabledGmailRule();
+  sales.automations = [mail];
+  const oauth = mockGmailAuthorization("add");
+  const other = crypto.randomUUID();
+  const inboxes: unknown[] = [];
+  context.mocks.api(
+    workflowAutomationsContract.enable,
+    ({ query, respond }) => {
+      inboxes.push(query);
+      mail.enabled = true;
+      return respond(200, mail);
+    },
+  );
+  await openReviewedAutomations(base);
+  const toggle = await screen.findByRole("switch", {
+    name: "Enable Gmail new message",
+  });
+  click(toggle);
+  click(await findAction("button", "Allow and continue"));
+  await waitFor(() => {
+    expect(oauth.popup.location.href).toBe(oauth.authorizationUrl);
+  });
+  click(await findAction("button", "Cancel"));
+  expect(oauth.popup.closed).toBeFalsy();
+  context.mocks.api(
+    workflowAutomationsContract.gmailMailboxes,
+    ({ respond }) => {
+      return respond(200, {
+        mailboxes: [{ id: other, email: "other@example.com", action: "use" }],
+      });
+    },
+  );
+  click(toggle);
+  await screen.findByText("other@example.com");
+  await oauth.complete();
+  await userEvent.click(await findAction("button", "Enable for this inbox"));
+  await screen.findByRole("switch", { name: "Disable Gmail new message" });
+  expect(inboxes).toStrictEqual([
+    { gmailSourceId: other, gmailConnectionId: other },
+  ]);
+});
+
 test("cancelling Gmail authorization keeps the rule editable without creating it", async () => {
   const { calls, authorize, popup } = await startGmailAuthorization("add");
   popup.close();
@@ -511,18 +620,21 @@ test("cancelling Gmail authorization keeps the rule editable without creating it
   expect(calls).toStrictEqual([]);
 });
 
-test("Gmail rule keeps the filter and only submits after OAuth", async () => {
-  const { calls, complete, connectionId, sourceId } =
-    await startGmailAuthorization("add");
-  await complete();
-  await screen.findByRole("group", { name: "Gmail new message" });
-  expect(calls).toStrictEqual([
-    {
-      query: { gmailSourceId: sourceId, gmailConnectionId: connectionId },
-      match: { from: { contains: "@acme.com" } },
-    },
-  ]);
-});
+test.each(["add", "reconnect"] as const)(
+  "Gmail rule keeps the filter and only submits after OAuth (%s)",
+  async (scenario) => {
+    const { calls, complete, connectionId, sourceId } =
+      await startGmailAuthorization(scenario);
+    await complete();
+    await screen.findByRole("group", { name: "Gmail new message" });
+    expect(calls).toStrictEqual([
+      {
+        query: { gmailSourceId: sourceId, gmailConnectionId: connectionId },
+        match: { from: { contains: "@acme.com" } },
+      },
+    ]);
+  },
+);
 
 test("workflows-page-026 a Gmail message rule combines sender inclusion with subject exclusion", async () => {
   const { sales, base } = directory();
@@ -958,6 +1070,56 @@ test("workflows-page-039 a submitted Google Forms link creates a visibly paused 
   await screen.findByText(warning);
 });
 
+test("a pending Meet trigger for the organizer leaves a new Gmail label draft editable through refresh", async () => {
+  const { base, sales } = directory();
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowAutomationsContract.create,
+    async ({ body, respond }) => {
+      if (
+        body.kind !== "event" ||
+        body.eventType !== "google-meet-transcript-generated"
+      ) {
+        throw new Error("Expected a Meet transcript trigger");
+      }
+      expect(body.eventConfig.scope).toStrictEqual({ type: "organizer_user" });
+      await gate.promise;
+      const saved = {
+        ...weekday(),
+        kind: body.kind,
+        eventType: body.eventType,
+        eventConfig: body.eventConfig,
+        schedule: null,
+        scheduleSummary: null,
+      };
+      sales.automations = [saved];
+      return respond(201, saved);
+    },
+  );
+  await setupPage({ context, path: base + "/automations" });
+  await chooseAutomation("Calendar", "Google Meet transcript ready");
+  const addMeet = await findAction("button", "Add Meet automation");
+  click(addMeet);
+  try {
+    await waitFor(() => {
+      expect(addMeet).toBeDisabled();
+    });
+    await userEvent.keyboard("{Escape}");
+    await chooseAutomation("Email", "Gmail label applied");
+    const label = await screen.findByLabelText("Label name");
+    expect(label).toBeEnabled();
+    await fill(label, "Follow up");
+  } finally {
+    gate.resolve();
+  }
+  await screen.findByText("Meetings you organize");
+  const draft = within(screen.getByRole("dialog"));
+  expect(draft.getByLabelText("Label name")).toHaveValue("Follow up");
+  await expect(
+    findAction("button", "Add label automation"),
+  ).resolves.toBeEnabled();
+});
+
 test("workflows-page-050 a one-time schedule submits the chosen July time in UTC", async () => {
   const { base, sales } = directory();
   context.mocks.api(workflowAutomationsContract.create, ({ body, respond }) => {
@@ -1301,4 +1463,58 @@ test("upgrading from the webhook upgrade dialog closes it and opens the plan cho
   expect(
     screen.queryByRole("dialog", { name: "Upgrade for webhook automations" }),
   ).toBeNull();
+});
+
+function intervalRule(seconds: number) {
+  return {
+    ...weekday(),
+    schedule: { type: "loop" as const, intervalSeconds: seconds },
+    scheduleSummary: seconds === 3600 ? "Every hour" : "Every five hours",
+  };
+}
+
+test("workflows-page-051 an older update changes the saved interval without dismissing the reopened draft", async () => {
+  const { base, sales } = directory();
+  const rule = intervalRule(3600);
+  sales.automations = [rule];
+  const gate = context.mocks.deferred<void>(),
+    started = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowAutomationsContract.update,
+    async ({ body, respond }) => {
+      expect(body).toMatchObject({
+        schedule: { type: "loop", intervalSeconds: 900 },
+      });
+      started.resolve();
+      await gate.promise;
+      const saved = {
+        ...rule,
+        schedule: { type: "loop" as const, intervalSeconds: 18_000 },
+        scheduleSummary: "Every five hours",
+      };
+      sales.automations = [saved];
+      return respond(200, saved);
+    },
+  );
+  await setupPage({ context, path: base + "/automations" });
+  click(await findAction("button", "Edit automation"));
+  click(await screen.findByRole("combobox", { name: "Every" }));
+  click(await screen.findByRole("option", { name: /15 min/i }));
+  click(await findAction("button", "Save schedule"));
+  try {
+    await started.promise;
+    await userEvent.keyboard("{Escape}");
+    click(await findAction("button", "Edit automation"));
+    const field = await screen.findByRole("combobox", { name: "Every" });
+    click(field);
+    click(await screen.findByRole("option", { name: /30 min/i }));
+    gate.resolve();
+    await screen.findByText(/Every (five|5) hours/i);
+    expect(field).toHaveTextContent(/30 min/i);
+    expect(screen.getByRole("dialog")).toBeVisible();
+  } finally {
+    if (!gate.settled()) {
+      gate.resolve();
+    }
+  }
 });

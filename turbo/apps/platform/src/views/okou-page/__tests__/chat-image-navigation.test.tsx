@@ -70,6 +70,18 @@ async function openFirstPhoto() {
   return await screen.findByTestId("artifact-sidebar");
 }
 
+test("opens an uploaded photo and switches to its neighbor on browsers without URL.canParse", async () => {
+  class BrowserURL extends URL {}
+  Object.defineProperty(BrowserURL, "canParse", { value: undefined });
+  vi.stubGlobal("URL", BrowserURL);
+  twoImageChat();
+  const sidebar = await openFirstPhoto();
+  click(await findNamedButton("2 / 2 · harbor.png", sidebar));
+  await expect(
+    within(sidebar).findByRole("group", { name: "harbor.png preview" }),
+  ).resolves.toBeVisible();
+});
+
 test("a cold gallery link opens in the panel even with Dialog selected for messages", async () => {
   context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
   const groupId = crypto.randomUUID();
