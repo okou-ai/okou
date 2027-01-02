@@ -111,10 +111,22 @@ class ComposerJournalStore(
     internal suspend fun readAttachmentMetadataSources(sources: List<IncomingAttachmentSource>) =
         withContext(dispatcher) {
             val policy = SharedContentUriPolicy(application)
+            val own =
+                if (IntakeProbe.previous)
+                    IntakeProbe.span("own") {
+                        ai.okou.android.share.ownProviderAuthorities(application)
+                    }
+                else null
             sources.mapNotNull { source ->
                 currentCoroutineContext().ensureActive()
-                if (!policy.allows(source.uri)) return@mapNotNull null
-                contentResolver.resolveAttachmentMetadata(source)
+                val allowed =
+                    IntakeProbe.span("ownership") {
+                        if (own != null)
+                            ai.okou.android.share.isAllowedSharedUri(application, source.uri, own)
+                        else policy.allows(source.uri)
+                    }
+                if (!allowed) return@mapNotNull null
+                IntakeProbe.span("metadata") { contentResolver.resolveAttachmentMetadata(source) }
             }
         }
 

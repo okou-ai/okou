@@ -267,7 +267,7 @@ internal fun ContentResolver.resolveAttachmentMetadata(
     var resolvedType: String? = null
     var failure: AttachmentFailure? = null
     try {
-        rawType = getType(uri)
+        rawType = source.clip?.previousType ?: IntakeProbe.type(this, uri)
         resolvedType = rawType.toSpecificMimeType()
         if (resolvedType == null) {
             val streams = getStreamTypes(uri, "*/*").orEmpty()
@@ -280,7 +280,16 @@ internal fun ContentResolver.resolveAttachmentMetadata(
                 return null
             resolvedType = streams.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
-        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+        IntakeProbe.span("query") {
+                if (IntakeProbe.mode == "fail") throw SecurityException("fixture permission loss")
+                query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )
+            }
             ?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
