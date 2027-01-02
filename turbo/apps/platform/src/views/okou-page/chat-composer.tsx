@@ -2578,6 +2578,8 @@ function VoiceDraftSendButton({
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
               disabled={voiceDisabled}
+              // Keep composer focus across pointer press so focusout does not
+              // collapse the inline voice tray before onClick fires.
               onMouseDown={(event) => {
                 event.preventDefault();
               }}
@@ -2748,6 +2750,8 @@ function VoiceDraftLiveTray({
               className="text-muted-foreground"
               aria-label={discardLabel}
               disabled={!recording}
+              // Keep composer focus across pointer press so focusout does not
+              // collapse the inline voice tray before onClick fires.
               onMouseDown={(event) => {
                 event.preventDefault();
               }}

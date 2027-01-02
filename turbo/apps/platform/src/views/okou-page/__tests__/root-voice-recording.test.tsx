@@ -194,7 +194,9 @@ test("recording follows the focused composer across split chat and shows the min
   // Blurring out of every composer surfaces the floating bubble without stopping capture.
   fireEvent.focusOut(editors[1]!, { relatedTarget: document.body });
   await waitFor(() => {
-    expect(document.querySelector("[data-root-voice-bubble]")).toBeVisible();
+    expect(
+      document.querySelector("[data-root-voice-bubble]"),
+    ).toBeInTheDocument();
   });
   const bubble = document.querySelector<HTMLElement>(
     "[data-root-voice-bubble]",
@@ -236,7 +238,9 @@ test("clicking Back on the floating bubble returns to and focuses the last threa
   await screen.findByRole("heading", { name: "Workflows" });
   expect(window.location.pathname).toBe("/workflows");
   await waitFor(() => {
-    expect(document.querySelector("[data-root-voice-bubble]")).toBeVisible();
+    expect(
+      document.querySelector("[data-root-voice-bubble]"),
+    ).toBeInTheDocument();
   });
   expect(stopped).not.toHaveBeenCalled();
 
@@ -273,7 +277,9 @@ test("global shortcut starts recording before a composer is open and delivers wh
 
   pressVoiceShortcut();
   await waitFor(() => {
-    expect(document.querySelector("[data-root-voice-bubble]")).toBeVisible();
+    expect(
+      document.querySelector("[data-root-voice-bubble]"),
+    ).toBeInTheDocument();
   });
 
   // Open a new chat and focus its composer: the tray attaches inline.

@@ -69,9 +69,11 @@ function RootVoiceFloatingBubbleContent() {
   });
 
   return (
+    // Shell-level floating bar hosted in AppLayout; sits at z-40 above earlier
+    // shell/fullscreen siblings while staying below z-50 Dialog/Sheet portals.
     <div
       data-root-voice-bubble
-      className="pointer-events-none fixed inset-x-0 bottom-safe-or-4 z-50 flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-safe-or-4 z-40 flex justify-center px-4"
     >
       <TooltipProvider delay={300}>
         <div
