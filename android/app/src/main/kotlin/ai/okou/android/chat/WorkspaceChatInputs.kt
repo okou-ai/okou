@@ -149,16 +149,8 @@ private fun ConfirmedChat.toMentionTarget(title: String): ComposerMentionTarget.
 private class WorkspaceMentionLocalCatalog(
     private val confirmedThreads: List<ConfirmedChat>,
 ) : ComposerMentionLocalCatalog {
-    // One immutable directory per open picker. Bare @ needs no search text.
-    private val searchTitles by
-        lazy(LazyThreadSafetyMode.NONE) {
-            arrayOfNulls<String>(confirmedThreads.size)
-        }
-
-    override val isEmpty by
-        lazy(LazyThreadSafetyMode.NONE) {
-            confirmedThreads.none(ConfirmedChat::isValidMentionChat)
-        }
+    override val isEmpty: Boolean
+        get() = confirmedThreads.none(ConfirmedChat::isValidMentionChat)
 
     override fun rankChats(needle: String, limit: Int): List<MentionCandidate> =
         confirmedThreads.rankMentionItems(
@@ -166,10 +158,6 @@ private class WorkspaceMentionLocalCatalog(
             limit = limit,
             titleOf = { if (it.hidden == true) null else it.title?.takeIf(String::isNotEmpty) },
             buildTarget = { item, title -> item.toMentionTarget(title) },
-            searchTitle = { index, title ->
-                val titles = searchTitles
-                titles[index] ?: title.lowercase().also { titles[index] = it }
-            },
         )
 }
 

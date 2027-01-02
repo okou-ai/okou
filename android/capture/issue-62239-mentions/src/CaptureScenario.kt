@@ -214,6 +214,9 @@ class CaptureScenario {
                     }
                 }
                 device.assertEventually { model.uiState.value.journal != null }
+                device.waitForIdle()
+                val field = editor(enabled = true)
+                if (!field.isFocused) field.click()
                 editor(enabled = true, requireFocus = true)
                 device.waitForIdle()
                 lateinit var input: InputConnection
@@ -283,7 +286,11 @@ class CaptureScenario {
                         ComposerMentionTarget.Chat(uuid(10), "Budget Notes"),
                 )
                 mark("accepted ${rows.size}")
-                scenario.onActivity { check(it.window.decorView.findFocus() != null) }
+                scenario.onActivity {
+                    check(it.window.decorView.findFocus() != null)
+                    it.window.insetsController?.hide(android.view.WindowInsets.Type.ime())
+                }
+                device.waitForIdle()
             }
         }
     }
