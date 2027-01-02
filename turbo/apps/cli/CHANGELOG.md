@@ -18,6 +18,23 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [11.83.0](https://github.com/okou-ai/okou/compare/cli-v11.82.4...cli-v11.83.0) (2027-01-02)
+
+
+### Features
+
+* **markdown:** render rich inline captions in image_list blocks ([#62147](https://github.com/okou-ai/okou/issues/62147)) ([e1785f5](https://github.com/okou-ai/okou/commit/e1785f5a2e99013ef258f34fd0395318e55596f4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 4.7.0
+    * @okouai/connectors bumped to 3.44.0
+    * @okouai/core bumped to 8.1083.13
+    * @okouai/pi-agent-runtime bumped to 1.59.142
+
 ## [11.82.4](https://github.com/okou-ai/okou/compare/cli-v11.82.3...cli-v11.82.4) (2027-01-01)
 
 
