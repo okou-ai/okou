@@ -29,7 +29,9 @@ export function ResizeSeam({
   valueMin,
   valueMax,
   valueNow,
+  valueText,
   resizing,
+  snapped = false,
   className,
 }: {
   readonly orientation?: "horizontal" | "vertical";
@@ -41,7 +43,9 @@ export function ResizeSeam({
   readonly valueMin: number;
   readonly valueMax?: number;
   readonly valueNow: number | null;
+  readonly valueText?: string;
   readonly resizing: boolean;
+  readonly snapped?: boolean;
   readonly className?: string;
 }) {
   return (
@@ -57,17 +61,26 @@ export function ResizeSeam({
       aria-valuemin={valueMin}
       aria-valuemax={valueMax}
       aria-valuenow={valueNow ?? undefined}
+      aria-valuetext={valueText}
       data-resizing={resizing ? "" : undefined}
+      data-snapped={resizing && snapped ? "" : undefined}
       className={cn(
         "relative shrink-0 touch-none outline-none before:pointer-events-none before:absolute before:transition-colors before:delay-0 before:duration-150 after:absolute mac-window:after:[app-region:no-drag]",
         orientation === "vertical"
-          ? "w-0 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-3 after:-translate-x-1/2 before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2"
+          ? "w-0 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-3 after:-translate-x-1/2 before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 data-[snapped]:before:w-[3px]"
           : "h-0 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2",
         "hover:before:bg-primary hover:before:delay-150",
         "focus-visible:before:bg-primary focus-visible:before:delay-0",
         "data-[resizing]:before:bg-primary data-[resizing]:before:delay-0",
         className,
       )}
-    />
+    >
+      {orientation === "vertical" && resizing && snapped && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 h-9 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-sm"
+        />
+      )}
+    </div>
   );
 }
