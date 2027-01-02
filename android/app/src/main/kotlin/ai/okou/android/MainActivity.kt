@@ -52,13 +52,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        android.os.Trace.beginSection("live:input:${event.actionMasked}")
-        val result = super.dispatchTouchEvent(event)
-        android.os.Trace.endSection()
-        return result
-    }
-
     private val updates
         get() = (application as OkouApplication).updates
 

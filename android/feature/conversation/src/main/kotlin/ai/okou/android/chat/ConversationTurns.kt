@@ -303,8 +303,6 @@ fun conversationTurns(
     liveRunIds: Set<String>,
     previews: Map<String, ConversationLocalMessage> = emptyMap(),
 ): ConversationTurns {
-    android.os.Trace.beginSection("live:turns:${messages.size}")
-    val before = checkNotNull(android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong()
     var nextInput: HistoryMessage? = null
     var latestTurn = true
     val respondingRuns = mutableSetOf<String>()
@@ -450,11 +448,6 @@ fun conversationTurns(
             if (input != null) nextInput = input
         }
     }
-    val allocated =
-        checkNotNull(android.os.Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong() - before
-    android.os.Trace.endSection()
-    android.os.Trace.beginSection("live:bytes:$allocated")
-    android.os.Trace.endSection()
     return ConversationTurns(reversedMessages.asReversed(), completion)
 }
 
