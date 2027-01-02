@@ -2,7 +2,9 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.RequestBarrier
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.DirectorySyncFailure
 import ai.okou.android.api.OkouJson
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
@@ -10,12 +12,15 @@ import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.cache.AuthorizedSnapshotFile
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.requireRequest
 import ai.okou.android.toJsonResponse
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -37,6 +42,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ArtifactsTestApplication::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class ArtifactDirectoryReadTest {
     @get:Rule val temporary = TemporaryFolder()
     private val dispatcher = StandardTestDispatcher()
@@ -118,7 +124,7 @@ class ArtifactDirectoryReadTest {
     }
 
     @Test
-    fun coldListsAndMentionsWaitForOneCompleteSync() =
+    fun coldListsAndMentionsWaitForTheFailedPageToRecoverWithBothCursors() =
         runTest(dispatcher) {
             ArtifactsTestApi().use { api ->
                 val service = api.artifacts
@@ -134,9 +140,13 @@ class ArtifactDirectoryReadTest {
                     }
                 val notes = fileRow(otherId, "Notes")
                 val last = RequestBarrier()
+                val dispatches = CopyOnWriteArrayList<Long>()
                 api.onPath(path) { request ->
+                    dispatches += testScheduler.currentTime
                     if (request.requestUrl?.queryParameter("since") == null) {
                         photo.copy(more = true, favorites = favorites).response()
+                    } else if (dispatches.size == 2) {
+                        MockResponse().setResponseCode(429).setHeader("Retry-After", "1")
                     } else {
                         last.hold()
                         photo
@@ -179,7 +189,9 @@ class ArtifactDirectoryReadTest {
                     )
                     api.server.requireRequest("GET", "$path?favoritesSince=-1")
                     api.server.requireRequest("GET", "$path?since=1&favoritesSince=0")
-                    assertEquals(2, api.server.requestCount)
+                    api.server.requireRequest("GET", "$path?since=1&favoritesSince=0")
+                    assertEquals(listOf(0L, 0L, 1_000L), dispatches)
+                    assertEquals(3, api.server.requestCount)
                 }
             }
         }
@@ -314,7 +326,10 @@ class ArtifactDirectoryReadTest {
                         ArtifactSyncDecision(artifactsCurrent = true, favoritesCurrent = true)
                     foreground.value = true
                     assertEquals(503, (failure.await() as ApiFailure.Http).status)
-                    api.server.requireRequest("GET", "$path?since=1&favoritesSince=-1")
+                    repeat(3) {
+                        api.server.requireRequest("GET", "$path?since=1&favoritesSince=-1")
+                    }
+                    assertEquals(6_000L, testScheduler.currentTime)
                     assertEquals(id, api.artifacts.page(ArtifactQuery(), null).items.single().id)
                     assertEquals(photo, cache.read(serializer))
 
@@ -422,7 +437,7 @@ class ArtifactDirectoryReadTest {
                 )
             ArtifactsTestApi().use { api ->
                 val service = api.artifacts
-                api.onPath(path) { MockResponse().setResponseCode(503) }
+                api.onPath(path) { MockResponse().setResponseCode(400) }
                 for (saved in invalid) {
                     cache.write(serializer, saved)
                     val failure = CompletableDeferred<Exception>()
@@ -453,6 +468,68 @@ class ArtifactDirectoryReadTest {
                     }
                 }
                 assertEquals(invalid.size, api.server.requestCount)
+            }
+        }
+
+    @Test
+    fun exhaustedSyncFailsColdReadersOnceAndALaterInvalidationRecovers() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val service = api.artifacts
+                val dispatches = CopyOnWriteArrayList<Long>()
+                api.onPath(path) {
+                    dispatches += testScheduler.currentTime
+                    if (dispatches.size <= 3)
+                        MockResponse().setResponseCode(429).setHeader("Retry-After", "9")
+                    else photo.copy(favorites = favorites).response()
+                }
+                val failure = CompletableDeferred<Exception>()
+                withObserver(service, onFailure = { failure.complete(it) }) {
+                    val mentions = async {
+                        expectFailure<DirectorySyncFailure> {
+                            readWithBoundedRetry({ true }) {
+                                service.mentionCandidates("") { ArtifactMentionContext(emptySet()) }
+                            }
+                        }
+                    }
+                    val list =
+                        expectFailure<DirectorySyncFailure> {
+                            retryArtifactOperation { service.page(ArtifactQuery(), null) }
+                        }
+                    val error = failure.await() as ApiFailure.Http
+                    assertEquals(429, error.status)
+                    assertSame(error, list.cause)
+                    assertSame(error, mentions.await().cause)
+                    assertEquals(listOf(0L, 9_000L, 18_000L), dispatches)
+                    assertEquals(18_000L, testScheduler.currentTime)
+                    repeat(3) { api.server.requireRequest("GET", "$path?favoritesSince=-1") }
+                    assertNull(cache.read(serializer))
+
+                    invalidations.emit(Unit)
+                    published.receive()
+                    assertEquals(id, service.page(ArtifactQuery(), null).items.single().id)
+                    assertEquals(4, api.server.requestCount)
+                }
+            }
+        }
+
+    @Test
+    fun accessDenialAndFailedSignedArchiveDoNotRetryTheDirectory() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                api.onPath(path) { MockResponse().setResponseCode(403) }
+                api.onPath("/archive") { MockResponse().setResponseCode(503) }
+                val failures = Channel<Exception>(Channel.UNLIMITED)
+                withObserver(api.artifacts, onFailure = { failures.trySend(it) }) {
+                    assertEquals(403, (failures.receive() as ApiFailure.Http).status)
+                    api.server.requireRequest("GET", "$path?favoritesSince=-1")
+                    api.syncDecision = api.snapshot(hasTail = true)
+                    invalidations.emit(Unit)
+                    assertEquals(503, (failures.receive() as SignedTransferHttpException).status)
+                    api.server.requireRequest("GET", "/archive")
+                    assertEquals(2, api.server.requestCount)
+                    assertEquals(0L, testScheduler.currentTime)
+                }
             }
         }
 
