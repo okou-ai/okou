@@ -312,16 +312,20 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
-    fun aFoldedJumpJoinsTheOptionsCheckThatStartedWhilePreparingTheAnswer() {
+    fun aFoldedJumpJoinsTheOptionsCheckThatStartedWhilePreparingTheAnswer() =
+        openFoldedStepWithOptionsCheck(stepFinishesFirst = false)
+
+    @Test
+    fun aFoldedJumpKeepsTheShortStepWhenOptionsFinishesBeforeTheAnswer() =
+        openFoldedStepWithOptionsCheck(stepFinishesFirst = true)
+
+    private fun openFoldedStepWithOptionsCheck(stepFinishesFirst: Boolean) {
+        val guide = "[Guide](https://example.org/options)"
         val step =
-            testHistoryEvent(
-                eventId(2),
-                2,
-                payload = """{"content":"Linked step\n\n[Guide](https://example.org/options)"}""",
-            )
+            testHistoryEvent(eventId(3), 3, payload = """{"content":"Linked step\n\n$guide"}""")
         val answerUrl = "https://example.org/answer"
         val body = "[Answer]($answerUrl) " + "Long answer. ".repeat(1300) + "Done."
-        val answer = testHistoryEvent(eventId(3), 3, payload = """{"content":"$body"}""")
+        val answer = testHistoryEvent(eventId(4), 4, payload = """{"content":"$body"}""")
         val events =
             listOf(
                 testHistoryEvent(
@@ -330,9 +334,10 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     type = "input.prompt",
                     payload = promptPayload("Question"),
                 ),
+                testHistoryEvent(eventId(2), 2, payload = """{"content":"First step"}"""),
                 step,
                 answer,
-                testHistoryEvent(eventId(4), 4, type = "run.completed", payload = "null"),
+                testHistoryEvent(eventId(5), 5, type = "run.completed", payload = "null"),
             )
         val model = createIsolatedModel(IsolatedConversationService(events))
         val target = ConversationFindTarget(step.id, "0")
@@ -350,7 +355,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     return links.classifyUrl(destination, context)
                 }
             }
-        val cache = ReplyMarkdownCache()
+        // The two prepared bodies fit until the first step unfolds.
+        val cache = ReplyMarkdownCache(maxEntries = 2)
         val rendering =
             ReplyRendering(
                 context = ConversationActionContext(CHAT_PERSONAL),
@@ -363,6 +369,9 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 actions = actions,
             )
         val answerKey = rendering.key(ConversationMessage(testReply(body, id = answer.id)))
+        val stepKey =
+            rendering.key(ConversationMessage(testReply("Linked step\n\n$guide", id = step.id)))
+        if (stepFinishesFirst) stepLinks.release.countDown()
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
             compose.setOkouContent {
@@ -381,8 +390,12 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             compose.waitUntil("both reply bodies to start formatting", 5_000) {
                 answerLinks.entered.isCompleted && stepLinks.entered.isCompleted
             }
-            answerLinks.release.countDown()
-            waitIdle("the long answer is ready") { cache.get(answerKey) != null }
+            if (stepFinishesFirst) {
+                waitIdle("the short step is ready") { cache.get(stepKey) != null }
+            } else {
+                answerLinks.release.countDown()
+                waitIdle("the long answer is ready") { cache.get(answerKey) != null }
+            }
             desc(str(R.string.history_loading)).assertIsDisplayed()
             onIdle { assertFalse(target.positioned) }
         } finally {
@@ -391,6 +404,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         waitIdle { target.positioned }
         text("Linked step").assertIsDisplayed()
+        text("First step").assertExists()
+        assertEquals(1, stepLinks.classifications.get())
     }
 
     @Test

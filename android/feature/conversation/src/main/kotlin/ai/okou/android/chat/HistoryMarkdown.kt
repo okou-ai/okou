@@ -591,8 +591,7 @@ internal class OpeningReply(
     }
 }
 
-internal class PreparedBody(val input: ReplyMarkdownCache.Key, cached: ReplyMarkdown?) {
-    var layout by mutableStateOf(cached)
+internal class PreparedBody(val input: ReplyMarkdownCache.Key, val layout: ReplyMarkdown?) {
     val waiting
         get() = layout == null
 }
@@ -632,14 +631,22 @@ private fun ReplyMarkdownCache.rememberPreparedBody(
     rendering: ReplyRendering,
     alongside: ReplyMarkdownCache.Key? = null,
 ): PreparedBody? {
-    val body = remember(this, input) { PreparedBody(input, get(input)) }
-    if (body.waiting) {
-        if (!canPrepare(input, alongside)) return null
-        LaunchedEffect(this, input) {
-            body.layout = load(input) { input.render(rendering.parser, rendering.actions) }
-        }
+    var prepared by remember(this, input) { mutableStateOf<PreparedBody?>(null) }
+    prepared?.let {
+        return it
     }
-    return body
+    // Keep hits across frames. Options can finish this body while the other one is still loading.
+    get(input)?.let { layout ->
+        val ready = PreparedBody(input, layout)
+        SideEffect { prepared = ready }
+        return ready
+    }
+    if (!canPrepare(input, alongside)) return null
+    LaunchedEffect(this, input) {
+        val layout = load(input) { input.render(rendering.parser, rendering.actions) }
+        prepared = PreparedBody(input, layout)
+    }
+    return PreparedBody(input, null)
 }
 
 private fun List<ReplyMarkdownCache.Key>.readyOptions(
