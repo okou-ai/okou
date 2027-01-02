@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.MessageArtifact
@@ -17,6 +16,7 @@ import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
@@ -76,7 +76,7 @@ internal fun messageResult(link: String): MessageResult =
  * alone. The whole of it opens the viewer, so it carries no chevron.
  */
 @Composable
-internal fun MessageArtifactCard(
+fun MessageArtifactCard(
     artifact: ReplyArtifact,
     turnKey: String,
     actions: ChatArtifactActions,
@@ -169,7 +169,7 @@ private fun CardResult(
         cover =
             when {
                 coverShape == null -> null
-                cover?.bitmap != null -> rememberPicture(cover.bitmap!!)
+                cover?.bitmap != null -> rememberPicture(cover.bitmap)
                 cover?.status == MessageCoverStatus.Loading -> OkouPreviewState.Loading
                 else -> OkouPreviewState.Placeholder(result.kind.icon)
             },

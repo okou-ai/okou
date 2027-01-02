@@ -57,6 +57,7 @@ class LocalizedResourcesTest {
                 MediaR.string.artifact_find,
                 MediaR.string.result_loading_preview,
                 ArtifactsR.string.artifact_find_hint,
+                ArtifactsR.string.result_view_all,
                 AuthenticatedWebR.string.authenticated_web_load_failed,
                 ConversationR.string.conversation_open_browser,
             )
