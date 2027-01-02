@@ -38,8 +38,9 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         }
     }
 
-    private fun localMentions(): ComposerMentions {
-        val chats = listOf(testConfirmedChat(CHAT_PERSONAL, "Alpha chat"))
+    private fun localMentions(
+        chats: List<ConfirmedChat> = listOf(testConfirmedChat(CHAT_PERSONAL, "Alpha chat")),
+    ): ComposerMentions {
         return ComposerMentions(
             directory =
                 MutableStateFlow(ChatListUiState(confirmedThreads = chats))
@@ -144,8 +145,10 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                 authorized = { true },
                 onFailure = { throw it },
             )
+        val chats = CountingMentionChats(listOf(testConfirmedChat(CHAT_PERSONAL, "Alpha chat")))
+        val mentions = localMentions(chats)
         try {
-            withDraftComposer(workspaceFiles = files, mentionSource = localMentions()) { model ->
+            withDraftComposer(workspaceFiles = files, mentionSource = mentions) { model ->
                 openComposerField(model, target)
                 waitMainIdle { model.uiState.value.journal != null }
                 val input = tag("message_input")
@@ -158,12 +161,14 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                 val row = desc("Alpha chat, chat")
                 row.assertIsSelected()
                 advance(300)
+                val reads = chats.reads
                 latest.complete(Unit)
                 waitExists(hasText("Couldn’t search files and folders"))
                 old.complete(Unit)
                 waitMainIdle { returned.isCompleted }
                 node(hasContentDescription("File, a.txt")).assertDoesNotExist()
                 row.assertIsSelected()
+                assertEquals("Path updates must not rescan the chat list", reads, chats.reads)
                 input.assertIsFocused().press(Key.Enter)
                 assertEquals(
                     ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat"),

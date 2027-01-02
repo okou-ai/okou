@@ -31,21 +31,8 @@ internal class ComposerMentionResourceTest {
 
     @Test
     fun largeFixtureAvoidsFullProjectionOnOpenEmissionSelectionAndRevocation() = runTest {
-        class CountingList<T>(private val delegate: List<T>) : AbstractList<T>() {
-            var reads = 0
-                private set
-
-            override val size: Int
-                get() = delegate.size
-
-            override fun get(index: Int): T {
-                reads++
-                return delegate[index]
-            }
-        }
-
         val rows = (1..18_000).map { i -> chatRow(uuid(i), "Thread $i", CHAT_DATE) }
-        val initialRows = CountingList(rows)
+        val initialRows = CountingMentionChats(rows)
         val listState = MutableStateFlow(ChatListUiState(confirmedThreads = initialRows))
         val directory = listState.composerMentionDirectory()
 
@@ -68,7 +55,7 @@ internal class ComposerMentionResourceTest {
 
             // Replacing inputs to hide Thread 1 revokes selection and updates top candidates.
             val revokedRows =
-                CountingList(
+                CountingMentionChats(
                     rows.toMutableList().apply { this[0] = this[0].copy(hidden = true) },
                 )
             listState.value = listState.value.withUpdates(confirmedThreads = revokedRows)
