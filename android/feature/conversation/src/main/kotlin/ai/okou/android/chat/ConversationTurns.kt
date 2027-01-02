@@ -60,6 +60,7 @@ data class ConversationTurnActions(
     val runId: String? = null,
     val reply: ConversationReplyTarget? = null,
     val latestResponse: Boolean = false,
+    val usageAnchor: Boolean = false,
 ) {
     init {
         require(runId == null || runId.isNotBlank()) { "Turn action runId must not be blank" }
@@ -80,7 +81,8 @@ data class ConversationContent(
     val messages: List<ConversationMessage>,
     val queue: List<ConversationMessage>,
     val completion: ConversationCompletion?,
-    val waitingToStart: Boolean,
+    /** Position from the newest row. A waiting automation without a prompt sits at the end. */
+    val queuedPosition: Int?,
 )
 
 private fun ConversationTurns.content(followupKey: String?) =
@@ -88,24 +90,102 @@ private fun ConversationTurns.content(followupKey: String?) =
         messages,
         emptyList(),
         completion?.copy(followupKey = followupKey),
-        waitingToStart = false,
+        queuedPosition = null,
     )
 
-/** One settled transcript owns the rows and lookups derived from that exact revision. */
-internal class SavedConversation(transcript: HistoryTranscript) {
-    val content = conversationTurns(transcript.messages, emptySet()).content(transcript.followupKey)
+/** A stable, delivered input fixes the previous turn's duration even when later inputs change. */
+private data class TurnStart(val event: Int, val row: Int)
+
+/** Prepared with one confirmed revision, before it reaches any display owner. */
+internal class SavedConversation(private val transcript: HistoryTranscript) {
+    val content =
+        groupConversation(
+            transcript,
+            transcript.messages,
+            transcript.liveRunIds.toSet(),
+            emptyList(),
+            emptySet(),
+        )
+    val summarizeRun =
+        transcript.activeRunId.takeIf { transcript.execution == HistoryExecution.Running }
     val timeline =
         conversationTimeline(
             content.messages,
-            activity = null,
-            activeMessage = null,
-            replying = false,
-            completion = content.completion,
-            summarizeRun = null,
+            summarizeRun,
+            content.queuedPosition,
+            content.completion,
         )
-    val usageAnchors =
-        if (transcript.terminatedRunIds.isEmpty()) emptyMap()
-        else runUsageAnchors(timeline, transcript.terminatedRunIds)
+
+    private val localStart: TurnStart
+    private val outputStarts = mutableMapOf<String, TurnStart>()
+
+    init {
+        var start = TurnStart(0, 0)
+        var row = 0
+        var pending = false
+        // History groups each run contiguously. Never split its steers or pass a prompt
+        // that an outstanding receipt could still remove or change into a rejection.
+        for ((index, message) in transcript.messages.withIndex()) {
+            if (message.isUnclaimedPrompt()) pending = true
+            val run = message.runId ?: continue
+            if (run == transcript.messages.getOrNull(index - 1)?.runId) continue
+            if (!pending && message.isDeliveredInput() && message.visibleInConversation()) {
+                while (content.messages[row].message !== message) row++
+                start = TurnStart(index, row)
+            }
+            if (run !in transcript.completedRunIds) outputStarts[run] = start
+        }
+        localStart = start
+    }
+
+    fun withChanges(
+        output: List<HistoryMessage>,
+        previews: List<ConversationLocalMessage>,
+        hiddenQueueInputs: Set<String>,
+    ): ConversationContent {
+        val extra = output.filterNot { transcript.settlesOutput(it.id, it.runId) }
+        if (extra.isEmpty() && previews.isEmpty()) {
+            if (hiddenQueueInputs.isEmpty() || content.queue.isEmpty()) return content
+            return content.copy(
+                queue = content.queue.filterNot { it.message.id in hiddenQueueInputs },
+            )
+        }
+        // An interrupted run can retain partial output before a newer run.
+        var start = localStart
+        for (block in extra) {
+            val earlier = outputStarts[block.runId] ?: continue
+            if (earlier.event < start.event) start = earlier
+        }
+        val messages = transcript.messages
+        val tail =
+            groupConversation(
+                transcript,
+                messages.subList(start.event, messages.size).withOutput(extra),
+                transcript.liveRunsIncluding(output.mapNotNull { it.runId }).toSet(),
+                previews,
+                hiddenQueueInputs,
+            )
+        if (start.row == 0) return tail
+        return tail.copy(messages = ConversationRows(content.messages, start.row, tail.messages))
+    }
+}
+
+/** Immutable view over a prepared prefix and the turns affected by local input or output. */
+internal class ConversationRows(
+    private val saved: List<ConversationMessage>,
+    val start: Int,
+    private val tail: List<ConversationMessage>,
+) : AbstractList<ConversationMessage>(), RandomAccess {
+    override val size = start + tail.size
+
+    override fun get(index: Int) = if (index < start) saved[index] else tail[index - start]
+
+    override fun equals(other: Any?): Boolean =
+        if (other is ConversationRows && saved === other.saved && start == other.start)
+            tail == other.tail
+        else super.equals(other)
+
+    override fun hashCode() = super.hashCode()
 }
 
 fun conversationContent(
@@ -114,10 +194,23 @@ fun conversationContent(
     threadId: String,
     previews: List<ConversationLocalMessage>,
     hiddenQueueInputs: Set<String>,
+): ConversationContent =
+    if (transcript == null)
+        groupConversation(null, emptyList(), emptySet(), previews, hiddenQueueInputs)
+    else
+        transcript.savedConversation.withChanges(
+            if (output.threadId == threadId) output.messages else emptyList(),
+            previews,
+            hiddenQueueInputs,
+        )
+
+private fun groupConversation(
+    transcript: HistoryTranscript?,
+    confirmed: List<HistoryMessage>,
+    liveRuns: Set<String>,
+    previews: List<ConversationLocalMessage>,
+    hiddenQueueInputs: Set<String>,
 ): ConversationContent {
-    val confirmed = transcript?.withOutput(output, threadId).orEmpty()
-    val retainedRunIds = output.runIdsFor(threadId)
-    val liveRuns = transcript?.liveRunsIncluding(retainedRunIds).orEmpty().toSet()
     if (transcript?.pendingInputIds.isNullOrEmpty() && previews.isEmpty()) {
         return conversationTurns(confirmed, liveRuns).content(transcript?.followupKey)
     }
@@ -179,7 +272,14 @@ fun conversationContent(
                     }
             }
             ?.copy(followupKey = transcript?.followupKey?.takeIf { local.isEmpty() }),
-        automationWaiting || promptWaiting,
+        // Unclaimed prompts are always in the regrouped tail. Its reverse indices stay valid
+        // when earlier rows are attached, including after a rejection or revocation.
+        if (automationWaiting || promptWaiting)
+            turns.messages
+                .asReversed()
+                .indexOfFirst { it.message.isUnclaimedPrompt() }
+                .coerceAtLeast(0)
+        else null,
     )
 }
 
@@ -214,6 +314,7 @@ fun conversationTurns(
     var nextInput: HistoryMessage? = null
     var latestTurn = true
     val respondingRuns = mutableSetOf<String>()
+    var lastActionRun: String? = null
     var completion: ConversationCompletion? = null
     val reversedMessages = buildList {
         // Consume each turn in place, newest first. Replies within a turn stay in event order.
@@ -319,6 +420,7 @@ fun conversationTurns(
                     ConversationTurnActions(
                         runId = turnRunId,
                         reply = replyTarget,
+                        usageAnchor = turnRunId != null && turnRunId != lastActionRun,
                         latestResponse =
                             turnRunId != null &&
                                 replyTarget != null &&
@@ -335,6 +437,7 @@ fun conversationTurns(
             }
             if (actionHost != null && turnActions != null) {
                 this[firstRowOfTurn] = actionHost.copy(turnActions = turnActions)
+                lastActionRun = turnRunId
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {

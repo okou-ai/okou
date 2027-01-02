@@ -152,7 +152,7 @@ data class ResolvedTurnActions(
 fun resolveTurnActions(
     row: ConversationTimelineRow,
     transcript: HistoryTranscript?,
-    usageAnchors: Map<Any, String>,
+    usageRunId: String?,
     usageResults: Map<String, RunUsageResult> = emptyMap(),
     debugRunLinksEnabled: Boolean,
     shareSelectionActive: Boolean,
@@ -178,7 +178,6 @@ fun resolveTurnActions(
             null
         }
     val forkMessage = if (canForkReply) reply?.forkMessage else null
-    val usageRunId = usageAnchors[row.key]
     val usageResult = usageRunId?.let { usageResults[it] }
     val run = turnActions.runId
     val feedback =

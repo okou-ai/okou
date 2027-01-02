@@ -335,33 +335,16 @@ fun ConversationRoute(
                             ))
                         .value
             val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
-            val execution =
-                when {
-                    transcript?.execution == HistoryExecution.Running && activeRun != null ->
-                        HistoryExecution.Running
-                    presentation?.waitingToStart == true -> HistoryExecution.Queued
-                    else -> null
-                }
-            val activeMessage =
-                remember(structuralContent, activeRun, execution) {
-                    if (execution == null) null
-                    else
-                        structuralContent.lastOrNull {
-                            it.message.isUnclaimedPrompt() ||
-                                (execution == HistoryExecution.Running &&
-                                    it.message.runId == activeRun &&
-                                    (it.message.isOutputReply() ||
-                                        it.message.role == HistoryRole.User))
-                        }
-                }
-            val replying = activeMessage?.message?.isOutputReply() == true
-            val activity =
-                when (execution) {
-                    HistoryExecution.Running -> R.string.conversation_processing
-                    HistoryExecution.Queued -> R.string.conversation_run_queued
-                    else -> null
-                }
-            val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
+            val summarizeRun = activeRun.takeIf {
+                transcript?.execution == HistoryExecution.Running
+            }
+            val incomingTimeline =
+                rememberConversationTimeline(
+                    presentation,
+                    summarizeRun,
+                    transcript?.savedConversation,
+                )
+            val activity = (incomingTimeline.status as? ConversationActivityRow)?.label
             LaunchedWhenInteractive(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
             val activityText =
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -371,7 +354,7 @@ fun ConversationRoute(
                 remember(threadId, chatFormsEnabled) {
                     ConversationActionContext(threadId, chatFormsEnabled = chatFormsEnabled)
                 }
-            val completion = presentation?.completion?.takeIf { activity == null }
+            val completion = incomingTimeline.status as? ConversationCompletion
             val candidate = completion?.takeIf {
                 it.followupKey != null && onFollowup != null && shareVisit == null
             }
@@ -417,23 +400,12 @@ fun ConversationRoute(
                 val suggested = followupResult?.followup?.prompt
                 // Output can still list a run the transcript has finished; only a run shown as
                 // working takes the Send slot.
-                val stoppable = controls.takeIf { execution == HistoryExecution.Running }
+                val stoppable = controls.takeIf { summarizeRun != null }
                 SideEffect { runControlHost.publish(stoppable, suggested) }
                 DisposableEffect(runControlHost) {
                     onDispose { runControlHost.publish(null, null) }
                 }
             }
-            val saved = transcript?.savedConversation?.takeIf { it.content === presentation }
-            val incomingTimeline =
-                saved?.timeline
-                    ?: rememberConversationTimeline(
-                        content = content,
-                        activity = activity,
-                        activeMessage = activeMessage,
-                        replying = replying,
-                        completion = completion,
-                        summarizeRun = summarizeRun,
-                    )
             val linkTarget = linkPosition?.destination
             val opening =
                 rememberConversationOpening(
@@ -510,9 +482,7 @@ fun ConversationRoute(
                         originalSharePosition = null
                     }
                 }
-                val runningRows =
-                    if (execution == HistoryExecution.Running) setOf(TimelineActivity)
-                    else emptySet()
+                val runningRows = if (summarizeRun != null) setOf(TimelineActivity) else emptySet()
                 val runningFrame = rememberRunningWaveFrame(position, runningRows)
                 val scope = rememberCoroutineScope()
                 var initialReadingPosition by
@@ -644,14 +614,9 @@ fun ConversationRoute(
                         ?.terminatedRunIds
                         ?.takeIf { usageStore != null && remoteAccessVerified && !missing }
                         .orEmpty()
-                val usageAnchors =
-                    rememberRunUsageAnchors(
-                        visibleTimeline = visibleTimeline,
-                        terminatedRuns = terminatedRuns,
-                        shareSelectionActive = shareSelectionActive,
-                        saved = saved,
-                    )
-                val latestUsageAnchors by rememberUpdatedState(usageAnchors)
+                val usageRows = visibleTimeline.structuralTimeline() as? ConversationTimeline
+                val latestUsageRows by rememberUpdatedState(usageRows)
+                val latestTerminatedRuns by rememberUpdatedState(terminatedRuns)
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 LaunchedWhileInteractive(
                     usageStore,
@@ -667,10 +632,16 @@ fun ConversationRoute(
                         val viewport = Any()
                         try {
                             snapshotFlow {
-                                if (latestUsageAnchors.isEmpty()) emptyList()
+                                val rows = latestUsageRows
+                                if (rows == null || latestTerminatedRuns.isEmpty()) emptyList()
                                 else
-                                    position.layoutInfo.visibleItemsInfo.mapNotNull {
-                                        latestUsageAnchors[it.key]
+                                    position.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                                        // TimelineEnd precedes the rows. Layout can still report
+                                        // the previous keys until the next measurement.
+                                        val row = rows.getOrNull(item.index - 1)
+                                        if (row != null && row.key == item.key)
+                                            rows.usageRunId(row, latestTerminatedRuns)
+                                        else null
                                     }
                             }
                                 .collect { usageStore.show(threadId, viewport, it) }
@@ -695,7 +666,8 @@ fun ConversationRoute(
                 val baseTurnActionsFor: (ConversationTimelineRow) -> ResolvedTurnActions? =
                     remember(
                         transcript,
-                        usageAnchors,
+                        terminatedRuns,
+                        usageRows,
                         debugRunLinksEnabled,
                         shareSelectionActive,
                         canShareReply,
@@ -707,7 +679,7 @@ fun ConversationRoute(
                             resolveTurnActions(
                                 row = row,
                                 transcript = transcript,
-                                usageAnchors = usageAnchors,
+                                usageRunId = usageRows?.usageRunId(row, terminatedRuns),
                                 debugRunLinksEnabled = debugRunLinksEnabled,
                                 shareSelectionActive = shareSelectionActive,
                                 canShareReply = canShareReply,
@@ -1838,85 +1810,81 @@ fun ConversationRoute(
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
 
-class ConversationTimelineLayout(
-    val rows: List<ConversationTimelineRow>,
-    val completionIndex: Int,
-    val activityIndex: Int,
-)
+/** A reversed view of the messages with at most one activity or completion row. */
+internal class ConversationTimeline(
+    private val messages: List<ConversationMessage>,
+    val status: ConversationTimelineRow?,
+    private val position: Int,
+    val base: ConversationTimeline? = null,
+) : AbstractList<ConversationTimelineRow>(), RandomAccess {
+    override val size = messages.size + if (status == null) 0 else 1
 
-internal fun conversationTimelineLayout(
-    content: List<ConversationMessage>,
-    @StringRes activity: Int?,
-    activeMessageKey: String?,
-    replying: Boolean,
-    completion: ConversationCompletion?,
-    summarizeRun: String?,
-): ConversationTimelineLayout {
-    val messages = content.asReversed()
-    var completionIndex = -1
-    var activityIndex = -1
-    val capacity =
-        messages.size + (if (completion != null) 1 else 0) + (if (activity != null) 1 else 0)
-    val rows =
-        buildList(capacity) {
-            addAll(messages)
-            if (completion != null) {
-                completionIndex =
-                    messages.indexOfFirst { it.key == completion.anchorKey }.coerceAtLeast(0)
-                add(completionIndex, completion)
-            }
-            if (activity != null) {
-                // Reverse layout places the status below its owning message.
-                val anchorIndex = indexOfFirst { row ->
-                    row is ConversationMessage &&
-                        (row.key == activeMessageKey ||
-                            (summarizeRun != null &&
-                                row.message.runId == summarizeRun &&
-                                row.message.isTurnFeedback()))
-                }
-                val anchor = getOrNull(anchorIndex) as? ConversationMessage
-                val activityRow =
-                    ConversationActivityRow(
-                        activity,
-                        showHeader = !replying && anchor?.feedbackHeaderPhase == null,
-                        summarizeRun,
-                    )
-                activityIndex = anchorIndex.coerceAtLeast(0)
-                add(activityIndex, activityRow)
-            }
+    override fun get(index: Int): ConversationTimelineRow =
+        when {
+            status == null || index < position -> messages[messages.lastIndex - index]
+            index == position -> status
+            else -> messages[messages.size - index]
         }
-    return ConversationTimelineLayout(rows, completionIndex, activityIndex)
+
+    fun usageRunId(row: ConversationTimelineRow, terminatedRuns: Set<String>): String? {
+        val run = row.turnActions?.takeIf { it.usageAnchor }?.runId ?: return null
+        // An empty final turn owns usage only while its completion is actually displayed.
+        if (
+            row is ConversationMessage &&
+                status is ConversationCompletion &&
+                status.turnActions?.runId == run
+        )
+            return null
+        return run.takeIf { it in terminatedRuns }
+    }
+
+    fun withText(updated: List<ConversationMessage>) =
+        ConversationTimeline(updated, status, position, this)
+
+    override fun equals(other: Any?): Boolean =
+        if (other is ConversationTimeline && base != null && base === other.base)
+            messages == other.messages
+        else super.equals(other)
+
+    override fun hashCode() = super.hashCode()
 }
 
-fun conversationTimeline(
+internal fun conversationTimeline(
     content: List<ConversationMessage>,
-    @StringRes activity: Int?,
-    activeMessage: ConversationMessage?,
-    replying: Boolean,
-    completion: ConversationCompletion?,
     summarizeRun: String?,
-): List<ConversationTimelineRow> =
-    conversationTimelineLayout(
-            content = content,
-            activity = activity,
-            activeMessageKey = activeMessage?.key,
-            replying = replying,
-            completion = completion,
-            summarizeRun = summarizeRun,
-        )
-        .rows
-
-/** The timeline is newest first, including any status or completion row at the end of a turn. */
-fun runUsageAnchors(
-    timeline: List<ConversationTimelineRow>,
-    terminatedRuns: Set<String>,
-): Map<Any, String> = buildMap {
-    val anchored = hashSetOf<String>()
-    for (row in timeline) {
-        if (row is ConversationActivityRow) continue
-        val run = row.turnActions?.runId ?: continue
-        if (run in terminatedRuns && anchored.add(run)) put(row.key, run)
+    queuedPosition: Int?,
+    completion: ConversationCompletion?,
+): ConversationTimeline {
+    val messages = content.asReversed()
+    if (summarizeRun != null) {
+        val active = messages.firstOrNull { row ->
+            row.message.isUnclaimedPrompt() ||
+                (row.message.runId == summarizeRun &&
+                    (row.message.isOutputReply() || row.message.role == HistoryRole.User))
+        }
+        // Feedback arriving after the reply can own the status without adding another header.
+        val index = messages.indexOfFirst { row ->
+            row.key == active?.key ||
+                (row.message.runId == summarizeRun && row.message.isTurnFeedback())
+        }
+        val activity =
+            ConversationActivityRow(
+                R.string.conversation_processing,
+                showHeader =
+                    active?.message?.isOutputReply() != true &&
+                        messages.getOrNull(index)?.feedbackHeaderPhase == null,
+                summarizeRun,
+            )
+        return ConversationTimeline(content, activity, index.coerceAtLeast(0))
     }
+    if (queuedPosition != null) {
+        val queued = ConversationActivityRow(R.string.conversation_run_queued, true, null)
+        return ConversationTimeline(content, queued, queuedPosition)
+    }
+    val index =
+        if (completion?.anchorKey == null) 0
+        else messages.indexOfFirst { it.key == completion.anchorKey }.coerceAtLeast(0)
+    return ConversationTimeline(content, completion, index)
 }
 
 /** iOS marks the avatar of the newest answer; a prompt after it leaves none to animate. */

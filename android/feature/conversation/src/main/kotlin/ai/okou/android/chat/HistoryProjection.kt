@@ -174,10 +174,13 @@ data class HistoryTranscript(
     val responseRunIds: Set<String> = emptySet(),
     val latestAssistantFailure: AssistantFailure? = null,
 ) {
-    // Only the display owner prepares rows. Recovery and failure queries also project history.
-    internal val savedConversation by lazy {
-        if (liveRunIds.isEmpty() && pendingInputIds.isEmpty()) SavedConversation(this) else null
+    // Failed and stopped runs can still have unsaved text. A completion settles all their blocks.
+    internal val completedRunIds by lazy {
+        messages.mapNotNullTo(hashSetOf()) { if (it.status == "run.completed") it.runId else null }
     }
+
+    // Only the display owner prepares rows. Recovery and failure queries also project history.
+    internal val savedConversation by lazy { SavedConversation(this) }
 
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
