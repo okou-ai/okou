@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { queryFastControl } from "../../okou-page/__tests__/chat-message-experience-test-helpers.ts";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -73,6 +73,58 @@ test.each(["private", "public"] as const)(
     expect(clipboard.writes).toStrictEqual([stable]);
   },
 );
+
+test("An artifact:changed refresh keeps the website preview and open Share popover mounted while reloading", async () => {
+  let detailReads = 0;
+  let previewReads = 0;
+  const detailStarted = context.mocks.deferred<void>();
+  const releaseDetail = context.mocks.deferred<void>();
+  const previewStarted = context.mocks.deferred<void>();
+  const releasePreview = context.mocks.deferred<void>();
+  const { artifactId, dialog, menu } = await openSharing(context, {
+    audience: "private",
+    beforeDetailRead: async () => {
+      detailReads += 1;
+      if (detailReads === 2) {
+        detailStarted.resolve();
+        await releaseDetail.promise;
+      }
+    },
+    beforePreviewRead: async () => {
+      previewReads += 1;
+      if (previewReads === 2) {
+        previewStarted.resolve();
+        await releasePreview.promise;
+      }
+    },
+  });
+  await preview(temporary);
+  const frame = document.querySelector("iframe");
+  expect(frame).not.toBeNull();
+
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId });
+  });
+  await detailStarted.promise;
+  expect(document.querySelector("iframe")).toBe(frame);
+  expect(dialog).toBeInTheDocument();
+  expect(
+    menu.getByRole("combobox", { name: "Who can access" }),
+  ).toHaveTextContent(privateChoice);
+
+  releaseDetail.resolve();
+  await previewStarted.promise;
+  expect(document.querySelector("iframe")).toBe(frame);
+  expect(dialog).toBeInTheDocument();
+  expect(
+    menu.getByRole("combobox", { name: "Who can access" }),
+  ).toHaveTextContent(privateChoice);
+
+  releasePreview.resolve();
+  await preview(temporary);
+  expect(document.querySelector("iframe")).toBe(frame);
+  expect(dialog).toBeInTheDocument();
+});
 
 test("Share stays visible and disabled until the private audience is known", async () => {
   const release = context.mocks.deferred<void>();
