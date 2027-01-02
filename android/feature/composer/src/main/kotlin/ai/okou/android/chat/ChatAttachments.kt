@@ -283,7 +283,7 @@ internal suspend fun ContentResolver.resolveAttachmentMetadata(
         context.ensureActive()
         rawType =
             try {
-                source.clip?.previousType ?: IntakeProbe.type(this, uri)
+                getType(uri)
             } catch (error: IllegalArgumentException) {
                 if (source.clip != null) return null
                 throw error
@@ -298,17 +298,7 @@ internal suspend fun ContentResolver.resolveAttachmentMetadata(
             resolvedType = streams?.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
         context.ensureActive()
-        IntakeProbe.span("query") {
-                IntakeProbe.queries.incrementAndGet()
-                if (IntakeProbe.mode == "fail") throw SecurityException("fixture permission loss")
-                query(
-                    uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                    null,
-                    null,
-                    null,
-                )
-            }
+        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
             ?.use { cursor ->
                 context.ensureActive()
                 if (cursor.moveToFirst()) {
@@ -369,21 +359,11 @@ internal suspend fun ContentResolver.resolveAttachmentMetadata(
 internal suspend fun ContentResolver.stageChatAttachment(
     metadata: ResolvedAttachmentMetadata,
     file: File,
-): DraftChatAttachment {
-    if (IntakeProbe.separateStages) {
-        val size =
-            withContext(Dispatchers.IO) {
-                IntakeProbe.span("copy") { copyChatAttachment(metadata.source.uri, file) }
-            }
-        return withContext(Dispatchers.IO) {
-            finalizeStagedAttachment(metadata.attachment, file, size, metadata.sniffStagedImage)
-        }
-    }
-    return withContext(Dispatchers.IO) {
-        val size = IntakeProbe.span("copy") { copyChatAttachment(metadata.source.uri, file) }
+): DraftChatAttachment =
+    withContext(Dispatchers.IO) {
+        val size = copyChatAttachment(metadata.source.uri, file)
         finalizeStagedAttachment(metadata.attachment, file, size, metadata.sniffStagedImage)
     }
-}
 
 private suspend fun ContentResolver.copyChatAttachment(uri: Uri, file: File): Long {
     val directory = checkNotNull(file.parentFile)
