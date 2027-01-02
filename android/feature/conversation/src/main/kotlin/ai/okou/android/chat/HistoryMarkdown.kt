@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -353,6 +354,9 @@ class ReplyMarkdownCache(
     // Only the opening, row and follow-up effects on Main coordinate pending parses.
     private val pending = mutableMapOf<Key, CompletableDeferred<ReplyMarkdown?>>()
 
+    internal fun pendingLayout(key: Key): Deferred<ReplyMarkdown?>? =
+        pending[key]?.takeIf { retainedChars(key) != null }
+
     internal fun canPrepare(key: Key, alongside: Key?): Boolean {
         val chars = retainedChars(key) ?: return false
         // Joining a running parse needs no extra cache slot. The opening keeps its own layout.
@@ -571,7 +575,26 @@ private fun List<HistoryBlock>.hasMarkdownTime() = any {
 internal class OpeningReply(
     private var answer: PreparedBody? = null,
     private var step: PreparedBody? = null,
+    private val deferredStep: ReplyMarkdownCache.Key? = null,
 ) {
+    // Options can start formatting a short step after the answer appears, even between
+    // requesting expansion and composing the steps. Capture the layout before its siblings.
+    @Composable
+    fun forDisclosure(messageId: String?): OpeningReply? {
+        val target = deferredStep?.takeIf { it.messageId == messageId } ?: return this
+        val cache = LocalReplyMarkdownCache.current ?: return this
+        val pending = remember(cache, target) { cache.pendingLayout(target) }
+        if (pending == null) {
+            return remember(cache, target) { target.withLayout(cache.get(target)) }
+        }
+        var opening by remember(pending) { mutableStateOf<OpeningReply?>(null) }
+        LaunchedEffect(pending) { opening = target.withLayout(pending.await()) }
+        return opening
+    }
+
+    private fun ReplyMarkdownCache.Key.withLayout(layout: ReplyMarkdown?): OpeningReply =
+        if (layout == null) Immediate else OpeningReply(step = PreparedBody(this, layout))
+
     @Composable
     fun layout(input: ReplyMarkdownCache.Key, cache: ReplyMarkdownCache?): ReplyMarkdown? {
         val body =
@@ -624,8 +647,10 @@ internal fun rememberOpeningReply(
     val answerBody = cache.rememberPreparedBody(answer, rendering)
     val step = target?.let { cache.rememberPreparedBody(it, rendering, alongside = answer) }
     if (answerBody?.waiting == true || step?.waiting == true) return null
-    if (answerBody == null && step == null) return OpeningReply.Immediate
-    return remember(answerBody, step) { OpeningReply(answerBody, step) }
+    if (answerBody == null && target == null) return OpeningReply.Immediate
+    return remember(answerBody, step, target) {
+        OpeningReply(answerBody, step, deferredStep = target.takeIf { step == null })
+    }
 }
 
 @Composable

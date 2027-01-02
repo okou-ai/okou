@@ -172,14 +172,24 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
-    fun aShortOpeningReplyReusesTheOptionsCheckStartedBeforeItsPositionArrives() {
+    fun aShortOpeningReplyReusesTheOptionsCheckStartedBeforeItsPositionArrives() =
+        openShortReplyWhileCheckingOptions(folded = false)
+
+    @Test
+    fun aLinkedStepReusesAnOptionsCheckStartedAfterTheAnswerAppears() =
+        openShortReplyWhileCheckingOptions(folded = true)
+
+    private fun openShortReplyWhileCheckingOptions(folded: Boolean) {
         val position = CompletableDeferred<ConversationAnchor?>()
         val cache =
             object : ConversationHistoryCache by FakeConversationHistoryCache() {
                 override suspend fun loadReadingAnchor(threadId: String) = position.await()
             }
+        val target = if (folded) ConversationFindTarget(eventId(2), "0") else null
+        val link = target?.let { ConversationLinkPosition(destination = it) }
+        val finish = if (folded) 4 else 3
         val events =
-            listOf(
+            listOfNotNull(
                 testHistoryEvent(
                     eventId(1),
                     1,
@@ -191,7 +201,15 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     2,
                     payload = """{"content":"[Guide](https://example.org/options)\n\nDone."}""",
                 ),
-                testHistoryEvent(eventId(3), 3, type = "run.completed", payload = "null"),
+                if (folded)
+                    testHistoryEvent(eventId(3), 3, payload = """{"content":"Short answer"}""")
+                else null,
+                testHistoryEvent(
+                    eventId(finish),
+                    finish.toLong(),
+                    type = "run.completed",
+                    payload = "null",
+                ),
             )
         val suggestion = ConversationFollowup("Read more", ConversationFollowupKind.Talk)
         val model =
@@ -212,6 +230,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                         CHAT_PERSONAL,
                         EmptyConversationThreadState,
                         runControlHost = bridge,
+                        linkPosition = link,
                         onLink = { _, _ -> },
                         onFollowup = {},
                         externalActions = actions,
@@ -219,9 +238,14 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 }
             }
             compose.waitUntil("Options check to start", 5_000) { actions.entered.isCompleted }
+            if (folded) awaitLabel("Short answer").assertIsDisplayed()
             onIdle { position.complete(null) }
             waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
-            desc(str(R.string.history_loading)).assertIsDisplayed()
+            if (target == null) desc(str(R.string.history_loading)).assertIsDisplayed()
+            else {
+                text("Short answer").assertIsDisplayed()
+                onIdle { assertFalse(target.positioned) }
+            }
             text("Done.").assertDoesNotExist()
             onIdle { assertNull(bridge.followup) }
         } finally {
@@ -229,6 +253,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             actions.release.countDown()
         }
         awaitLabel("Done.").assertIsDisplayed()
+        if (target != null) waitIdle { target.positioned }
+        assertEquals(1, actions.classifications.get())
         waitIdle { bridge.followup == suggestion.prompt }
     }
 
