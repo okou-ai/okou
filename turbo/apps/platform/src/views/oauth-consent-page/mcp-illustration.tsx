@@ -69,17 +69,17 @@ export function McpIllustration({
   const { t } = useTranslation();
 
   return (
-    <figure className="relative flex min-w-0 flex-col gap-2 pt-2 pb-0.5 @sm:px-2">
+    <figure className="relative flex min-w-0 flex-col gap-2.5 rounded-xl bg-muted px-2 py-7 dark:bg-nested-fill @sm:px-6 @sm:py-9">
       <div className="relative grid grid-cols-3 items-center justify-items-center">
         <svg
-          viewBox="0 0 540 36"
+          viewBox="0 0 540 44"
           fill="none"
           aria-hidden="true"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-x-0 top-1.5 h-9 w-full text-muted-foreground/45"
+          className="pointer-events-none absolute inset-0 h-11 w-full text-muted-foreground/45"
         >
           <path
-            d="M 122 19 Q 186 8, 240 16"
+            d="M 126 25 Q 180 11, 234 25"
             stroke="currentColor"
             strokeWidth={2}
             strokeDasharray="0.5 7.5"
@@ -87,7 +87,7 @@ export function McpIllustration({
             vectorEffect="non-scaling-stroke"
           />
           <path
-            d="M 300 16 Q 354 24, 414 17"
+            d="M 306 25 Q 360 11, 414 25"
             stroke="currentColor"
             strokeWidth={2}
             strokeDasharray="0.5 7.5"
@@ -118,7 +118,7 @@ export function McpIllustration({
           </div>
         </div>
 
-        <div className={cn(NODE_CIRCLE_CLASS, "relative z-10 -translate-y-1")}>
+        <div className={cn(NODE_CIRCLE_CLASS, "relative z-10")}>
           <OkouLogomark className="size-5 text-primary" />
         </div>
 
