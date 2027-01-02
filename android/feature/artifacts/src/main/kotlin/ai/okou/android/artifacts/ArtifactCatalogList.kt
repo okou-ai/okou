@@ -95,17 +95,17 @@ private fun ArtifactPage.whileComposing(latest: ArtifactPage): ArtifactPage {
 }
 
 /** Keep just the last window's local day lookups. Rows always come from the current page. */
-private class ArtifactDays(dates: LocalActivityDates) {
+private class ArtifactDays(dates: LocalActivityDates, private val favorites: Boolean) {
     private class Entry(val time: Long, val day: LocalCalendarDay)
 
     private val dayOf = dates.dayLookup()
     private var previous: List<Entry> = emptyList()
 
-    fun group(items: List<ArtifactItem>): Map<LocalCalendarDay, List<ArtifactItem>> {
+    fun group(items: List<ArtifactItem>): Map<LocalCalendarDay?, List<ArtifactItem>> {
         val next = ArrayList<Entry>(items.size)
         var index = 0
         val groups = items.groupBy { item ->
-            val time = item.listedAt
+            val time = if (favorites) item.favoritedAt ?: return@groupBy null else item.listedAt
             // Both windows are newest first. Even if a held row moves, only exact times hit.
             while (index < previous.size && previous[index].time > time) index++
             val entry =
@@ -194,7 +194,10 @@ fun ArtifactCatalogBody(
     val groups =
         if (page == null || page.items.isEmpty()) emptyMap()
         else {
-            val days = remember(model, query, localDates) { ArtifactDays(localDates) }
+            val days =
+                remember(model, query, localDates) {
+                    ArtifactDays(localDates, filter == ArtifactFilter.Favorites)
+                }
             remember(days, page.items) { days.group(page.items) }
         }
     val rowFocus = remember { FocusRequester() }
@@ -296,13 +299,14 @@ fun ArtifactCatalogBody(
                         reading == ArtifactCatalogRead.More &&
                         groups.isNotEmpty()
                 groups.entries.forEachIndexed { index, (day, rows) ->
-                    item(key = "artifact_day_${day.julianDay}") {
-                        WorkspaceSearchGroupHeading(
-                            localDates.dayLabel(day),
-                            Modifier.padding(horizontal = 16.dp),
-                            topPadding = if (index == 0) 8.dp else 12.dp,
-                        )
-                    }
+                    if (day != null)
+                        item(key = "artifact_day_${day.julianDay}") {
+                            WorkspaceSearchGroupHeading(
+                                localDates.dayLabel(day),
+                                Modifier.padding(horizontal = 16.dp),
+                                topPadding = if (index == 0) 8.dp else 12.dp,
+                            )
+                        }
                     val segmentCount =
                         rows.size + if (loadingMoreInLastGroup && index == groups.size - 1) 1 else 0
                     itemsIndexed(rows, key = { _, it -> it.id }) { rowIndex, item ->
@@ -323,7 +327,7 @@ fun ArtifactCatalogBody(
                             )
                         ArtifactRow(
                             item = item,
-                            date = localDates.clockTime(item.listedAt),
+                            date = if (day != null) localDates.clockTime(item.listedAt) else null,
                             selected = item.id == selectedId,
                             model = model,
                             segmented = SegmentedRowPosition(rowIndex, segmentCount),
@@ -375,14 +379,14 @@ fun ArtifactCatalogBody(
     }
 }
 
-private fun Map<LocalCalendarDay, List<ArtifactItem>>.returnRow(
+private fun Map<LocalCalendarDay?, List<ArtifactItem>>.returnRow(
     openingKey: String,
     openingIndex: Int?,
 ): RowPosition? {
     var firstRowIndex = 0
     var nearest: RowPosition? = null
-    for (rows in values) {
-        firstRowIndex++
+    for ((day, rows) in this) {
+        if (day != null) firstRowIndex++
         val index = rows.indexOfFirst { it.id == openingKey }
         if (index >= 0) return RowPosition(openingKey, firstRowIndex + index)
         if (openingIndex != null) {
@@ -410,7 +414,7 @@ fun rememberArtifactCatalogSkeleton(
 @Composable
 internal fun ArtifactRow(
     item: ArtifactItem,
-    date: String,
+    date: String?,
     selected: Boolean,
     model: ArtifactCatalogModel?,
     segmented: SegmentedRowPosition,
@@ -450,13 +454,8 @@ internal fun ArtifactRow(
         modifier = modifier.testTag("artifact_row"),
         leadingContent = media,
         supportingContent = {
-            Text(
-                stringResource(
-                    UiR.string.okou_metadata,
-                    stringResource(item.kind.label()),
-                    date,
-                ),
-            )
+            val kind = stringResource(item.kind.label())
+            Text(if (date == null) kind else stringResource(UiR.string.okou_metadata, kind, date))
         },
         trailingContent = menu,
     ) {

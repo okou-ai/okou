@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.artifacts.ArtifactQuery as Query
@@ -389,7 +388,7 @@ class ArtifactCatalogKeyedObservationTest {
 
         // A checkpoint without favorite data cannot serve the next page.
         api.artifacts.installDirectory(
-            ArtifactSyncPage("me", "org", true, 1, false, emptyList(), emptyList()),
+            ArtifactCheckpoint("me", "org", 1, emptyList()),
         ) {
             true
         }
