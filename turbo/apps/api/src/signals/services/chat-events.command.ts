@@ -5,7 +5,6 @@ import {
   chatThreadMutation,
   type ThreadListEvent,
 } from "@okouai/db/operations/chat-thread-mutation";
-import { sandboxNodeSources } from "./run-execution-defaults";
 import {
   workflowTaskSourceEventId,
   workflowTaskQueuedEventInsert,
@@ -445,7 +444,7 @@ const resolveChatRunSourceById$ = command(
       auth.tokenType === "agent" &&
       auth.capabilities.includes("sandbox-node:publish") &&
       source.triggerSource !== null &&
-      sandboxNodeSources.includes(source.triggerSource);
+      source.triggerSource !== "proactive";
     return { annotation, nodeAccess, autonomyBudget: source.autonomyBudget };
   },
 );

@@ -224,10 +224,10 @@ routes or relay credentials. Thread clients repeat the original Sandbox dial
 request and check the Thread, Run and endpoint before sending
 `reauth` on the existing connection.
 
-| Service       | Operations                                                                                                           | Example stream header                                                   |
-| ------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Service       | Operations                                                                                         | Example stream header                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome`, `agent-pty` | `{"target":"svc:control","operation":"fs"}`                             |
-| `svc:network` | `tcp`                                                                                                                | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+| `svc:network` | `tcp`                                                                                              | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 An external Agent starts with a local verifier and sends its SHA-256
 challenge to `remote_connect`. MCP returns an opaque permit bound to the
@@ -1657,7 +1657,7 @@ and output. Local machine access is not a credential isolation boundary.
 
 ## Sandbox nodes
 
-For interactive Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
+For eligible Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
 its stdin and process handle. CLI exit or cancellation closes the pipe.
 The Guest immediately prepares the Run result and either reports it through
 `/complete` or stages it for the Runner. In parallel, the Sandbox node
@@ -1682,7 +1682,7 @@ stream sockets. After reaping the child, the Guest removes that directory
 and any remaining Run socket, including after a crash or forced exit.
 A fresh instance and socket are created for every eligible Run, including reuse
 of a warm Guest.
-Proactive Runs and scheduled or event-driven automations receive no node
+Proactive Runs receive no node
 capabilities and start no Sandbox node. For an agent-initiated prompt, the API
 records the verified source Run's eligibility with the queue entry. A child
 without a positive record receives no node capabilities, including when an

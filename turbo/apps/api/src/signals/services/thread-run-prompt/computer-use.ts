@@ -16,10 +16,10 @@ export function createComputerUsePrompt(
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
     const event = await get(event$);
-    const automation =
-      event?.contextType === "automation" || event?.contextType === "proactive";
     let computerUseContext =
-      event && !automation ? COMPUTER_USE_INSTRUCTION : "";
+      event && event.contextType !== "proactive"
+        ? COMPUTER_USE_INSTRUCTION
+        : "";
     if (
       computerUseContext &&
       isFeatureEnabled(
