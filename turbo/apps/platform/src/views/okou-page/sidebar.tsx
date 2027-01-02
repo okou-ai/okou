@@ -50,6 +50,7 @@ import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { Link } from "../router/link.tsx";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { AccountDropdown } from "./sidebar-account.tsx";
+import { SidebarMcpEntry } from "./connect-mcp-dialog.tsx";
 import {
   ChatThreadDialogs,
   ChatThreadsListMenu,
@@ -195,7 +196,14 @@ export function AccountDropdownContainer({
     <AccountDropdown
       onAccountAction={onAccountAction}
       expanded={expanded}
-      afterAccount={expanded && <MacUpdateReminder inline />}
+      afterAccount={
+        expanded && (
+          <>
+            <MacUpdateReminder inline />
+            <SidebarMcpEntry />
+          </>
+        )
+      }
       showSubscriptionEntry
       showKeyboardShortcuts
     />

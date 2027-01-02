@@ -4534,6 +4534,47 @@
       "viewMode": "Table view"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "Add to ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "Paste the setup prompt into Antigravity. It connects Okou MCP and walks you through sign-in.",
+        "tab": "Antigravity",
+        "title": "Add Okou to Antigravity"
+      },
+      "chatgpt": {
+        "description": "Opens the official Okou plugin in ChatGPT. Sign in with your Okou account to approve access.",
+        "tab": "ChatGPT",
+        "title": "Add Okou to ChatGPT"
+      },
+      "claude": {
+        "description": "Paste the setup prompt into Claude Code or Claude. It adds Okou MCP and walks you through sign-in.",
+        "tab": "Claude",
+        "title": "Add Okou to Claude"
+      },
+      "codex": {
+        "description": "Paste the setup prompt into Codex. It adds Okou MCP and walks you through sign-in.",
+        "tab": "Codex",
+        "title": "Add Okou to Codex"
+      },
+      "other": {
+        "description": "Paste the setup prompt into Cursor or any MCP agent. It configures https://okou.ai/mcp for you.",
+        "tab": "Other agents",
+        "title": "Add Okou to any AI agent"
+      }
+    },
+    "clientsLabel": "AI agents",
+    "copied": "Copied",
+    "copyError": "Could not copy to clipboard.",
+    "copyPrompt": "Copy setup prompt",
+    "copyUrl": "Copy MCP URL",
+    "description": "Use one MCP URL to reach your computers, local agents, 6,000+ apps, and Okou Cloud.",
+    "readDocs": "Read the docs",
+    "title": "Connect any AI agent",
+    "trigger": "MCP",
+    "triggerAriaLabel": "Connect MCP",
+    "videoLabel": "Okou MCP demo video"
+  },
   "myOkou": {
     "conflict": "Your saved instructions changed elsewhere. Your draft is kept here. Review or copy it before reloading the latest saved instructions.",
     "discard": "Discard",

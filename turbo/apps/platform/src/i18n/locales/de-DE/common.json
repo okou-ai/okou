@@ -4534,6 +4534,47 @@
       "viewMode": "Tabellenansicht"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "Zu ChatGPT hinzufügen",
+    "clients": {
+      "antigravity": {
+        "description": "Füge den Setup-Prompt in Antigravity ein. Er verbindet Okou MCP und führt durch die Anmeldung.",
+        "tab": "Antigravity",
+        "title": "Okou zu Antigravity hinzufügen"
+      },
+      "chatgpt": {
+        "description": "Öffnet das offizielle Okou-Plugin in ChatGPT. Melde dich mit deinem Okou-Konto an, um den Zugriff freizugeben.",
+        "tab": "ChatGPT",
+        "title": "Okou zu ChatGPT hinzufügen"
+      },
+      "claude": {
+        "description": "Füge den Setup-Prompt in Claude Code oder Claude ein. Er fügt Okou MCP hinzu und führt durch die Anmeldung.",
+        "tab": "Claude",
+        "title": "Okou zu Claude hinzufügen"
+      },
+      "codex": {
+        "description": "Füge den Setup-Prompt in Codex ein. Er fügt Okou MCP hinzu und führt durch die Anmeldung.",
+        "tab": "Codex",
+        "title": "Okou zu Codex hinzufügen"
+      },
+      "other": {
+        "description": "Füge den Setup-Prompt in Cursor oder einen beliebigen MCP-Agenten ein. Er richtet https://okou.ai/mcp für dich ein.",
+        "tab": "Andere Agenten",
+        "title": "Okou zu jedem KI-Agenten hinzufügen"
+      }
+    },
+    "clientsLabel": "KI-Agenten",
+    "copied": "Kopiert",
+    "copyError": "Konnte nicht in die Zwischenablage kopiert werden.",
+    "copyPrompt": "Setup-Prompt kopieren",
+    "copyUrl": "MCP-URL kopieren",
+    "description": "Nutze eine MCP-URL für deine Computer, lokalen Agenten, über 6.000 Apps und Okou Cloud.",
+    "readDocs": "Dokumentation",
+    "title": "Beliebigen KI-Agenten verbinden",
+    "trigger": "MCP",
+    "triggerAriaLabel": "MCP verbinden",
+    "videoLabel": "Okou-MCP-Demovideo"
+  },
   "myOkou": {
     "conflict": "Deine gespeicherten Anweisungen wurden anderswo geändert. Dein Entwurf bleibt erhalten. Prüfe oder kopiere ihn, bevor du die gespeicherten Anweisungen neu lädst.",
     "discard": "Verwerfen",

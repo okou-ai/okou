@@ -822,16 +822,17 @@ test("The single sidebar keeps the subscription ring beside the user and billing
     },
   });
   const user = await action("Robin");
+  const mcp = await action("Connect MCP");
   const footer = user.closest("footer");
   if (!footer) {
     throw new Error("Expected sidebar footer");
   }
   await started.promise;
-  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user]);
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user, mcp]);
 
   release.resolve();
   const ring = await action(ordinary);
-  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user, ring]);
+  expect(queryAllByRoleFast("button", footer)).toStrictEqual([user, mcp, ring]);
   expect(footer).toHaveTextContent("Robin");
   expect(footer).not.toHaveTextContent(/pro|credit/iu);
   const { panel } = await preview(ordinary);

@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  Give <b>Codex</b>, <b>Claude Code</b>, <b>Antigravity</b>, or any MCP client secure access to<br>
+  Give <b>ChatGPT</b>, <b>Codex</b>, <b>Claude Code</b>, <b>Antigravity</b>, or any MCP client secure access to<br>
   <b>your computers</b>, <b>6,000+ apps</b>, and <b>cloud computers</b> through a single URL: <code>https://okou.ai/mcp</code>.
 </p>
 
@@ -34,6 +34,14 @@
 
 ![Any Agent. One MCP. Connect everything. Okou MCP architecture connecting Codex, Claude Code, Antigravity, and any MCP client to your machines, 6,000+ apps, and cloud computers via https://okou.ai/mcp](.github/readme/mcp-architecture.png)
 
+<p align="center">
+  <a href="https://static.okou.io/platform/views/okou-page/assets/mcp/hero-demo-507346f61220.mp4">
+    <img src="https://static.okou.io/platform/views/okou-page/assets/mcp/hero-demo-poster-88d106dfbf31.png" alt="Watch the Okou MCP interactive walkthrough" width="760" />
+  </a>
+  <br>
+  <a href="https://static.okou.io/platform/views/okou-page/assets/mcp/hero-demo-507346f61220.mp4"><b>Watch the Okou MCP demo →</b></a>
+</p>
+
 ⭐ **Star us on GitHub. It motivates us a lot!** ⭐
 
 ---
@@ -41,6 +49,10 @@
 ## Quick Start
 
 Add Okou's single Streamable HTTP MCP endpoint (`https://okou.ai/mcp`) to your agent, then sign in with OAuth when prompted.
+
+### ChatGPT (Official Plugin)
+
+Open the [official Okou plugin in ChatGPT →](https://chatgpt.com/apps/okou/asdk_app_6ace0a42b1348191a565d8bb6a8d8ba7), click **Connect**, and sign in with your Okou account.
 
 ### Codex
 

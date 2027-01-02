@@ -4576,6 +4576,47 @@
       "viewMode": "Visualização da tabela"
     }
   },
+  "mcpConnect": {
+    "addToChatGpt": "Adicionar ao ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "Cole o prompt de configuração no Antigravity. Ele conecta o Okou MCP e guia você no login.",
+        "tab": "Antigravity",
+        "title": "Adicionar Okou ao Antigravity"
+      },
+      "chatgpt": {
+        "description": "Abre o plugin oficial do Okou no ChatGPT. Entre com sua conta Okou para aprovar o acesso.",
+        "tab": "ChatGPT",
+        "title": "Adicionar Okou ao ChatGPT"
+      },
+      "claude": {
+        "description": "Cole o prompt de configuração no Claude Code ou no Claude. Ele adiciona o Okou MCP e guia você no login.",
+        "tab": "Claude",
+        "title": "Adicionar Okou ao Claude"
+      },
+      "codex": {
+        "description": "Cole o prompt de configuração no Codex. Ele adiciona o Okou MCP e guia você no login.",
+        "tab": "Codex",
+        "title": "Adicionar Okou ao Codex"
+      },
+      "other": {
+        "description": "Cole o prompt de configuração no Cursor ou em qualquer agente MCP. Ele configura https://okou.ai/mcp para você.",
+        "tab": "Outros agentes",
+        "title": "Adicionar Okou a qualquer agente de IA"
+      }
+    },
+    "clientsLabel": "Agentes de IA",
+    "copied": "Copiado",
+    "copyError": "Não foi possível copiar para a área de transferência.",
+    "copyPrompt": "Copiar prompt de configuração",
+    "copyUrl": "Copiar URL do MCP",
+    "description": "Use uma única URL MCP para acessar seus computadores, agentes locais, mais de 6.000 apps e o Okou Cloud.",
+    "readDocs": "Ler a documentação",
+    "title": "Conecte qualquer agente de IA",
+    "trigger": "MCP",
+    "triggerAriaLabel": "Conectar MCP",
+    "videoLabel": "Vídeo de demonstração do Okou MCP"
+  },
   "myOkou": {
     "conflict": "Suas instruções salvas foram alteradas em outro lugar. Seu rascunho foi mantido. Revise ou copie antes de recarregar as instruções salvas.",
     "discard": "Descartar",
