@@ -150,6 +150,28 @@ function assertRoute(route: RouteRow): void {
   );
 }
 
+function assertStagedGrokRoutes(routes: readonly RouteRow[]): void {
+  const standard = ["low", "medium", "high"];
+  const extended = [...standard, "xhigh"];
+  for (const [model, efforts] of [
+    ["grok-4.7", extended],
+    ["grok-4.7-build-fast", extended],
+    ["grok-4.6", extended],
+    ["grok-4.5", standard],
+  ] as const) {
+    const matches = routes.filter((route) => {
+      return route.model === model;
+    });
+    const [route] = matches;
+    assert.ok(route && matches.length === 1, `${model}: expected one route`);
+    assert.equal(route.subscription_type, "grok", model);
+    assert.equal(route.upstream_model, model);
+    assert.equal(route.enabled, false, model);
+    assert.deepEqual(route.efforts, efforts, model);
+    assert.equal(route.default_effort, "high", model);
+  }
+}
+
 function assertRoutes(
   catalog: readonly CatalogRow[],
   routes: readonly RouteRow[],
@@ -236,6 +258,7 @@ export async function validateModelCatalogSeed(
        FROM model_routes`,
     );
     assertRoutes(catalog.rows, routes.rows);
+    assertStagedGrokRoutes(routes.rows);
 
     console.log("   ✅ Seeded model catalog and routes are consistent");
   } finally {
