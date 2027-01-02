@@ -250,7 +250,7 @@ class CaptureScenario {
             val shell = instrumentation.uiAutomation
             fun series(passes: String, prefix: String) {
                 runBlocking(AndroidUiDispatcher.Main) {
-                    frames(6)
+                    frames(20)
                     passes.forEachIndexed { pass, arm ->
                         val name = "$prefix$pass$arm"
                         runCase(name, "small", small, false)
@@ -285,8 +285,27 @@ class CaptureScenario {
             runBlocking(AndroidUiDispatcher.Main) {
                 middle.state.scrollToItem(0, page * 30)
                 frames(10)
+                Log.i("TableBench", "immediate jump " + middle.state.firstVisibleItemScrollOffset)
+                middle.state.requestScrollToItem(0, page * 30)
+                frames(10)
+                Log.i("TableBench", "saved jump " + middle.state.firstVisibleItemScrollOffset)
             }
             check(device.wait(Until.hasObject(By.text("Key")), 5000))
+            check(!middle.state.canScrollForward)
             ScreenCapture.takeScreenshot("start.png")
+            val steps = show(0)
+            runBlocking(AndroidUiDispatcher.Main) {
+                repeat(24) {
+                    withFrameNanos { steps.state.dispatchRawDelta(page * .78f) }
+                    frames(2)
+                }
+                Log.i("TableBench", "step to start " + steps.state.firstVisibleItemScrollOffset)
+                check(!steps.state.canScrollForward)
+                check(
+                    steps.state.firstVisibleItemScrollOffset ==
+                        middle.state.firstVisibleItemScrollOffset,
+                )
+            }
+            check(device.wait(Until.hasObject(By.text("Key")), 5000))
         }
 }
