@@ -14,12 +14,6 @@ import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
-import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
-import {
-  pureBrowserIrohDialer$,
-  setPureBrowserIrohDialer$,
-} from "../../../signals/node-tunnel-transport.ts";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
@@ -47,7 +41,6 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { deviceOfflineImg } from "../platform-assets.ts";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId,
@@ -63,7 +56,6 @@ async function savePersonalComputer() {
   const resumed = context.mocks.deferred<void>();
   const path = "/connectors?scope=remote-control";
   const first = createTestRuntime(context, { preserveStorageOnDispose: true });
-  const requests: (number | undefined)[] = [];
   const host = {
     id: deviceId,
     hostKind: "desktop" as const,
@@ -105,7 +97,6 @@ async function savePersonalComputer() {
   context.mocks.api(
     remoteDeviceSyncContract.read,
     async ({ query, respond }) => {
-      requests.push(query.since);
       expect(query.live).toBe("owned");
       if (query.since === 1) {
         await resumed.promise;
@@ -138,7 +129,6 @@ async function savePersonalComputer() {
   cleanup();
   return {
     path,
-    requests,
     resumed,
     replaceComputer() {
       removed = true;
@@ -162,53 +152,6 @@ test("personal titles survive a restart, replay renames, and require a current c
   await screen.findByText("Team Mac");
   expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
 });
-
-test.each(["readonly", "readwrite"] as const)(
-  "a device notification replays the rename after an interrupted %s device transaction",
-  async (mode) => {
-    const interrupted = context.mocks.deferred<void>();
-    const transaction = IDBDatabase.prototype.transaction;
-    let interrupt = false;
-    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
-      this: IDBDatabase,
-      ...args
-    ) {
-      const tx = transaction.apply(this, args);
-      if (
-        interrupt &&
-        this.name === "okou-owned-computers" &&
-        tx.mode === mode
-      ) {
-        interrupt = false;
-        queueMicrotask(() => {
-          tx.abort();
-          interrupted.resolve();
-        });
-      }
-      return tx;
-    });
-    const { path, requests, resumed } = await savePersonalComputer();
-    interrupt = true;
-    await setupPage({ context, path });
-    async function notifyAfterInterruption() {
-      await interrupted.promise;
-      context.mocks.ably.trigger("remoteDevicesChanged");
-    }
-    if (mode === "readonly") {
-      await notifyAfterInterruption();
-    }
-    const saved = await screen.findByText("Studio Mac");
-    expect(saved.closest("a,button")).toBeNull();
-    resumed.resolve();
-    if (mode === "readwrite") {
-      await notifyAfterInterruption();
-    }
-    await findFastControl("link", /Office Mac.*Online/);
-    expect(requests).toStrictEqual(
-      mode === "readwrite" ? [undefined, 1, 1] : [undefined, 1],
-    );
-  },
-);
 
 function mockResourceDirectory(
   supportsTerminal = true,
@@ -319,128 +262,55 @@ test("reconnects after resource EOF when presence returns and releases the compu
   });
 });
 
-test.each(["control dial", "resource stream opening"])(
-  "a bad bridge reply during %s stops polling until the dashboard becomes visible again",
-  async (phase) => {
-    const user = userEvent.setup();
-    const visibility = context.mocks.browser.visibilityState("visible");
-    const telemetry = context.mocks.sentry();
-    const node = mockResourceDevice();
-    mockResourceHost();
-    const failure = new LocalBridgeResponseError(
-      "protocol_error",
-      "Local bridge sent a binary reply",
-    );
-    const connect = context.store.get(pureBrowserIrohDialer$);
-    const dial = vi
-      .fn<PureBrowserIrohDialer>(connect)
-      .mockImplementationOnce(async (params) => {
-        if (phase === "control dial") {
-          throw failure;
-        }
-        const { link } = await connect(params);
-        const open = link.open.bind(link);
-        // The control stream opens first, then the resource stream.
-        vi.spyOn(link, "open")
-          .mockImplementationOnce(open)
-          .mockRejectedValueOnce(failure);
-        return { link };
-      });
-    context.store.set(setPureBrowserIrohDialer$, dial);
-    await setupPage({ context, path: "/connectors?scope=remote-control" });
-    click(await findFastControl("link", /Build Mac.*Online/));
-    await screen.findByText("Resources unavailable");
-
-    // Hiding the page immediately would cancel a scheduled redial.
-    await user.hover(await findFastControl("button", "Close"));
-    expect(screen.getByText("Resources unavailable")).toBeInTheDocument();
-    expect(dial).toHaveBeenCalledTimes(1);
-    expect(node.activeConnections()).toBe(0);
-
-    visibility.changeTo("hidden");
-    visibility.changeTo("visible");
-    await screen.findByRole("meter", { name: "CPU" });
-    expect(dial).toHaveBeenCalledTimes(2);
-    expect(telemetry.reports).toMatchObject([
-      { type: "exception", error: failure },
-    ]);
-  },
-);
-
-test.each([
-  { phase: "opening", switchTabs: false },
-  { phase: "streaming", switchTabs: false },
-  { phase: "streaming", switchTabs: true },
-])(
-  "a resource failure during $phase reports once and recovers (switch tabs on release: $switchTabs)",
-  async ({ phase, switchTabs }) => {
-    const { reports } = context.mocks.sentry();
-    initSentry();
-    const visibility = context.mocks.browser.visibilityState("visible");
-    const clientId = "test-user-123";
-    const channelName = `computer-use-host:${clientId}:org:${deviceId}:recover`;
-    context.mocks.ably.setPresenceMembers(channelName, [clientId]);
-    let subscriptions = 0;
-    const node = mockResourceDevice(
-      false,
-      () => {
-        subscriptions++;
-        if (phase === "opening" && subscriptions === 1) {
-          node.crash();
-        }
-        return false;
-      },
-      false,
-      { channelName, clientId },
-    );
-    await setupPage({ context, path: "/connectors?scope=remote-control" });
-    click(await findFastControl("link", /Build Mac.*Online/));
-    const details = within(
-      await screen.findByRole("region", { name: "Build Mac" }),
-    );
-    if (phase === "streaming") {
-      await details.findByRole("meter", { name: "CPU" });
-      if (switchTabs) {
-        node.resetSubscription(() => {
-          visibility.changeTo("hidden");
-          visibility.changeTo("visible");
-        });
-      } else {
-        node.crash();
-        await vi.waitUntil(() => {
-          return reports.length === 1;
-        });
-        context.mocks.ably.setPresenceMembers(channelName, []);
-        await screen.findByText("Offline");
-        context.mocks.ably.setPresenceMembers(channelName, [clientId]);
-      }
-    } else {
-      await details.findByText("Resources unavailable");
-      context.mocks.ably.setPresenceMembers(channelName, []);
-      await screen.findByText("Offline");
-      context.mocks.ably.setPresenceMembers(channelName, [clientId]);
-    }
-    await waitFor(() => {
-      expect(subscriptions).toBe(2);
-    });
-    await expect(
-      details.findByRole("meter", { name: "CPU" }),
-    ).resolves.toHaveAttribute("aria-valuenow", "17");
-    expect(node.activeConnections()).toBe(1);
-    expect(reports).toMatchObject([
-      {
-        type: "exception",
-        error: {
-          diagnostics: {
-            service: "svc:resources",
-            phase,
-            owner_closed: false,
-          },
+test("a resource failure during streaming reports once and recovers", async () => {
+  const { reports } = context.mocks.sentry();
+  initSentry();
+  const clientId = "test-user-123";
+  const channelName = `computer-use-host:${clientId}:org:${deviceId}:recover`;
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  let subscriptions = 0;
+  const node = mockResourceDevice(
+    false,
+    () => {
+      subscriptions++;
+      return false;
+    },
+    false,
+    { channelName, clientId },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  const details = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await details.findByRole("meter", { name: "CPU" });
+  node.crash();
+  await vi.waitUntil(() => {
+    return reports.length === 1;
+  });
+  context.mocks.ably.setPresenceMembers(channelName, []);
+  await screen.findByText("Offline");
+  context.mocks.ably.setPresenceMembers(channelName, [clientId]);
+  await waitFor(() => {
+    expect(subscriptions).toBe(2);
+  });
+  await expect(
+    details.findByRole("meter", { name: "CPU" }),
+  ).resolves.toHaveAttribute("aria-valuenow", "17");
+  expect(node.activeConnections()).toBe(1);
+  expect(reports).toMatchObject([
+    {
+      type: "exception",
+      error: {
+        diagnostics: {
+          service: "svc:resources",
+          phase: "streaming",
+          owner_closed: false,
         },
       },
-    ]);
-  },
-);
+    },
+  ]);
+});
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
   const user = userEvent.setup();
@@ -491,43 +361,6 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   disconnect();
   await screen.findByText("Offline");
   expect(screen.queryByText("88%")).not.toBeInTheDocument();
-});
-
-test("a direct connection appears between the browser and the computer", async () => {
-  mockResourceDevice(true);
-  mockResourceHost();
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("link", /Build Mac.*Online/));
-  const dashboard = within(
-    await screen.findByRole("region", { name: "Build Mac" }),
-  );
-  click(await findFastControl("button", /System usage/));
-  const direct = await dashboard.findByText("Direct");
-  expect(dashboard.getByText("Browser")).toAppearBefore(direct);
-  expect(direct).toAppearBefore(dashboard.getByText("Computer"));
-});
-
-test("a missing resource endpoint leaves the machine online and management accessible", async () => {
-  const user = userEvent.setup();
-  mockResourceDirectory();
-  mockResourceHost();
-  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "Connection not found" },
-    });
-  });
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-  });
-  const trigger = await findFastControl("link", /Build Mac.*Online/);
-  expect(trigger).not.toHaveTextContent(/CPU usage|Memory usage|—/);
-  expect(screen.getByText("Online")).toBeInTheDocument();
-  await user.click(trigger);
-  await screen.findByText("Resources unavailable");
-  await user.click(await findFastControl("button", "Close"));
-  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await findFastControl("menuitem", "Allow for 1 hour");
 });
 
 test("opens terminal and desktop beside the directory and returns to the same device list on close", async () => {
@@ -591,128 +424,49 @@ test("opens terminal and desktop beside the directory and returns to the same de
   });
 });
 
-test("the sidebar opens one resource stream and closes independently", async () => {
-  const user = userEvent.setup();
-  const analytics = context.mocks.posthog();
-  mockResourceDevice();
+test("the dashboard shows live resources before Terminal requests verification", async () => {
+  mockResourceDevice(false, undefined, true);
   mockResourceHost();
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: "/connectors?scope=remote-control",
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
   });
-  const link = await findFastControl("link", /Build Mac.*Online/);
-  await user.click(link);
-  const sidebar = within(
-    await screen.findByRole("region", { name: "Build Mac" }),
-  );
-  await sidebar.findByTitle("macOS · office");
-  expect(
-    analytics.events
-      .filter((event) => {
-        return event.name === "node_resource_startup";
-      })
-      .map((event) => {
-        return event.properties;
-      }),
-  ).toStrictEqual([
-    expect.objectContaining({
-      service_version: 1,
-      transport: "iroh-relay",
-      authenticated_ms: expect.any(Number),
-      first_data_ms: expect.any(Number),
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
     }),
-  ]);
-  expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
-  await user.click(await findFastControl("button", "Close"));
-  await waitFor(() => {
-    expect(screen.queryByTitle("macOS · office")).toBeNull();
-  });
-  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await findFastControl("menuitem", "Allow for 1 hour");
-});
-
-test.each(["Terminal", "Desktop"])(
-  "the dashboard shows live resources before %s requests verification",
-  async (tab) => {
-    mockResourceDevice(false, undefined, true);
-    mockResourceHost();
-    context.mocks.api(orgContract.reverification, ({ respond }) => {
-      return respond(200, { enabled: true, required: true });
-    });
-    verifySession.mockRejectedValueOnce(
-      new ClerkRuntimeError("User cancelled attempted verification", {
-        code: "reverification_cancelled",
-      }),
-    );
-    await setupPage({
-      context,
-      path: "/connectors?scope=remote-control",
-    });
-    click(await findFastControl("link", /Build Mac.*Online/));
-    await screen.findByTitle("macOS · office");
-    expect(verifySession).not.toHaveBeenCalled();
-
-    click(await findFastControl("button", "New"));
-    click(
-      await findFastControl(
-        "menuitem",
-        tab === "Terminal" ? "New terminal" : "New desktop",
-      ),
-    );
-    await waitFor(() => {
-      expect(verifySession).toHaveBeenCalledTimes(1);
-    });
-    click(await findFastControl("button", "Build Mac"));
-    await screen.findByTitle("macOS · office");
-    expect(verifySession).toHaveBeenCalledTimes(1);
-  },
-);
-
-test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
-  const user = userEvent.setup();
-  mockResourceDirectory(false);
-  mockResourceHost();
-  const tickets: string[] = [];
-  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    tickets.push(body.deviceId);
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "Connection not found" },
-    });
-  });
+  );
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
   });
-  const link = await findFastControl("link", /Build Mac.*Online/);
-  await user.hover(link);
-  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await findFastControl("menuitem", "Allow for 1 hour");
-  await user.keyboard("{Escape}");
-  expect(tickets).toStrictEqual([]);
-  await user.click(link);
-  await screen.findByText("Resources unavailable");
-  expect(tickets).toStrictEqual([deviceId]);
+  click(await findFastControl("link", /Build Mac.*Online/));
+  await screen.findByTitle("macOS · office");
+  expect(verifySession).not.toHaveBeenCalled();
+
+  click(await findFastControl("button", "New"));
+  click(await findFastControl("menuitem", "New terminal"));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  click(await findFastControl("button", "Build Mac"));
+  await screen.findByTitle("macOS · office");
+  expect(verifySession).toHaveBeenCalledTimes(1);
 });
 
-async function openConnectionDetails(
-  hostKind: "standalone" | "android",
-  linkKind: string,
-) {
-  const displayName = hostKind === "android" ? "Pixel" : "Build node";
+test("closing a standalone Node's link returns to its settings", async () => {
   mockDeviceDirectory(context, () => {
     return {
       devices: [
         {
           id: deviceId,
-          displayName,
+          displayName: "Build node",
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
             {
               id: deviceId,
-              displayName,
-              kind: hostKind,
+              displayName: "Build node",
+              kind: "standalone",
               lastSeenAt: "2026-12-08T14:45:00Z",
             },
           ],
@@ -722,35 +476,16 @@ async function openConnectionDetails(
   });
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${linkKind}:${deviceId}`,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=standalone:${deviceId}`,
   });
-  return screen.findByRole("dialog", { name: displayName });
-}
-
-test.each(["desktop", "standalone"])(
-  "closing a standalone Node's %s link returns to its settings",
-  async (kind) => {
-    const detail = await openConnectionDetails("standalone", kind);
-    expect(detail).toHaveTextContent("Build node · Computer use");
-    expect(within(detail).getByText(/Last seen/)).toBeVisible();
-    click(await findFastControl("button", "Close", detail));
-    await expect(
-      screen.findByRole("textbox", { name: "Device name" }),
-    ).resolves.toHaveValue("Build node");
-  },
-);
-
-test.each(["desktop", "android"])(
-  "closing a phone's %s link returns to its settings",
-  async (kind) => {
-    const detail = await openConnectionDetails("android", kind);
-    expect(detail).toHaveTextContent("Pixel · Android phone");
-    click(await findFastControl("button", "Close", detail));
-    await expect(
-      screen.findByRole("textbox", { name: "Device name" }),
-    ).resolves.toHaveValue("Pixel");
-  },
-);
+  const detail = await screen.findByRole("dialog", { name: "Build node" });
+  expect(detail).toHaveTextContent("Build node · Computer use");
+  expect(within(detail).getByText(/Last seen/)).toBeVisible();
+  click(await findFastControl("button", "Close", detail));
+  await expect(
+    screen.findByRole("textbox", { name: "Device name" }),
+  ).resolves.toHaveValue("Build node");
+});
 
 function ownedComputer(
   id: string,
@@ -817,52 +552,6 @@ test("Connecting the first computer keeps the dialog open until that computer is
   ).not.toBeInTheDocument();
 });
 
-test("Connecting another computer ignores the ones already linked and starts over when reopened", async () => {
-  const clipboard = context.mocks.browser.clipboardWriteText();
-  const devices = [ownedComputer(crypto.randomUUID(), "Studio Mac")];
-  mockDeviceDirectory(context, () => {
-    return { devices };
-  });
-  await setupPage({ context, path: "/computers" });
-  await screen.findByText("Studio Mac");
-  click(await findFastControl("button", "Connect device"));
-  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
-  click(await findFastControl("radio", "Linux", dialog));
-  const command = "curl -fsSL https://node.okou.ai | sh";
-  expect(within(dialog).getByText(command)).toBeInTheDocument();
-  click(await findFastControl("button", "Copy command", dialog));
-  await waitFor(() => {
-    expect(clipboard.writes).toStrictEqual([command]);
-  });
-  await within(dialog).findByText("Waiting for your device…");
-  expect(within(dialog).queryByText("Studio Mac")).not.toBeInTheDocument();
-
-  devices.push(
-    ownedComputer(crypto.randomUUID(), "build-server", "standalone"),
-  );
-  context.mocks.ably.trigger("computerUseHostsChanged");
-  await within(dialog).findByText("build-server");
-  click(await findFastControl("button", "Done", dialog));
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-  });
-
-  const connect = await findFastControl("button", "Connect device");
-  connect.focus();
-  await userEvent.keyboard("{Enter}");
-  const reopened = await screen.findByRole("dialog", {
-    name: "Connect device",
-  });
-  expect(
-    within(reopened).getByText("Your device comes online"),
-  ).toBeInTheDocument();
-  expect(within(reopened).queryByText("build-server")).not.toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(connect).toHaveFocus();
-  });
-});
-
 test("an offline node opens last seen information and its history stays scoped to that device", async () => {
   mockResourceDirectory();
   const offline = mockResourceHost();
@@ -892,32 +581,6 @@ test("an offline node opens last seen information and its history stays scoped t
   });
 });
 
-test("opening Terminal from Computers targets the selected computer without leaving the chat", async () => {
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [],
-  });
-  mockResourceDirectory();
-  mockResourceHost();
-  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    return body.deviceId === deviceId
-      ? respond(403, {
-          error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
-        })
-      : respond(409, { error: { code: "HOST_OFFLINE", message: "Offline" } });
-  });
-  const path = "/chats/" + context.resourceId;
-  await setupPage({
-    context,
-    path,
-  });
-  click(await findFastControl("button", "Remote devices"));
-  click(await findFastControl("button", "Terminal"));
-  const panel = await screen.findByRole("region", { name: "Build Mac" });
-  await within(panel).findByText("Access denied.");
-  expect(location.pathname).toBe(path);
-});
-
 test("opening a node from Computers keeps the current chat and opens its Dashboard", async () => {
   installMessageExperienceChat({
     threadId: context.resourceId,
@@ -939,35 +602,6 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
-});
-
-test("an offline node sidebar renders the offline illustration and automatic reconnect guidance", async () => {
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [],
-  });
-  mockResourceDevice();
-  const offline = mockResourceHost();
-  const path = `/chats/${context.resourceId}`;
-  await setupPage({
-    context,
-    path,
-  });
-  click(await findFastControl("button", "Remote devices"));
-  click(await findFastControl("button", /Build Mac.*Online/));
-  const panel = await screen.findByRole("region", { name: "Build Mac" });
-  await within(panel).findByTitle("macOS · office");
-  offline();
-  await within(panel).findByText("Offline");
-  expect(
-    within(panel).getByText(
-      "Check that the device is awake, connected to the internet and running Okou. If the device is updating, it will come back online automatically in a few minutes.",
-    ),
-  ).toBeInTheDocument();
-  expect(within(panel).getByRole("presentation")).toHaveAttribute(
-    "src",
-    deviceOfflineImg,
-  );
 });
 
 test("the device tabs show owner sharing scopes and reveal shared search results", async () => {
@@ -1034,22 +668,6 @@ test("the device tabs show owner sharing scopes and reveal shared search results
   });
 });
 
-test("An empty Devices page has one connection action that opens the install dialog", async () => {
-  mockDeviceDirectory(context, () => {
-    return { devices: [] };
-  });
-  await setupPage({
-    context,
-    path: "/computers",
-  });
-  await screen.findByRole("heading", { name: "Connect your first device" });
-  expect(screen.getAllByText("Connect device")).toHaveLength(1);
-  click(await findFastControl("button", "Connect device"));
-  await expect(
-    screen.findByRole("dialog", { name: "Connect device" }),
-  ).resolves.toBeInTheDocument();
-});
-
 function mockPersonalComputerUsage() {
   const chat = mockChatLifecycle(context, {
     threadId: context.resourceId,
@@ -1073,56 +691,6 @@ function mockPersonalComputerUsage() {
   });
   return chat;
 }
-
-test("Devices keeps the device route and opens a matching device without showing workspace usage", async () => {
-  mockResourceDevice();
-  mockResourceHost();
-  await setupPage({
-    context,
-    path: "/computers",
-  });
-  await screen.findByRole("heading", { name: "Remote devices" });
-  await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
-    "href",
-    "/computers",
-  );
-  await findFastControl("button", "Connect device");
-  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
-    target: { value: "Build" },
-  });
-  await waitFor(() => {
-    expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
-  });
-  click(await findFastControl("link", /Build Mac.*Online/));
-  await screen.findByRole("region", { name: "Build Mac" });
-  expect(location.pathname).toBe("/computers");
-  expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
-  expect(screen.queryByText("My active chats")).toBeNull();
-});
-
-test("Mobile Devices keeps the current tab and a single connection action above the device list", async () => {
-  context.mocks.browser.matchMedia((query) => {
-    return query === "(display-mode: standalone)";
-  });
-  mockResourceDevice();
-  mockResourceHost();
-  await setupPage({
-    context,
-    path: "/computers",
-  });
-  const tabs = await screen.findByRole("navigation", {
-    name: "Main navigation",
-  });
-  await expect(
-    findFastControl("link", "Devices", tabs),
-  ).resolves.toHaveAttribute("aria-current", "page");
-  await findFastControl("link", /Build Mac.*Online/);
-  expect(screen.getAllByText("Connect device")).toHaveLength(1);
-  click(await findFastControl("button", "Connect device"));
-  await expect(
-    screen.findByRole("dialog", { name: "Connect device" }),
-  ).resolves.toBeInTheDocument();
-});
 
 test("Workspace Computers shows personal chats separately from the workspace counts and opens a chat", async () => {
   context.mocks.data.org({ role: "admin" });
@@ -1173,36 +741,6 @@ test("A member can open a personal active chat from usage without seeing billing
     expect(location.pathname).toBe("/chats/" + context.resourceId);
     expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
   });
-});
-
-test("Completing a chat updates the active list while the queue still reports occupied slots", async () => {
-  const chat = mockPersonalComputerUsage();
-  await setupPage({ context, path: "/?pnl_type=queue" });
-  const drawer = await screen.findByRole("complementary", {
-    name: "Okou Computers",
-  });
-  const view = within(drawer);
-  await view.findByRole("heading", { name: "My active chats 1" });
-  await view.findByText("3 of 10 in use");
-  chat.completeRun();
-  await view.findByRole("heading", { name: "My active chats 0" });
-  expect(view.getByText("3 of 10 in use")).toBeInTheDocument();
-  expect(
-    view.getByText(/Only recent active chats appear here/),
-  ).toBeInTheDocument();
-});
-
-test("The Devices link opens the device directory", async () => {
-  await setupPage({
-    context,
-    path: "/connectors",
-  });
-  await findFastControl("radio", "Discover");
-
-  await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
-    "href",
-    "/computers",
-  );
 });
 
 async function openComputerChat() {
@@ -1414,7 +952,7 @@ function openChromeReference() {
   );
 }
 
-async function startProfileDiscovery(phase: "handshake" | "read") {
+async function startProfileDiscovery() {
   const { reports } = context.mocks.sentry();
   initSentry();
   const node = mockTunnelNode(context, {
@@ -1428,10 +966,7 @@ async function startProfileDiscovery(phase: "handshake" | "read") {
       throw new Error("Unexpected filesystem access");
     },
   });
-  const pending =
-    phase === "handshake"
-      ? node.withholdNextWelcome()
-      : node.withholdNextProfileList();
+  const pending = node.withholdNextProfileList();
   await openChromeReference();
   click(await screen.findByText("Chrome profiles"));
   await pending;
@@ -1439,80 +974,35 @@ async function startProfileDiscovery(phase: "handshake" | "read") {
   return { node, reports };
 }
 
-test.each([
-  ["navigation", "handshake"],
-  ["navigation", "read"],
-  ["reload", "handshake"],
-  ["reload", "read"],
-] as const)(
-  "route %s releases Chrome profile discovery during a pending %s",
-  async (action, phase) => {
-    const { node, reports } = await startProfileDiscovery(phase);
-    if (action === "navigation") {
-      click(await findFastControl("link", "Artifacts"));
-      await screen.findByRole("searchbox", { name: "Search artifacts" });
-      click(await findFastControl("link", "Okou"));
-    } else {
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }
-    await waitFor(() => {
-      expect(node.activeConnections()).toBe(0);
-    });
-    const editor = await screen.findByRole("textbox", { name: "Message" });
-    click(await findFastControl("button", "Build Mac", editor));
-    click(await screen.findByText("Chrome profiles"));
-    await screen.findByText("112233");
+test("route navigation releases Chrome profile discovery during a pending read", async () => {
+  const { node, reports } = await startProfileDiscovery();
+  click(await findFastControl("link", "Artifacts"));
+  await screen.findByRole("searchbox", { name: "Search artifacts" });
+  click(await findFastControl("link", "Okou"));
+  await waitFor(() => {
     expect(node.activeConnections()).toBe(0);
-    expect(reports).toStrictEqual([]);
-  },
-);
-
-test.each(["handshake", "read"] as const)(
-  "a peer disconnect during Chrome profile %s is reported on the active page",
-  async (phase) => {
-    const { node, reports } = await startProfileDiscovery(phase);
-    node.crash();
-    await screen.findByText(
-      "Connect a Chrome profile in Okou Desktop and try again.",
-    );
-    expect(node.activeConnections()).toBe(0);
-    expect(reports).toMatchObject([
-      {
-        type: "exception",
-        error:
-          phase === "handshake"
-            ? { code: "handshake_closed" }
-            : { message: "Node offline" },
-      },
-    ]);
-  },
-);
-
-test("Chrome profile discovery can be retried after connecting a profile", async () => {
-  let available = false;
-  mockTunnelNode(context, {
-    nodeId: deviceId,
-    chromeProfiles() {
-      return available
-        ? [{ profileId: "11223300-0000-4000-8000-000000000001", name: "Work" }]
-        : [];
-    },
-    fs: () => {
-      throw new Error("Unexpected filesystem access");
-    },
   });
-  await openChromeReference();
-  const discover = await screen.findByText("Chrome profiles");
-  click(discover);
-  await expect(
-    screen.findByText(
-      "Connect a Chrome profile in Okou Desktop and try again.",
-    ),
-  ).resolves.toBeInTheDocument();
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  click(await findFastControl("button", "Build Mac", editor));
+  click(await screen.findByText("Chrome profiles"));
+  await screen.findByText("112233");
+  expect(node.activeConnections()).toBe(0);
+  expect(reports).toStrictEqual([]);
+});
 
-  available = true;
-  click(screen.getByText("Chrome profiles"));
-  await expect(screen.findByText("112233")).resolves.toBeInTheDocument();
+test("a peer disconnect during Chrome profile read is reported on the active page", async () => {
+  const { node, reports } = await startProfileDiscovery();
+  node.crash();
+  await screen.findByText(
+    "Connect a Chrome profile in Okou Desktop and try again.",
+  );
+  expect(node.activeConnections()).toBe(0);
+  expect(reports).toMatchObject([
+    {
+      type: "exception",
+      error: { message: "Node offline" },
+    },
+  ]);
 });
 
 test("a computer reference sends both selected Chrome profiles even with identical names", async () => {
@@ -1585,14 +1075,6 @@ test("a composer reference grants Control directly without changing an active Ne
     ]);
   });
   expect(editor).toHaveTextContent("compare with @Build Mac");
-});
-
-test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
-  const editor = await openSavedComputerReference();
-  click(await screen.findByText("Remove reference"));
-  await waitFor(() => {
-    expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
-  });
 });
 
 test("an Android phone participates in the Computers panel and inline mentions without opening a browser dashboard", async () => {

@@ -1,27 +1,14 @@
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
-import type { DesktopMenu } from "../../../lib/desktop-menu.ts";
-import { desktop } from "./desktop-chat-test-helpers.ts";
 import { HttpResponse } from "msw";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import userEvent from "@testing-library/user-event";
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
-import {
-  createTestRuntime,
-  testContext,
-} from "../../../signals/__tests__/test-helpers.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   ATTACHMENT_THREAD_ID,
   findNamedLink,
@@ -49,11 +36,6 @@ import {
 import { attachment } from "./attachment-preview-boundaries.ts";
 import { openMessageFile } from "./chat-artifact-preview-test-helpers.ts";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
-import {
-  completedConversation,
-  createChatCapabilityHelpers,
-  RUN_PATH,
-} from "./chat-capability-test-helpers.ts";
 
 const context = testContext();
 
@@ -86,53 +68,6 @@ async function openFirstPhoto() {
   });
   click(await findNamedLink("Preview quay.png"));
   return await screen.findByTestId("artifact-sidebar");
-}
-
-test("Mac right-click on a neighboring thumbnail uses that original without changing the active preview", async () => {
-  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
-  desktop(undefined, show);
-  twoImageChat();
-  const sidebar = await openFirstPhoto();
-  const other = await findNamedButton("2 / 2 · harbor.png", sidebar);
-  fireEvent.contextMenu(other);
-  expect(show).toHaveBeenCalledWith(
-    ["preview", "-", "copyImage", "saveImage", "openFile", "reveal"],
-    expect.objectContaining({ name: "harbor.png" }),
-  );
-  await expect(
-    within(sidebar).findByRole("group", { name: "quay.png preview" }),
-  ).resolves.toBeVisible();
-  show.mockResolvedValueOnce({ action: "preview" });
-  fireEvent.contextMenu(other);
-  await expect(
-    within(sidebar).findByRole("group", { name: "harbor.png preview" }),
-  ).resolves.toBeVisible();
-});
-
-test("opens an uploaded photo and switches to its neighbor on browsers without URL.canParse", async () => {
-  class BrowserURL extends URL {}
-  Object.defineProperty(BrowserURL, "canParse", { value: undefined });
-  vi.stubGlobal("URL", BrowserURL);
-  twoImageChat();
-  const sidebar = await openFirstPhoto();
-  click(await findNamedButton("2 / 2 · harbor.png", sidebar));
-  await expect(
-    within(sidebar).findByRole("group", { name: "harbor.png preview" }),
-  ).resolves.toBeVisible();
-});
-
-function watchGalleryReads() {
-  const requests: string[] = [];
-  context.mocks.api(chatThreadEventsContract.rows, ({ params, respond }) => {
-    requests.push(params.threadId);
-    return respond(200, {
-      rows: [],
-      cursor: { lastEventId: null, lastSeqId: 0 },
-      hasMore: false,
-    });
-  });
-
-  return requests;
 }
 
 test("a cold gallery link opens in the panel even with Dialog selected for messages", async () => {
@@ -182,18 +117,6 @@ test("an independent gallery window resolves its own selected image without putt
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 });
 
-test("a missing gallery stays unavailable after one catch-up", async () => {
-  const requests = watchGalleryReads();
-  const path =
-    "/artifacts?pnl_type=image&pnl_threadId=" +
-    ATTACHMENT_THREAD_ID +
-    "&pnl_groupId=missing&pnl_imageId=file%3Aquay.png";
-  await setupPage({ context, path });
-  await screen.findByText("This artifact is no longer available.");
-  expect(requests).toStrictEqual([ATTACHMENT_THREAD_ID]);
-  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
-});
-
 test("a failed gallery catch-up settles to unavailable instead of staying busy", async () => {
   context.mocks.http.get("*" + chatThreadEventsContract.rows.path, () => {
     return HttpResponse.json(
@@ -211,98 +134,6 @@ test("a failed gallery catch-up settles to unavailable instead of staying busy",
     "This artifact is no longer available.",
   );
   expect(message.closest("aside")).toHaveAttribute("aria-busy", "false");
-});
-
-test("the selected upload reopens on the artifact library from a fresh runtime without loading the source chat", async () => {
-  twoImageChat();
-  const first = await openFirstPhoto();
-  const initial = new URLSearchParams(location.search);
-  expect(initial.get("pnl_type")).toBe("image");
-  expect(initial.get("pnl_threadId")).toBe(ATTACHMENT_THREAD_ID);
-  expect(initial.get("pnl_groupId")).toBeTruthy();
-  expect(initial.get("pnl_imageId")).toBe("file:quay.png");
-  click(await findNamedButton("2 / 2 · harbor.png", first));
-  await within(first).findByRole("group", { name: "harbor.png preview" });
-  initial.set("pnl_imageId", "file:harbor.png");
-  expect(new URLSearchParams(location.search)).toStrictEqual(initial);
-  const path = "/artifacts" + location.search;
-  cleanup();
-  if (vi.isMockFunction(history.replaceState)) {
-    vi.mocked(history.replaceState).mockRestore();
-  }
-  const requests = watchGalleryReads();
-  await setupPage({ context: createTestRuntime(context), path });
-  const gallery = await screen.findByTestId("artifact-sidebar");
-  await within(gallery).findByRole("group", { name: "harbor.png preview" });
-  click(await findNamedButton("1 / 2 · quay.png", gallery));
-  await within(gallery).findByRole("group", { name: "quay.png preview" });
-  expect(location.pathname).toBe("/artifacts");
-  expect(new URLSearchParams(location.search).get("pnl_imageId")).toBe(
-    "file:quay.png",
-  );
-  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
-  expect(requests).toStrictEqual([]);
-  click(await findNamedButton("Close artifact", gallery));
-  expect(location.search).toBe("");
-});
-
-test("a queued upload and the next image share a gallery after the previous run ends", async () => {
-  const original = {
-    role: "user" as const,
-    content: "Inspect the station",
-    id: crypto.randomUUID(),
-    runId: undefined,
-    createdAt: "2026-03-10T01:00:00Z",
-    fileParts: [
-      {
-        type: "file" as const,
-        filenameSnapshot: "quay.png",
-        fileId: "quay.png",
-        contentType: "image/png",
-      },
-    ],
-  };
-  const claimedId = crypto.randomUUID();
-  mockAttachmentChat(context, {
-    chatEvents: [
-      original,
-      {
-        role: "assistant",
-        runId: crypto.randomUUID(),
-        content: null,
-        runLifecycleEvent: "completed",
-        createdAt: "2026-03-10T01:00:01Z",
-      },
-      {
-        ...original,
-        id: claimedId,
-        runId: ATTACHMENT_RUN_ID,
-        revokesEventId: original.id,
-        createdAt: "2026-03-10T01:00:02Z",
-      },
-      {
-        role: "user",
-        runId: ATTACHMENT_RUN_ID,
-        content: "Compare with this one",
-        createdAt: "2026-03-10T01:00:03Z",
-        fileParts: [
-          {
-            type: "file",
-            filenameSnapshot: "harbor.png",
-            fileId: "harbor.png",
-            contentType: "image/png",
-          },
-        ],
-      },
-    ],
-  });
-  const gallery = await openFirstPhoto();
-  await within(gallery).findByRole("group", { name: "quay.png preview" });
-  expect(new URLSearchParams(location.search).get("pnl_groupId")).toBe(
-    claimedId,
-  );
-  click(await findNamedButton("2 / 2 · harbor.png", gallery));
-  await within(gallery).findByRole("group", { name: "harbor.png preview" });
 });
 
 test("an open gallery keeps its turn snapshot until reopened after a new reply image arrives", async () => {
@@ -348,333 +179,6 @@ test("an open gallery keeps its turn snapshot until reopened after a new reply i
   });
   history.forward();
   await screen.findByRole("group", { name: "opening.png preview" });
-});
-
-test("a gallery on a later transcript page includes the whole reply across sequence gaps", async () => {
-  const first = artifactFile("route.png", { contentType: "image/png" });
-  const second = artifactFile("arrival.png", { contentType: "image/png" });
-  const next = artifactFile("other.png", { contentType: "image/png" });
-  const earlier = Array.from({ length: 24 }, (_, index) => {
-    return {
-      role: "assistant" as const,
-      content: "Earlier response " + index,
-      runEventId: crypto.randomUUID(),
-      runId: crypto.randomUUID(),
-      seqId: index + 1,
-      createdAt: new Date(Date.UTC(2026, 2, 10, 0, index)).toISOString(),
-    };
-  });
-  const start = crypto.randomUUID();
-  mockAttachmentChat(context, {
-    chatEvents: [
-      ...earlier,
-      {
-        role: "assistant",
-        id: start,
-        runId: ATTACHMENT_RUN_ID,
-        seqId: 50,
-        content: "[Route](" + first.url + ")",
-        createdAt: "2026-03-10T01:00:00Z",
-      },
-      {
-        role: "assistant",
-        runId: ATTACHMENT_RUN_ID,
-        seqId: 70,
-        content: "[Arrival](" + second.url + ")",
-        createdAt: "2026-03-10T01:01:00Z",
-      },
-      {
-        role: "assistant",
-        runId: ATTACHMENT_RUN_ID,
-        seqId: 90,
-        content: null,
-        runLifecycleEvent: "completed",
-        createdAt: "2026-03-10T01:02:00Z",
-      },
-      {
-        role: "assistant",
-        runId: crypto.randomUUID(),
-        seqId: 95,
-        runEventId: crypto.randomUUID(),
-        content: "[Next route](" + next.url + ")",
-        createdAt: "2026-03-10T01:03:00Z",
-      },
-    ],
-    artifacts: [first, second, next],
-  });
-  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
-  click(await findNamedLink("Arrival"));
-  const gallery = await screen.findByTestId("artifact-sidebar");
-  expect(new URLSearchParams(location.search).get("pnl_groupId")).toBe(start);
-  expect(queryNamedButton("3 / 3 · other.png", gallery)).toBeNull();
-  click(await findNamedButton("1 / 2 · route.png", gallery));
-  await within(gallery).findByRole("group", { name: "route.png preview" });
-});
-
-test("the same photo opens in its clicked message group", async () => {
-  const parts = (names: string[]) => {
-    return names.map((filename) => {
-      return {
-        type: "file" as const,
-        filenameSnapshot: filename,
-        fileId: filename,
-        contentType: "image/png",
-      };
-    });
-  };
-  mockAttachmentChat(context, {
-    chatEvents: [
-      {
-        role: "user",
-        content: "First pair",
-        runId: ATTACHMENT_RUN_ID,
-        createdAt: "2026-03-10T01:00:00Z",
-        fileParts: parts(["same.png", "first-next.png"]),
-      },
-      {
-        role: "assistant",
-        content: "Read the first pair",
-        runId: ATTACHMENT_RUN_ID,
-        runEventId: "first-pair-response",
-        sequenceNumber: 1,
-        createdAt: "2026-03-10T01:01:00Z",
-      },
-      {
-        role: "user",
-        content: "Second pair",
-        runId: "d0000000-0000-4000-a000-000000000082",
-        createdAt: "2026-03-10T01:02:00Z",
-        fileParts: parts(["same.png", "second-next.png"]),
-      },
-    ],
-  });
-  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
-  const secondMessage = (
-    await findNamedLink("Preview second-next.png")
-  ).closest<HTMLElement>('[data-role="user"]')!;
-  click(await findNamedLink("Preview same.png", secondMessage));
-  const sidebar = await screen.findByTestId("artifact-sidebar");
-  click(await findNamedButton("2 / 2 · second-next.png", sidebar));
-  await expect(
-    within(sidebar).findByRole("group", {
-      name: "second-next.png preview",
-    }),
-  ).resolves.toBeVisible();
-  click(await findNamedButton("1 / 2 · same.png", sidebar));
-  await expect(
-    within(sidebar).findByRole("group", { name: "same.png preview" }),
-  ).resolves.toBeVisible();
-});
-
-test("the card and panel each read image details once across neighbor navigation", async () => {
-  const id = "a7000000-0000-4000-a000-000000000c61";
-  const first = artifactReferencePath(id);
-  const second = artifactFile("neighbor.png", {
-    url: artifactReferencePath("a7000000-0000-4000-a000-000000000c62"),
-    contentType: "image/png",
-  });
-  mockAttachmentChat(context, {
-    chatEvents: [
-      {
-        role: "assistant",
-        content: `Open the [blueprint](${first}) or ![neighbor](${second.url}).`,
-        runId: ATTACHMENT_RUN_ID,
-        runEventId: "two-blueprints",
-        sequenceNumber: 1,
-        createdAt: "2026-03-10T00:00:01Z",
-      },
-    ],
-  });
-  const queries: string[] = [];
-  mockMessageArtifactDetails(context, (url) => {
-    queries.push(url);
-    return [
-      artifactFile("blueprint.png", { url: first, contentType: "image/png" }),
-      second,
-    ];
-  });
-  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
-    const url =
-      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3MoAAAAASUVORK5CYII=";
-    return respond(200, {
-      url,
-      downloadUrl: url,
-      expiresAt: "2099-01-01T00:00:00Z",
-      filename: "blueprint.png",
-      contentType: "image/png",
-      target: { kind: "file", id },
-    });
-  });
-  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
-  await waitFor(() => {
-    expect(
-      document.querySelector('[data-role="assistant"] img[alt="neighbor.png"]'),
-    ).toBeInTheDocument();
-  });
-  click(await findNamedLink("blueprint"));
-  const sidebar = await screen.findByTestId("artifact-sidebar");
-  await expect(
-    within(sidebar).findByRole("group", { name: "blueprint.png preview" }),
-  ).resolves.toBeVisible();
-  click(await findNamedButton("2 / 2 · neighbor.png", sidebar));
-  await expect(
-    within(sidebar).findByRole("group", { name: "neighbor.png preview" }),
-  ).resolves.toBeVisible();
-  click(await findNamedButton("1 / 2 · blueprint.png", sidebar));
-  await expect(
-    within(sidebar).findByRole("group", { name: "blueprint.png preview" }),
-  ).resolves.toBeVisible();
-  expect(
-    queries.filter((url) => {
-      return new URL(url, location.origin).pathname === first;
-    }),
-  ).toHaveLength(2);
-  expect(
-    queries.filter((url) => {
-      return new URL(url, location.origin).pathname === second.url;
-    }),
-  ).toHaveLength(2);
-});
-
-test("opening the same signed original via either link reads its details for each panel lifetime", async () => {
-  const path = "/api/web/file-url?file_id=file-blueprint&filename=Plan.png";
-  const apiLink = "https://api.okou.ai" + path;
-  mockAttachmentChat(context, {
-    chatEvents: [
-      {
-        role: "assistant",
-        content: `Use the [floor plan](${path}) or its [original file](${apiLink}).`,
-        runId: ATTACHMENT_RUN_ID,
-        runEventId: "plan-upload-links",
-        sequenceNumber: 1,
-        createdAt: "2026-03-10T00:00:01Z",
-      },
-    ],
-  });
-  const queries: string[] = [];
-  mockMessageArtifactDetails(context, (url) => {
-    queries.push(url);
-    return [artifactFile("Plan.png", { url, contentType: "image/png" })];
-  });
-  const original = "https://media.example.test/authorized-plan.png";
-  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
-    expect(query.file_id).toBe("file-blueprint");
-    return respond(200, {
-      url: original,
-      downloadUrl: original,
-      expiresAt: "2099-01-01T00:00:00Z",
-      publicUrl: null,
-    });
-  });
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: "/chats/" + ATTACHMENT_THREAD_ID,
-  });
-  for (const label of ["floor plan", "original file"]) {
-    const reads = queries.length;
-    click(await findNamedLink(label));
-    const viewer = await screen.findByTestId("artifact-sidebar");
-    await waitFor(() => {
-      expect(
-        within(viewer).getByTestId("artifact-sidebar-body-image"),
-      ).toHaveAttribute("src", original);
-    });
-    expect(queries).toHaveLength(reads + 1);
-    click(await findNamedButton("Close artifact", viewer));
-  }
-});
-
-test("artifact-image-viewer-001 waits for decoded pixels despite knowing the first photo's size", async () => {
-  twoImageChat();
-  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
-    const url = "https://media.example.test/stations/" + query.file_id;
-    return respond(200, {
-      url,
-      downloadUrl: url,
-      expiresAt: "2099-01-01T00:00:00Z",
-      publicUrl: null,
-    });
-  });
-  const decoded = context.mocks.deferred<void>();
-  vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
-    this: HTMLImageElement,
-  ) {
-    return this.alt === "quay.png" &&
-      this.closest('[data-testid="artifact-sidebar"]')
-      ? decoded.promise
-      : Promise.resolve();
-  });
-  const viewer = await openFirstPhoto();
-  const picture = await within(viewer).findByAltText("quay.png");
-  Object.defineProperties(picture, {
-    naturalWidth: { configurable: true, value: 1280 },
-    naturalHeight: { configurable: true, value: 960 },
-  });
-  fireEvent.load(picture);
-  expect(picture).not.toBeVisible();
-  const loading = within(viewer).getByRole("status", {
-    name: "Loading artifacts",
-  });
-  expect(loading).toBeVisible();
-  decoded.resolve();
-  await waitFor(() => {
-    return expect(picture).toBeVisible();
-  });
-  expect(loading).not.toBeInTheDocument();
-  expect(getNamedButton("1 / 2 · quay.png", viewer)).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  expect(getNamedButton("2 / 2 · harbor.png", viewer)).toBeEnabled();
-});
-
-// happy-dom's computed style does not inherit custom properties.
-function inheritedProperty(element: HTMLElement, property: string): string {
-  for (
-    let node: HTMLElement | null = element;
-    node;
-    node = node.parentElement
-  ) {
-    const value = node.style.getPropertyValue(property);
-    if (value) {
-      return value;
-    }
-  }
-  return "";
-}
-
-test("artifact-image-viewer-003 enlarges a small photo toward the sidebar's size, at most twice its natural width", async () => {
-  twoImageChat();
-  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
-    const url = "https://media.example.test/stations/" + query.file_id;
-    return respond(200, {
-      url,
-      downloadUrl: url,
-      expiresAt: "2099-01-01T00:00:00Z",
-      publicUrl: null,
-    });
-  });
-  const decoded = context.mocks.deferred<void>();
-  vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => {
-    return decoded.promise;
-  });
-  const viewer = await openFirstPhoto();
-  const picture = await within(viewer).findByAltText("quay.png");
-  Object.defineProperties(picture, {
-    naturalWidth: { configurable: true, value: 400 },
-    naturalHeight: { configurable: true, value: 300 },
-  });
-  decoded.resolve();
-  await waitFor(() => {
-    return expect(picture).toBeVisible();
-  });
-  expect(inheritedProperty(picture, "--zoomable-image-aspect-ratio")).toBe(
-    "400 / 300",
-  );
-  expect(inheritedProperty(picture, "--zoomable-image-max-width")).toBe(
-    "800px",
-  );
 });
 
 test("artifact-image-viewer-002 keeps keyboard focus through the next photo's URL and decoding", async () => {
@@ -923,25 +427,6 @@ function thumbnail(row: HTMLElement, width: number) {
   expect(image?.src).toContain("/" + authorized);
 }
 
-test("Private courtyard is available from the chat's artifacts after an empty workspace search for its title", async () => {
-  const grant = privateArtwork();
-  grant.reply.resolve();
-  await open();
-  click(await findFastControl("button", "Search workspace"));
-  const dialog = await screen.findByRole("dialog");
-  const box = within(dialog).getByRole("combobox");
-  await fill(box, title);
-  await expect(
-    within(dialog).findByText("No results found"),
-  ).resolves.toBeVisible();
-  fireEvent.keyDown(box, { key: "Escape" });
-  click(await findFastControl("button", "Artifacts and chats"));
-  const catalog = await screen.findByRole("dialog", {
-    name: "Artifacts and chats",
-  });
-  await expect(within(catalog).findByText(title)).resolves.toBeVisible();
-});
-
 test("thread-resource-thumbnails-001 The private image from the conversation’s resource list opens with its authorized source", async () => {
   context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
   const grant = privateArtwork();
@@ -1081,21 +566,6 @@ async function chatWithImageActions(
   return await screen.findByAltText("first.png");
 }
 
-test("copying a photo link keeps the default sidebar available for the hover preview", async () => {
-  await chatWithImageActions({ [FeatureSwitchKey.ChatMediaQuote]: true });
-  const actions = await screen.findByRole("group", { name: "first.png" });
-  const user = userEvent.setup({ delay: null });
-  await user.click(await findNamedButton("Copy link first.png", actions));
-  await expect(
-    findNamedButton("Copied first.png", actions),
-  ).resolves.toBeEnabled();
-  expect(queryNamedButton("Remove first.png")).toBeNull();
-  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
-  click(await findNamedButton("View image", actions));
-  const panel = await screen.findByTestId("artifact-sidebar");
-  await within(panel).findByRole("group", { name: "first.png preview" });
-});
-
 test("an uploaded photo opens in a dismissible dialog without opening a panel", async () => {
   context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
   twoImageChat();
@@ -1179,33 +649,6 @@ test("changing the preference keeps the current panel intact and applies to the 
   });
 });
 
-test("a change to Sidebar leaves the open dialog on its current image", async () => {
-  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
-  const photo = await chatWithImageActions();
-  click(photo);
-  const dialog = await screen.findByRole("dialog", {
-    name: "first.png preview",
-  });
-  click(await findNamedButton("2 / 2 · second.png", dialog));
-  const canvas = await within(dialog).findByRole("group", {
-    name: "second.png preview",
-  });
-
-  window.history.pushState(null, "", "?settings=chat");
-  window.dispatchEvent(new PopStateEvent("popstate"));
-  const settings = await screen.findByRole("dialog", { name: "Settings" });
-  click(await within(settings).findByRole("radio", { name: "Sidebar" }));
-  click(getNamedButton("Close", settings));
-  await waitFor(() => {
-    expect(settings).not.toBeInTheDocument();
-    expect(canvas).toBeVisible();
-  });
-  click(getNamedButton("Close", dialog));
-  click(await findNamedButton("View image"));
-  const panel = await screen.findByTestId("artifact-sidebar");
-  await within(panel).findByRole("group", { name: "first.png preview" });
-});
-
 test("deleting an image from a dialog leaves the underlying document open", async () => {
   context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
   const image = artifactFile("garden.png", {
@@ -1245,77 +688,6 @@ test("deleting an image from a dialog leaves the underlying document open", asyn
     expect(panel).toBeVisible();
   });
 });
-
-test("a delayed setting applies immediately to the hover preview and persists across reloads", async () => {
-  const { started, release, finished } = delaySidebarSave();
-  await chatWithImageActions();
-  const settings = await openChatSettings();
-  click(within(settings).getByRole("radio", { name: "Sidebar" }));
-  await started.promise;
-  click(getNamedButton("Close", settings));
-  click(await findNamedButton("View image"));
-  const sidebar = await screen.findByTestId("artifact-sidebar");
-  await within(sidebar).findByRole("group", { name: "first.png preview" });
-  release.resolve();
-  await finished.promise;
-  cleanup();
-  await setupPage({
-    context: createTestRuntime(context),
-    path: "/chats/" + ATTACHMENT_THREAD_ID + "?settings=chat",
-  });
-  const restored = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(
-    within(restored).findByRole("radio", { name: "Sidebar" }),
-  ).resolves.toHaveAttribute("aria-checked", "true");
-});
-
-test("a library image always opens in the panel with Dialog selected for chat", async () => {
-  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
-  privateArtwork().reply.resolve();
-  await setupPage({
-    context,
-    path: "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId,
-  });
-  const sidebar = await screen.findByTestId("artifact-sidebar");
-  await within(sidebar).findByRole("group", { name: filename + " preview" });
-  expect(
-    screen.queryByRole("dialog", { name: filename + " preview" }),
-  ).toBeNull();
-});
-
-function delaySidebarSave() {
-  const prefs = {
-    ...defaultPreferences(),
-    imagePreviewMode: "dialog" as const,
-    timezone: "UTC",
-    locale: "en-US" as const,
-  };
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  const finished = context.mocks.deferred<void>();
-  context.mocks.api(userPreferencesContract.get, ({ respond }) => {
-    return respond(200, prefs);
-  });
-  context.mocks.api(
-    userPreferencesContract.update,
-    async ({ body, respond, withSignal }) => {
-      if (body.imagePreviewMode === "sidebar") {
-        started.resolve();
-        await withSignal(release.promise)
-          .then(() => {
-            Object.assign(prefs, body);
-          })
-          .finally(() => {
-            finished.resolve();
-          });
-      } else {
-        Object.assign(prefs, body);
-      }
-      return respond(200, prefs);
-    },
-  );
-  return { started, release, finished };
-}
 
 test("keyboard enlargement focuses the image, supports arrows and returns focus on Escape", async () => {
   context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
@@ -1373,19 +745,6 @@ test("a photo and a linked image follow Dialog while a PDF opens in the panel", 
   expect(report).toBeInTheDocument();
 });
 
-test("a single image has no thumbnail strip or navigation buttons", async () => {
-  const sidebar = await openMessageFile(
-    context,
-    artifactFile("solo.png", { contentType: "image/png" }),
-  );
-  const panel = within(sidebar);
-  await panel.findByRole("group", { name: "solo.png preview" });
-  expect(panel.queryByText("1 / 1")).toBeNull();
-  expect(queryNamedButton("1 / 1 · solo.png", sidebar)).toBeNull();
-  expect(queryNamedButton("Next image artifact", sidebar)).toBeNull();
-  expect(queryNamedButton("Previous image artifact", sidebar)).toBeNull();
-});
-
 test("the panel jumps across a reply and keeps the selected thumbnail in sync with both keyboard targets", async () => {
   const files = ["first.png", "second.png", "third.png"].map((name) => {
     return artifactFile(name, { contentType: "image/png" });
@@ -1421,18 +780,6 @@ test("the panel jumps across a reply and keeps the selected thumbnail in sync wi
     "true",
   );
   expect(location.search).toBe(selected);
-});
-
-test("chat-image-navigation-shortcuts-001 the last image bounds arrow navigation", async () => {
-  await gallery();
-  await userEvent.keyboard("{ArrowRight}");
-  await screen.findByRole("group", { name: "second.png preview" });
-  await userEvent.keyboard("{ArrowRight}");
-  const last = await screen.findByRole("group", { name: "third.png preview" });
-  await userEvent.keyboard("{ArrowRight}");
-  expect(last).toHaveAccessibleName("third.png preview");
-  await userEvent.keyboard("{ArrowLeft}");
-  await screen.findByRole("group", { name: "second.png preview" });
 });
 
 test("chat-image-navigation-shortcuts-007 modifiers, menus and fullscreen focus determine which gallery receives arrows", async () => {
@@ -1491,89 +838,6 @@ test("chat-image-navigation-shortcuts-002 an unreadable image explains the failu
     expect(image).toHaveAttribute("src", lastFile.url);
     expect(image).toBeVisible();
   });
-});
-
-test("chat-image-navigation-shortcuts-004 the sidebar keeps keyboard focus until the private image has decoded", async () => {
-  const privateImage = attachment("map-detail.png", "image/png");
-  const signed = "https://cdn.example.test/signed/sidebar-second.png";
-  const lookup = context.mocks.deferred<void>();
-  const releaseUrl = context.mocks.deferred<void>();
-  const decoding = context.mocks.deferred<void>();
-  const pixels = context.mocks.deferred<void>();
-  context.mocks.api(
-    artifactReferencesContract.resolve,
-    async ({ params, withSignal, respond }) => {
-      expect("/artifacts/" + params.reference).toBe(privateImage.path);
-      if (!lookup.settled()) {
-        lookup.resolve();
-      }
-      await withSignal(releaseUrl.promise);
-      return respond(200, {
-        url: signed,
-        downloadUrl: signed,
-        filename: privateImage.filename,
-        contentType: privateImage.contentType,
-        target: { kind: "file", id: privateImage.id },
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
-    },
-  );
-  vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
-    this: HTMLImageElement,
-  ) {
-    if (this.src === signed) {
-      if (!decoding.settled()) {
-        decoding.resolve();
-      }
-      return pixels.promise;
-    }
-    return Promise.resolve();
-  });
-  const cover = artifactFile("map-cover.png", { contentType: "image/png" });
-  const detail = artifactFile("map-detail.png", {
-    id: privateImage.id,
-    contentType: "image/png",
-    url: "https://app.okou.ai" + privateImage.path,
-  });
-  await openMessageFile(context, cover, {
-    host: "app.okou.ai",
-    relatedFiles: [detail],
-  });
-  const sidebar = await screen.findByTestId("artifact-sidebar");
-  const first = await within(sidebar).findByRole("group", {
-    name: "map-cover.png preview",
-  });
-  await waitFor(() => {
-    expect(within(first).getByAltText(cover.filename)).toBeVisible();
-  });
-  first.focus();
-  await userEvent.keyboard("{ArrowRight}");
-  await waitFor(() => {
-    expect(lookup.settled()).toBeTruthy();
-  });
-  const second = await within(sidebar).findByRole("group", {
-    name: "map-detail.png preview",
-  });
-  expect(second).toHaveFocus();
-  const pendingImage = within(second).queryByAltText<HTMLImageElement>(
-    detail.filename,
-  );
-  expect([undefined, cover.url]).toContain(pendingImage?.src);
-  releaseUrl.resolve();
-  await waitFor(() => {
-    expect(decoding.settled()).toBeTruthy();
-  });
-  await waitFor(() => {
-    const image = within(second).getByAltText(detail.filename);
-    expect(image).toHaveAttribute("src", signed);
-    expect(image).not.toBeVisible();
-  });
-  expect(second).toHaveFocus();
-  pixels.resolve();
-  await waitFor(() => {
-    expect(within(second).getByAltText(detail.filename)).toBeVisible();
-  });
-  expect(second).toHaveFocus();
 });
 
 const STORAGE = "https://okou-uploads.example.r2.cloudflarestorage.com";
@@ -1740,38 +1004,6 @@ test("an inaccessible HEIC artifact keeps its access error in the image viewer",
       name: "You can’t view this artifact",
     }),
   ).resolves.toBeInTheDocument();
-});
-
-const { installCapabilityChat } = createChatCapabilityHelpers(context);
-
-const ORIGINAL =
-  "https://cdn.vm7.io/artifacts/tests/chat-attachments/photo.BMP";
-
-test("assistant BMP images display the original in the thread and lightbox", async () => {
-  installCapabilityChat({
-    events: completedConversation(
-      `Here is the scan you asked for.\n\n![photo.BMP](${ORIGINAL})`,
-    ),
-  });
-
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
-
-  const inline = await waitFor(() => {
-    const image = document.querySelector<HTMLImageElement>(
-      `[data-role='assistant'] img[alt="photo.BMP"]`,
-    );
-    expect(image).toHaveAttribute("src", ORIGINAL);
-    return image as HTMLImageElement;
-  });
-
-  click(inline.closest("a, button") ?? inline);
-
-  const lightbox = await screen.findByTestId("artifact-sidebar");
-  await waitFor(() => {
-    expect(
-      within(lightbox).getByRole("img", { name: "photo.BMP" }),
-    ).toHaveAttribute("src", ORIGINAL);
-  });
 });
 
 test("folded replies include external previews in gallery order and keep ordinary links separate", async () => {

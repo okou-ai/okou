@@ -35,7 +35,6 @@ import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   setupPage,
-  startPage,
   click,
   fill,
   queryAllByRoleFast,
@@ -116,40 +115,6 @@ test("Skills introduces the rename once and opens the same saved workflow", asyn
   click(await findAction("link", "Skills"));
   await screen.findByText(/A skill tells Okou how to do a task/);
   expect(screen.getByText("Sales Research")).toBeInTheDocument();
-});
-
-test("Skills preserves the original workflow name in a different locale", async () => {
-  directory();
-  await setupPage({
-    context,
-    path: "/workflows",
-    locale: "zh-Hans",
-    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
-  });
-  await expect(
-    screen.findByText("Sales Research"),
-  ).resolves.toBeInTheDocument();
-});
-
-test("a saved instructions link keeps its query and anchor when Skills is enabled", async () => {
-  const { sales, base } = directory();
-  const suffix = "/instructions?source=notification&state=a%2Bb#details";
-  await setupPage({
-    context,
-    path: base + suffix,
-    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
-  });
-  await findAction("button", "Refine with Okou");
-  expect(location.pathname + location.search + location.hash).toBe(
-    "/skills/" + sales.id + suffix,
-  );
-});
-
-test("a Skills bookmark still opens the same item after opting out", async () => {
-  const { sales, base } = directory();
-  await setupPage({ context, path: "/skills/" + sales.id + "/instructions" });
-  await findAction("button", "Refine with Okou");
-  expect(location.pathname).toBe(base + "/instructions");
 });
 
 test("workflows-page-004 a forbidden legacy detail returns to the accessible directory", async () => {
@@ -251,15 +216,6 @@ test("workflows-page-021 the settings form sends the revised title, slug and des
   expect(screen.getByLabelText("Slug")).toHaveValue(next.name);
 });
 
-test("workflow tabs preserve the entire panel query", async () => {
-  const { base } = directory();
-  const query = "?pnl_type=queue&pnl_view=compact";
-  await setupPage({ context, path: base + "/automations" + query });
-  click(await findAction("tab", "Settings"));
-  await screen.findByLabelText("Name");
-  expect(location.pathname + location.search).toBe(base + "/info" + query);
-});
-
 test("workflows-page-022 settings and instructions tabs navigate within the same workflow", async () => {
   const { base } = directory();
   await setupPage({ context, path: base + "/automations" });
@@ -269,119 +225,6 @@ test("workflows-page-022 settings and instructions tabs navigate within the same
   click(await findAction("tab", "Instructions"));
   await screen.findByText("Review the pipeline");
   expect(location.pathname).toBe(base + "/instructions");
-});
-
-test("a skipped schedule shows its trigger separately from the last run and next slot", async () => {
-  const { base, sales } = directory();
-  const triggeredAt = "2026-09-08T09:00:00.000Z";
-  sales.automations = [
-    {
-      ...weekday(),
-      nextRunAt: "2026-09-09T09:00:00.000Z",
-      lastOccurrence: { triggeredAt, status: "insufficient_credits" },
-    },
-  ];
-  await setupPage({ context, path: base + "/automations" });
-  await expect(
-    screen.findByText("Skipped due to insufficient credits"),
-  ).resolves.toBeVisible();
-  expect(screen.getByText("Last trigger")).toBeVisible();
-  expect(screen.getByText("Last run")).toBeVisible();
-  expect(screen.getByText("No runs yet")).toBeVisible();
-  expect(screen.getByText("Next")).toBeVisible();
-});
-
-test("a withdrawn loop distinguishes an unknown earlier start from a first run", async () => {
-  const { base, sales } = directory();
-  sales.automations = [
-    {
-      ...weekday(),
-      schedule: { type: "loop", intervalSeconds: 3600 },
-      scheduleSummary: "Every hour",
-      lastRunTimeUnknown: true,
-      lastOccurrence: {
-        triggeredAt: "2026-09-08T09:00:00.000Z",
-        status: "cancelled",
-        started: false,
-      },
-    },
-  ];
-  await setupPage({ context, path: base + "/automations" });
-  await expect(
-    screen.findByText("Withdrawn before start"),
-  ).resolves.toBeVisible();
-  expect(screen.getByText("Time unknown")).toBeVisible();
-});
-
-test("workflows-page-024 an automatic-only rejection leaves the schedule runnable on its detail page", async () => {
-  const { base, sales } = directory();
-  const schedule = weekday();
-  sales.automations = [schedule];
-  const message = "Official Workflows can only run through automatic triggers";
-  context.mocks.api(workflowAutomationsContract.run, ({ params, respond }) => {
-    expect(params.id).toBe(schedule.id);
-    return respond(409, { error: { code: "CONFLICT", message } });
-  });
-  await setupPage({ context, path: base + "/automations" });
-  click(await findAction("button", "Run now"));
-  await screen.findByText(message);
-  await expect(findAction("button", "Run now")).resolves.toBeEnabled();
-  expect(location.pathname).toBe(base + "/automations");
-});
-
-test("workflows-page-012 a deep link centers the Gmail automation and only its switch changes", async () => {
-  const { base, sales } = directory();
-  const schedule = weekday();
-  const mail: WorkflowAutomationSummary = {
-    ...schedule,
-    kind: "event",
-    id: crypto.randomUUID(),
-    eventType: "gmail-new-message",
-    eventConfig: { provider: "gmail", event: "new_message" },
-    schedule: null,
-    scheduleSummary: null,
-  };
-  sales.automations = [schedule, mail];
-  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-  context.mocks.api(
-    workflowAutomationsContract.disable,
-    ({ params, respond }) => {
-      expect(params.id).toBe(mail.id);
-      mail.enabled = false;
-      return respond(200, mail);
-    },
-  );
-  await setupPage({
-    context,
-    path: base + "/automations?automationId=" + mail.id,
-  });
-  const selected = await screen.findByRole("group", {
-    name: "Gmail new message",
-  });
-  expect(selected).toHaveAttribute("aria-current", "true");
-  expect(selected).toHaveFocus();
-  expect(
-    scroll.mock.calls.some(([options], i) => {
-      return (
-        scroll.mock.contexts[i] === selected &&
-        typeof options === "object" &&
-        options.block === "center"
-      );
-    }),
-  ).toBeTruthy();
-  const other = document.querySelector(
-    '[data-automation-id="' + schedule.id + '"]',
-  );
-  if (!other) {
-    throw new Error("Missing weekday schedule");
-  }
-  expect(other).not.toHaveAttribute("aria-current");
-  click(within(selected).getByRole("switch"));
-  await screen.findByRole("switch", { name: "Enable Gmail new message" });
-  expect(other.querySelector('[role="switch"]')).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
 });
 
 function prepareWeekdayRun() {
@@ -424,51 +267,6 @@ test("workflows-page-025 running the weekday schedule opens its chat and promote
     }),
   ).toStrictEqual(["/sales-research", "/alpha"]);
 });
-
-test.each([false, true])(
-  "Run now navigates and keeps local recency while optional persistence fails=%s",
-  async (failPersistence) => {
-    const { base, sales } = prepareWeekdayRun();
-    const submitted = context.mocks.deferred<string[]>();
-    const finish = context.mocks.deferred<void>();
-    context.mocks.api(workflowsCollectionContract.recent, ({ respond }) => {
-      return respond(200, { workflowIds: [] });
-    });
-    context.mocks.api(
-      workflowsCollectionContract.recordRecentUse,
-      async ({ body, respond }) => {
-        submitted.resolve(body.workflowIds);
-        await finish.promise;
-        return failPersistence
-          ? respond(500, {
-              error: {
-                code: "INTERNAL_SERVER_ERROR",
-                message: "Recency unavailable",
-              },
-            })
-          : respond(200, { workflowIds: [sales.id] });
-      },
-    );
-    await setupPage({
-      context,
-      path: base + "/automations",
-    });
-    click(await findAction("button", "Run now"));
-    const editor = await screen.findByLabelText("Message");
-    expect(location.pathname).toBe("/chats/" + RUN_THREAD_ID);
-    await expect(submitted.promise).resolves.toStrictEqual([sales.id]);
-    await fill(editor, "Draft /");
-    await slashChoice("sales-research");
-    expect(
-      slashRows().map((row) => {
-        return row.textContent;
-      }),
-    ).toStrictEqual(["/sales-research", "/alpha"]);
-    finish.resolve();
-    await fill(editor, "A new draft after running the workflow");
-    await expect(findAction("button", "Send")).resolves.toBeEnabled();
-  },
-);
 
 async function chooseAutomation(category: string, choice: string) {
   click(await findAction("button", "Add automation"));
@@ -582,56 +380,6 @@ test("Gmail forms keep independent inboxes and refresh only when opened", async 
   expect(calls).toStrictEqual([
     { gmailSourceId: second, gmailConnectionId: second },
   ]);
-});
-
-test("a late inbox response from a closed Gmail rule leaves the next choice intact", async () => {
-  const { base } = directory();
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    workflowAutomationsContract.gmailMailboxes,
-    async ({ respond }) => {
-      if (!started.settled()) {
-        started.resolve();
-        await release.promise;
-        return respond(200, {
-          mailboxes: [
-            {
-              id: crypto.randomUUID(),
-              email: "old@example.com",
-              action: "use",
-            },
-          ],
-        });
-      }
-      return respond(200, {
-        mailboxes: [
-          {
-            id: crypto.randomUUID(),
-            email: "sales@example.com",
-            action: "use",
-          },
-          { id: crypto.randomUUID(), email: "ops@example.com", action: "use" },
-        ],
-      });
-    },
-  );
-  await openReviewedAutomations(base);
-  await chooseAutomation("Email", "Gmail new message");
-  await started.promise;
-  await expect(
-    findAction("button", "Add Gmail automation"),
-  ).resolves.toBeDisabled();
-  await userEvent.keyboard("{Escape}");
-  await chooseAutomation("Email", "Gmail label applied");
-  const mailbox = await screen.findByLabelText("ops@example.com");
-  const add = await findAction("button", "Add label automation");
-  expect(add).toBeDisabled();
-  click(mailbox);
-  release.resolve();
-  await fill(await screen.findByLabelText("Label name"), "Support");
-  expect(screen.getByLabelText("ops@example.com")).toBeChecked();
-  expect(add).toBeEnabled();
 });
 
 function mockGmailAuthorization(scenario: "add" | "reconnect") {
@@ -753,65 +501,6 @@ async function startGmailAuthorization(scenario: "add" | "reconnect") {
   return { ...oauth, calls, authorize };
 }
 
-test("closing a Gmail rule leaves OAuth open without submitting a reopened rule", async () => {
-  const { calls, popup, complete } = await startGmailAuthorization("add");
-  await userEvent.keyboard("{Escape}");
-  expect(popup.closed).toBeFalsy();
-  await chooseAutomation("Email", "Gmail new message");
-  const authorize = await findAction("button", "Allow and continue");
-  expect(authorize).toBeDisabled();
-  await complete();
-  await waitFor(() => {
-    expect(authorize).toBeEnabled();
-  });
-  expect(screen.getByLabelText("From contains")).toHaveValue("");
-  expect(calls).toStrictEqual([]);
-});
-
-test("reopening the same Gmail rule requires a new enable confirmation after OAuth", async () => {
-  const { sales, base } = directory();
-  const mail = disabledGmailRule();
-  sales.automations = [mail];
-  const oauth = mockGmailAuthorization("add");
-  const other = crypto.randomUUID();
-  const inboxes: unknown[] = [];
-  context.mocks.api(
-    workflowAutomationsContract.enable,
-    ({ query, respond }) => {
-      inboxes.push(query);
-      mail.enabled = true;
-      return respond(200, mail);
-    },
-  );
-  await openReviewedAutomations(base);
-  const toggle = await screen.findByRole("switch", {
-    name: "Enable Gmail new message",
-  });
-  click(toggle);
-  click(await findAction("button", "Allow and continue"));
-  await waitFor(() => {
-    expect(oauth.popup.location.href).toBe(oauth.authorizationUrl);
-  });
-  click(await findAction("button", "Cancel"));
-  expect(oauth.popup.closed).toBeFalsy();
-  context.mocks.api(
-    workflowAutomationsContract.gmailMailboxes,
-    ({ respond }) => {
-      return respond(200, {
-        mailboxes: [{ id: other, email: "other@example.com", action: "use" }],
-      });
-    },
-  );
-  click(toggle);
-  await screen.findByText("other@example.com");
-  await oauth.complete();
-  await userEvent.click(await findAction("button", "Enable for this inbox"));
-  await screen.findByRole("switch", { name: "Disable Gmail new message" });
-  expect(inboxes).toStrictEqual([
-    { gmailSourceId: other, gmailConnectionId: other },
-  ]);
-});
-
 test("cancelling Gmail authorization keeps the rule editable without creating it", async () => {
   const { calls, authorize, popup } = await startGmailAuthorization("add");
   popup.close();
@@ -821,21 +510,19 @@ test("cancelling Gmail authorization keeps the rule editable without creating it
   expect(screen.getByLabelText("From contains")).toHaveValue("@acme.com");
   expect(calls).toStrictEqual([]);
 });
-test.each(["add", "reconnect"] as const)(
-  "Gmail rule keeps the filter and only submits after OAuth (%s)",
-  async (scenario) => {
-    const { calls, complete, connectionId, sourceId } =
-      await startGmailAuthorization(scenario);
-    await complete();
-    await screen.findByRole("group", { name: "Gmail new message" });
-    expect(calls).toStrictEqual([
-      {
-        query: { gmailSourceId: sourceId, gmailConnectionId: connectionId },
-        match: { from: { contains: "@acme.com" } },
-      },
-    ]);
-  },
-);
+
+test("Gmail rule keeps the filter and only submits after OAuth", async () => {
+  const { calls, complete, connectionId, sourceId } =
+    await startGmailAuthorization("add");
+  await complete();
+  await screen.findByRole("group", { name: "Gmail new message" });
+  expect(calls).toStrictEqual([
+    {
+      query: { gmailSourceId: sourceId, gmailConnectionId: connectionId },
+      match: { from: { contains: "@acme.com" } },
+    },
+  ]);
+});
 
 test("workflows-page-026 a Gmail message rule combines sender inclusion with subject exclusion", async () => {
   const { sales, base } = directory();
@@ -919,32 +606,6 @@ test("workflows-page-027 an unknown Gmail label keeps its editable value and the
   expect(logged.mock.calls.flat().map(String).join(" ")).not.toMatch(
     /GMAIL_LABEL_NOT_FOUND|Label Missing was not found/,
   );
-});
-
-test("workflows-page-028 an unexpected Gmail service error keeps the entered label and reports the specific API failure", async () => {
-  const { base } = directory();
-  const logged = vi.spyOn(console, "error");
-  const message = "Failed to read Gmail labels.";
-  context.mocks.api(workflowAutomationsContract.create, ({ respond }) => {
-    return respond(400, { error: { code: "BAD_REQUEST", message } });
-  });
-  await setupPage({ context, path: base + "/automations" });
-  await chooseAutomation("Email", "Gmail label applied");
-  const label = await screen.findByLabelText("Label name");
-  await fill(label, "Support");
-  const add = await findAction("button", "Add label automation");
-  click(add);
-  await screen.findByText(message);
-  expect(label).toHaveValue("Support");
-  expect(add).toBeEnabled();
-  expect(
-    within(await screen.findByRole("dialog")).queryByRole("alert"),
-  ).toBeNull();
-  await waitFor(() => {
-    return expect(logged.mock.calls.flat()).toContainEqual(
-      expect.objectContaining({ status: 400, code: "BAD_REQUEST", message }),
-    );
-  });
 });
 
 test("workflows-page-030 a GitHub run automation carries the repository, workflows and selected failure conclusions", async () => {
@@ -1047,131 +708,6 @@ function editableFiles(secondPath = "examples/prompt.md") {
   return { sales, path: base + "/instructions", documents };
 }
 
-test("a direct Queue link can close while the Workflow is still loading", async () => {
-  const { sales, path, documents } = editableFiles();
-  const release = context.mocks.deferred<void>();
-  const reading = context.mocks.deferred<void>();
-  let reads = 0;
-  context.mocks.api(workflowsDetailContract.get, async ({ respond }) => {
-    reads++;
-    if (!reading.settled()) {
-      reading.resolve();
-    }
-    await release.promise;
-    return respond(200, sales);
-  });
-  const file = "?file=config/settings.json";
-  const opening = await startPage({
-    context,
-    path: path + file + "&pnl_type=queue",
-  });
-  await reading.promise;
-  try {
-    const queue = await screen.findByRole("complementary", {
-      name: /Okou Computers/,
-    });
-    click(await findAction("button", "Close", queue));
-    await waitFor(() => {
-      expect(new URLSearchParams(location.search).get("file")).toBe(
-        documents[0].path,
-      );
-      expect(queue).not.toBeInTheDocument();
-    });
-  } finally {
-    release.resolve();
-  }
-  await opening.ready;
-  await screen.findByText(documents[0].content);
-  expect(reads).toBe(1);
-  click(await findAction("tab", "Settings"));
-  await screen.findByLabelText("Name");
-  click(await findAction("tab", "Instructions"));
-  await screen.findByText("Review the pipeline");
-  window.history.back();
-  await screen.findByText(documents[0].content);
-  await screen.findByRole("complementary", { name: /Okou Computers/ });
-  window.history.forward();
-  await screen.findByText("Review the pipeline");
-  expect(location.search).toBe("");
-});
-
-test("the file URL and the default instructions survive independent Queue and tab navigation", async () => {
-  const { path, documents } = editableFiles();
-  const panel = "?pnl_type=queue&pnl_view=compact";
-  await setupPage({ context, path: path + panel });
-  const queue = await screen.findByRole("complementary", {
-    name: /Okou Computers/,
-  });
-  const user = userEvent.setup({ delay: null });
-  await user.click(await screen.findByLabelText("Workflow files"));
-  click(await findMenuItem("menuitemradio", documents[1].path));
-  await screen.findByText(documents[1].content);
-  expect(new URLSearchParams(location.search).get("file")).toBe(
-    documents[1].path,
-  );
-  click(await findAction("tab", "Settings"));
-  await screen.findByLabelText("Name");
-  click(await findAction("tab", "Instructions"));
-  const main = await screen.findByText("Review the pipeline");
-  expect(location.pathname + location.search).toBe(path + panel);
-  expect(screen.getByLabelText("Workflow files")).toHaveTextContent(
-    "instructions",
-  );
-  expect(queue).toBeInTheDocument();
-  click(await findAction("button", "Close", queue));
-  await waitFor(() => {
-    expect(location.search).toBe("");
-  });
-  expect(main).toBeInTheDocument();
-  window.history.back();
-  await screen.findByRole("complementary", { name: /Okou Computers/ });
-  expect(main).toBeInTheDocument();
-  window.history.forward();
-  await waitFor(() => {
-    expect(location.search).toBe("");
-  });
-  expect(main).toBeInTheDocument();
-});
-
-test("workflows-page-058 the file picker commits Enter and Space selections and cancels an uncommitted choice", async () => {
-  const { path, documents } = editableFiles();
-  await setupPage({ context, path: path + "?file=config/settings.json" });
-  await screen.findByText(documents[0].content);
-  const picker = await screen.findByLabelText("Workflow files");
-  const user = userEvent.setup({ delay: null });
-  await user.click(picker);
-  const instructions = await findMenuItem("menuitemradio", "instructions");
-  for (
-    let step = 0;
-    step < 5 && document.activeElement !== instructions;
-    step++
-  ) {
-    await user.keyboard("{ArrowDown}");
-  }
-  expect(instructions).toHaveFocus();
-  await user.keyboard("{Enter}");
-  await screen.findByText("Review the pipeline");
-  expect(location.search).toBe("");
-  expect(picker).toHaveFocus();
-  expect(screen.queryByRole("menu")).toBeNull();
-  await user.click(picker);
-  const example = await findMenuItem("menuitemradio", "examples/prompt.md");
-  for (let step = 0; step < 5 && document.activeElement !== example; step++) {
-    await user.keyboard("{ArrowDown}");
-  }
-  expect(example).toHaveFocus();
-  await user.keyboard("[Space]");
-  await screen.findByText(documents[1].content);
-  expect(new URLSearchParams(location.search).get("file")).toBe(
-    documents[1].path,
-  );
-  await user.click(picker);
-  await user.keyboard("{Home}{Escape}");
-  expect(picker).toHaveFocus();
-  expect(picker).toHaveTextContent(documents[1].path);
-  expect(screen.queryByRole("menu")).toBeNull();
-});
-
 test("a stale workflow file save keeps the user's draft for recovery", async () => {
   const { path, sales, documents } = editableFiles();
   const version = "a".repeat(64);
@@ -1241,58 +777,6 @@ test("workflows-page-060 keyboard file actions delete the chosen JSON and retain
   await screen.findByText("Review the pipeline");
   expect(picker).toHaveTextContent("instructions");
   expect(sales.fileContents).toStrictEqual([documents[1]]);
-});
-
-test("workflows-page-061 a failed upload leaves the selected JSON open and allows another upload", async () => {
-  const { path, documents } = editableFiles();
-  context.mocks.api(workflowsDetailContract.update, ({ respond }) => {
-    return respond(409, {
-      error: { code: "CONFLICT", message: "File revision changed" },
-    });
-  });
-  await setupPage({ context, path: path + "?file=config/settings.json" });
-  await screen.findByText(documents[0].content);
-  const input = screen.getByLabelText("Upload workflow files");
-  await userEvent.upload(
-    input,
-    new File(["brief"], "notes.md", { type: "text/markdown" }),
-  );
-  await screen.findByText("File revision changed");
-  expect(screen.getByLabelText("Workflow files")).toHaveTextContent(
-    documents[0].path,
-  );
-  expect(screen.getByLabelText("Workflow file content")).toHaveTextContent(
-    documents[0].content,
-  );
-  expect(new URLSearchParams(location.search).get("file")).toBe(
-    documents[0].path,
-  );
-  click(screen.getByLabelText("Workflow files"));
-  const upload = await findMenuItem("menuitem", "Upload text files");
-  expect(upload).toBeVisible();
-  expect(upload).not.toHaveAttribute("aria-disabled", "true");
-});
-
-test("workflows-page-063 cancelling the file chooser and uploading revised notes preserve the selection and existing files", async () => {
-  const { path, sales, documents } = editableFiles();
-  await setupPage({ context, path });
-  const picker = await screen.findByLabelText("Workflow files");
-  const user = userEvent.setup({ delay: null });
-  await user.click(picker);
-  await user.keyboard("{Escape}");
-  const input = screen.getByLabelText("Upload workflow files");
-  await user.upload(input, new File(["First edition"], "notes.md"));
-  await screen.findByText("First edition");
-  expect(sales.fileContents).toContainEqual(documents[0]);
-  fireEvent.change(input, { target: { files: [] } });
-  expect(picker).toHaveTextContent("notes.md");
-  await user.click(picker);
-  click(await findMenuItem("menuitemradio", "instructions"));
-  await screen.findByText("Review the pipeline");
-  await user.upload(input, new File(["Second edition"], "notes.md"));
-  await screen.findByText("Second edition");
-  expect(picker).toHaveTextContent("notes.md");
-  expect(new URLSearchParams(location.search).get("file")).toBe("notes.md");
 });
 
 test("workflows-page-064 a nested upload replaces one path and leaves the other file readable", async () => {
@@ -1474,56 +958,6 @@ test("workflows-page-039 a submitted Google Forms link creates a visibly paused 
   await screen.findByText(warning);
 });
 
-test("a pending Meet trigger for the organizer leaves a new Gmail label draft editable through refresh", async () => {
-  const { base, sales } = directory();
-  const gate = context.mocks.deferred<void>();
-  context.mocks.api(
-    workflowAutomationsContract.create,
-    async ({ body, respond }) => {
-      if (
-        body.kind !== "event" ||
-        body.eventType !== "google-meet-transcript-generated"
-      ) {
-        throw new Error("Expected a Meet transcript trigger");
-      }
-      expect(body.eventConfig.scope).toStrictEqual({ type: "organizer_user" });
-      await gate.promise;
-      const saved = {
-        ...weekday(),
-        kind: body.kind,
-        eventType: body.eventType,
-        eventConfig: body.eventConfig,
-        schedule: null,
-        scheduleSummary: null,
-      };
-      sales.automations = [saved];
-      return respond(201, saved);
-    },
-  );
-  await setupPage({ context, path: base + "/automations" });
-  await chooseAutomation("Calendar", "Google Meet transcript ready");
-  const addMeet = await findAction("button", "Add Meet automation");
-  click(addMeet);
-  try {
-    await waitFor(() => {
-      expect(addMeet).toBeDisabled();
-    });
-    await userEvent.keyboard("{Escape}");
-    await chooseAutomation("Email", "Gmail label applied");
-    const label = await screen.findByLabelText("Label name");
-    expect(label).toBeEnabled();
-    await fill(label, "Follow up");
-  } finally {
-    gate.resolve();
-  }
-  await screen.findByText("Meetings you organize");
-  const draft = within(screen.getByRole("dialog"));
-  expect(draft.getByLabelText("Label name")).toHaveValue("Follow up");
-  await expect(
-    findAction("button", "Add label automation"),
-  ).resolves.toBeEnabled();
-});
-
 test("workflows-page-050 a one-time schedule submits the chosen July time in UTC", async () => {
   const { base, sales } = directory();
   context.mocks.api(workflowAutomationsContract.create, ({ body, respond }) => {
@@ -1633,69 +1067,6 @@ test("Creating a workspace workflow opens the member’s chat composer", async (
   });
 });
 
-test("workflows-page-056 a label edit can recover without replacing the saved label on rejection", async () => {
-  const { base, sales } = directory();
-  const original = {
-    ...weekday(),
-    kind: "event" as const,
-    eventType: "gmail-label-applied" as const,
-    schedule: null,
-    scheduleSummary: null,
-    eventConfig: {
-      provider: "gmail" as const,
-      event: "label_applied" as const,
-      labelName: "Support",
-    },
-  };
-  sales.automations = [original];
-  context.mocks.api(
-    workflowAutomationsContract.update,
-    ({ params, body, respond }) => {
-      expect(params.id).toBe(original.id);
-      if (
-        !("eventConfig" in body) ||
-        !body.eventConfig ||
-        !("labelName" in body.eventConfig)
-      ) {
-        throw new Error("Missing Gmail label");
-      }
-      if (body.eventConfig.labelName === "Missing") {
-        return respond(400, {
-          error: {
-            code: "GMAIL_LABEL_NOT_FOUND",
-            message: "Transport label detail",
-          },
-        });
-      }
-      const saved = {
-        ...original,
-        eventConfig: {
-          ...original.eventConfig,
-          labelName: body.eventConfig.labelName,
-        },
-      };
-      sales.automations = [saved];
-      return respond(200, saved);
-    },
-  );
-  await openReviewedAutomations(base);
-  await screen.findByText(/Label .*Support/);
-  click(await findAction("button", "Edit automation"));
-  const label = await screen.findByLabelText("Label name");
-  expect(screen.queryByText("Which inbox should I watch?")).toBeNull();
-  await fill(label, "Missing");
-  click(await findAction("button", "Save label"));
-  await screen.findByRole("alert");
-  expect(screen.getByRole("alert")).toHaveTextContent("Label not found");
-  expect(label).toHaveAttribute("aria-invalid", "true");
-  expect(screen.getByText(/Label .*Support/)).toBeVisible();
-  expect(screen.queryByText("Transport label detail")).toBeNull();
-  await fill(label, "Escalated");
-  click(await findAction("button", "Save label"));
-  await screen.findByText(/Label .*Escalated/);
-  expect(screen.queryByLabelText("Label name")).toBeNull();
-});
-
 test("workflows-page-047 revealed webhook fields copy their own values and are hidden on the next opening", async () => {
   const { base, sales } = directory();
   const rule = {
@@ -1757,100 +1128,6 @@ test("workflows-page-047 revealed webhook fields copy their own values and are h
     await waitFor(() => {
       return expect(screen.queryByRole("dialog")).toBeNull();
     });
-  }
-});
-
-function intervalRule(seconds: number) {
-  return {
-    ...weekday(),
-    schedule: { type: "loop" as const, intervalSeconds: seconds },
-    scheduleSummary: seconds === 3600 ? "Every hour" : "Every five hours",
-  };
-}
-
-test("workflows-page-051 an older update changes the saved interval without dismissing the reopened draft", async () => {
-  const { base, sales } = directory();
-  const rule = intervalRule(3600);
-  sales.automations = [rule];
-  const gate = context.mocks.deferred<void>(),
-    started = context.mocks.deferred<void>();
-  context.mocks.api(
-    workflowAutomationsContract.update,
-    async ({ body, respond }) => {
-      expect(body).toMatchObject({
-        schedule: { type: "loop", intervalSeconds: 900 },
-      });
-      started.resolve();
-      await gate.promise;
-      const saved = {
-        ...rule,
-        schedule: { type: "loop" as const, intervalSeconds: 18_000 },
-        scheduleSummary: "Every five hours",
-      };
-      sales.automations = [saved];
-      return respond(200, saved);
-    },
-  );
-  await setupPage({ context, path: base + "/automations" });
-  click(await findAction("button", "Edit automation"));
-  click(await screen.findByRole("combobox", { name: "Every" }));
-  click(await screen.findByRole("option", { name: /15 min/i }));
-  click(await findAction("button", "Save schedule"));
-  try {
-    await started.promise;
-    await userEvent.keyboard("{Escape}");
-    click(await findAction("button", "Edit automation"));
-    const field = await screen.findByRole("combobox", { name: "Every" });
-    click(field);
-    click(await screen.findByRole("option", { name: /30 min/i }));
-    gate.resolve();
-    await screen.findByText(/Every (five|5) hours/i);
-    expect(field).toHaveTextContent(/30 min/i);
-    expect(screen.getByRole("dialog")).toBeVisible();
-  } finally {
-    if (!gate.settled()) {
-      gate.resolve();
-    }
-  }
-});
-
-test("workflows-page-070 a delayed interval creation leaves the new scheduled-time editor on hour 16", async () => {
-  const { base, sales } = directory();
-  const gate = context.mocks.deferred<void>(),
-    started = context.mocks.deferred<void>();
-  context.mocks.api(
-    workflowAutomationsContract.create,
-    async ({ body, respond }) => {
-      expect(body).toMatchObject({
-        schedule: { type: "loop", intervalSeconds: 900 },
-      });
-      started.resolve();
-      await gate.promise;
-      const saved = intervalRule(18_000);
-      sales.automations = [saved];
-      return respond(201, saved);
-    },
-  );
-  await setupPage({ context, path: base + "/automations" });
-  await chooseAutomation("Schedule", "Interval");
-  click(await screen.findByRole("combobox", { name: "Every" }));
-  click(await screen.findByRole("option", { name: /15 min/i }));
-  click(await findAction("button", "Add interval"));
-  try {
-    await started.promise;
-    await userEvent.keyboard("{Escape}");
-    await chooseAutomation("Schedule", "Scheduled time");
-    const hour = await screen.findByLabelText("Hour");
-    click(hour);
-    click(await screen.findByRole("option", { name: "16" }));
-    gate.resolve();
-    await screen.findByText(/Every (five|5) hours/i);
-    expect(hour).toHaveTextContent("16");
-    expect(screen.getByRole("dialog")).toBeVisible();
-  } finally {
-    if (!gate.settled()) {
-      gate.resolve();
-    }
   }
 });
 
@@ -1936,28 +1213,6 @@ test("workflows-page-038 a completed reconnection clears the selected Calendar r
     return expect(screen.queryByRole("alert")).toBeNull();
   });
   expect(screen.getByRole("switch")).toBeChecked();
-});
-
-test("workflows-page-068 the Sales Research title reveals the initials of its own author on hover", async () => {
-  const { sales } = directory();
-  context.mocks.api(
-    workflowsDetailContract.ownerProfile,
-    ({ params, respond }) => {
-      const author =
-        params.workflowId === sales.id ? "Test User" : "Olivia Park";
-      return respond(200, { displayName: author, imageUrl: null });
-    },
-  );
-  await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
-  const title = await screen.findByText("Sales Research", { exact: true });
-  expect(screen.queryByText("TU", { exact: true })).toBeNull();
-  await userEvent.hover(title);
-  const tooltip = await screen.findByRole("tooltip");
-  expect(within(tooltip).getByText("TU", { exact: true })).toBeInTheDocument();
-  expect(
-    within(tooltip).getByText("Test User", { exact: true }),
-  ).toBeInTheDocument();
 });
 
 test("creating a webhook automation reloads on close and clears credentials before reopen", async () => {

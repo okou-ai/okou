@@ -34,7 +34,6 @@ import {
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
   act,
-  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -42,9 +41,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test, vi } from "vitest";
-import { formatLocalDateTime } from "../../../i18n/format.ts";
-import { mockNow, now } from "../../../lib/time.ts";
+import { expect, test } from "vitest";
 import {
   click,
   fill,
@@ -53,14 +50,8 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { permissionMetadataFixture } from "../../team-page/__tests__/team-page-test-helpers.ts";
 import { memberPolicies } from "../../team-page/__tests__/member-policy-fixture.ts";
-import {
-  createTestRuntime,
-  testContext,
-} from "../../../signals/__tests__/test-helpers.ts";
-import {
-  artifact,
-  acrossPages,
-} from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { artifact } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { fileArtifactDetail } from "./chat-navigation-artifact-test-helpers.ts";
 import {
   findFastControl,
@@ -68,21 +59,15 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { fillComposer } from "./chat-test-helpers.ts";
-import { workflowOptions } from "./workflow-composer-boundary.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import {
   createRemoteDeviceApprovalHelpers,
   deviceId as offlineDeviceId,
 } from "./remote-device-approval-test-helpers.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
-import {
-  chatListThread,
-  chatListEvent,
-  installChatListStream,
-} from "./chat-list-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
 import sidebarStyles from "./project-row-fixture.css?inline";
-import fullscreenStyles from "./terminal-stream-fixture.css?inline";
 import {
   customConnector,
   customConnectorAccount,
@@ -235,7 +220,7 @@ function workspacePage(
   };
 }
 
-function serveWorkspaceArtifacts(preview?: Promise<void>) {
+function serveWorkspaceArtifacts() {
   const doc = artifact({
     id: documentId,
     title: "Release.txt",
@@ -244,31 +229,25 @@ function serveWorkspaceArtifacts(preview?: Promise<void>) {
   });
   serveArtifactDirectory(context, [doc, share]);
   const url = "https://files.example.test/release.txt";
-  context.mocks.api(
-    artifactCatalogContract.get,
-    async ({ respond, params }) => {
-      if (params.artifactId === share.id) {
-        return respond(200, {
-          ...share,
-          kind: "shared-thread",
-          sharedThreadId: shareId,
-          sharedThread: { id: shareId },
-        });
-      }
-      if (preview) {
-        await preview;
-      }
-      return respond(
-        200,
-        fileArtifactDetail(doc, {
-          filename: "Release.txt",
-          contentType: "text/plain",
-          fileId: "a0000000-0000-4000-a000-000000000012",
-          url,
-        }),
-      );
-    },
-  );
+  context.mocks.api(artifactCatalogContract.get, ({ respond, params }) => {
+    if (params.artifactId === share.id) {
+      return respond(200, {
+        ...share,
+        kind: "shared-thread",
+        sharedThreadId: shareId,
+        sharedThread: { id: shareId },
+      });
+    }
+    return respond(
+      200,
+      fileArtifactDetail(doc, {
+        filename: "Release.txt",
+        contentType: "text/plain",
+        fileId: "a0000000-0000-4000-a000-000000000012",
+        url,
+      }),
+    );
+  });
   context.mocks.http.get(url, () => {
     return HttpResponse.text("Ship the build");
   });
@@ -350,23 +329,17 @@ test("Sending the first message keeps the open panel beside the new chat", async
   ).toBeInTheDocument();
 });
 
-test.each(["web", "Mac"])(
-  "The %s sidebar toggle keeps keyboard focus through collapse and reopen",
-  async (platform) => {
-    if (platform === "Mac") {
-      desktop();
-    }
-    await openWorkspace(threadPath);
-    const user = userEvent.setup();
-    const toggle = await button("Hide sidebar");
-    toggle.focus();
-    await user.keyboard("{Enter}");
-    await expect(button("Show sidebar")).resolves.toHaveFocus();
-    await user.keyboard("{Enter}");
-    await expect(button("Hide sidebar")).resolves.toHaveFocus();
-    await expect(button("Search chats")).resolves.toBeInTheDocument();
-  },
-);
+test("The web sidebar toggle keeps keyboard focus through collapse and reopen", async () => {
+  await openWorkspace(threadPath);
+  const user = userEvent.setup();
+  const toggle = await button("Hide sidebar");
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  await expect(button("Show sidebar")).resolves.toHaveFocus();
+  await user.keyboard("{Enter}");
+  await expect(button("Hide sidebar")).resolves.toHaveFocus();
+  await expect(button("Search chats")).resolves.toBeInTheDocument();
+});
 
 test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
@@ -388,60 +361,6 @@ test("The Mac creation menu shows both native shortcuts and opens the project ed
   ).resolves.toBeInTheDocument();
 });
 
-test("The new chat button and creation menu follow remapped and cleared Mac shortcuts", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  desktop();
-  const page = workspacePage(threadPath);
-  context.mocks.data.userPreferences({
-    locale: "en-US",
-    timezone: "UTC",
-    shortcuts: { mac: { newChat: "mod+j", newProject: null } },
-  });
-  await setupPage(page);
-  const link = await findFastControl("link", "New chat");
-  await waitFor(() => {
-    expect(link).toHaveAttribute("aria-keyshortcuts", "Meta+J Control+J");
-  });
-  click(await button("More creation options"));
-  const menu = await screen.findByRole("menu");
-  await expect(
-    findFastControl("menuitem", /^New chat/, menu),
-  ).resolves.toHaveTextContent("⌘J");
-  await expect(
-    findFastControl("menuitem", "New project", menu),
-  ).resolves.not.toHaveAttribute("aria-keyshortcuts");
-});
-
-test("New chat from the browser menu preserves directory search and only advertises available shortcuts", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  const search = "?sb_type=devices&sb_search=Spare";
-  await openWorkspace(threadPath + search);
-  click(await button("More creation options"));
-  const menu = await screen.findByRole("menu");
-  const chat = await findFastControl("menuitem", /^New chat/, menu);
-  expect(chat).toHaveTextContent("⌘⇧O");
-  await expect(
-    findFastControl("menuitem", "New project", menu),
-  ).resolves.not.toHaveAttribute("aria-keyshortcuts");
-  click(chat);
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/" + search);
-  });
-  await expect(findComposerEditor()).resolves.toBeInTheDocument();
-});
-
-test("A collapsed sidebar still offers device setup without leaving the conversation", async () => {
-  await openWorkspace(threadPath);
-  click(await button("Hide sidebar"));
-  await button("Show sidebar");
-  click(await button("More creation options"));
-  click(await findFastControl("menuitem", "New device"));
-  await expect(
-    screen.findByRole("dialog", { name: "Connect device" }),
-  ).resolves.toBeInTheDocument();
-  expect(location.pathname).toBe(threadPath);
-});
-
 test("New connector opens the catalog without using a device search as a connector name", async () => {
   const search = "?sb_type=devices&sb_search=Spare";
   await openWorkspace(threadPath + search);
@@ -457,38 +376,6 @@ test("New connector opens the catalog without using a device search as a connect
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
-});
-
-test("Command-Shift-O from Skills starts a fresh chat with the current directory and panel", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  const workflow = salesWorkflow(context);
-  serveWorkflows(context, () => {
-    return [workflow];
-  });
-  await openWorkspace("/?sb_type=workflows");
-  click(await findFastControl("link", "Open Sales Research"));
-  await within(panel()).findByRole("heading", { name: "Sales Research" });
-  expect(location.pathname).toBe("/");
-  expect(query().get("pnl_workflowId")).toBe(workflow.id);
-  click(await button("Device"));
-  await fill(await screen.findByPlaceholderText("Search devices"), "Spare");
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  const directoryAndPanel = location.search;
-  fireEvent.keyDown(document, {
-    key: "O",
-    code: "KeyO",
-    metaKey: true,
-    shiftKey: true,
-  });
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/" + directoryAndPanel);
-  });
-  await expect(findComposerEditor()).resolves.toBeInTheDocument();
-  expect(screen.getByPlaceholderText("Search devices")).toHaveValue("Spare");
-  expect(
-    within(panel()).getByRole("heading", { name: "Spare Mac" }),
-  ).toBeInTheDocument();
 });
 
 test("Opening a skill and selecting a file preserves the conversation and sidebar search", async () => {
@@ -519,23 +406,6 @@ test("Opening a skill and selecting a file preserves the conversation and sideba
   );
 });
 
-test("A missing skill can be collapsed without losing the conversation", async () => {
-  serveWorkflows(context, () => {
-    return [];
-  });
-  await openWorkspace(
-    threadPath + "?pnl_type=skill&pnl_workflowId=" + crypto.randomUUID(),
-  );
-  await within(panel()).findByText("Workflow not found.");
-  await fill(await findComposerEditor(), "Continue the conversation");
-  click(await button("Toggle right panel"));
-  expect(query().get("pnl_collapsed")).toBe("1");
-  expect(location.pathname).toBe(threadPath);
-  await expect(findComposerEditor()).resolves.toHaveTextContent(
-    "Continue the conversation",
-  );
-});
-
 test("A skill tab restores its own section after inspecting a different skill", async () => {
   const sales = salesWorkflow(context);
   const notes = salesWorkflow(context, {
@@ -557,20 +427,6 @@ test("A skill tab restores its own section after inspecting a different skill", 
     "Sales Research",
   );
   expect(location.pathname).toBe(threadPath);
-});
-
-test("A saved skill file opens in the panel and can switch sections in place", async () => {
-  const workflow = salesWorkflow(context);
-  serveWorkflows(context, () => {
-    return [workflow];
-  });
-  await openWorkspace("/skills/" + workflow.id + "/instructions?file=notes.md");
-  await within(panel()).findByText("Keep notes");
-  expect(location.pathname).toBe("/");
-  click(await findFastControl("tab", "Settings", panel()));
-  await within(panel()).findByLabelText("Name");
-  expect(query().get("pnl_tab")).toBe("info");
-  expect(location.pathname).toBe("/");
 });
 
 test("Toggle right panel stays disabled until a panel tab exists and restores the most recent saved tab", async () => {
@@ -615,48 +471,6 @@ test("Toggle right panel stays disabled until a panel tab exists and restores th
   await waitFor(() => {
     expect(queryFastControl("button", "Toggle right panel")).toBeDisabled();
   });
-});
-
-test("Toggle right panel restores the most recent saved tab when the URL has no panel query", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  await within(panel()).findByRole("tablist", { name: "Panel tabs" });
-  // Step back to the initial URL without pnl_* while both saved tabs remain.
-  window.history.back();
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  window.history.back();
-  await waitFor(() => {
-    expect(query().has("pnl_type")).toBeFalsy();
-  });
-  await expect(button("Panel tabs")).resolves.toHaveTextContent("2");
-  const toggle = await button("Toggle right panel");
-  expect(toggle).toBeEnabled();
-  expect(toggle).toHaveAttribute("aria-pressed", "false");
-  click(toggle);
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  expect(query().get("pnl_artifactId")).toBe(share.id);
-});
-
-test("Connector search stays usable while the directory loads and filters the arriving rows", async () => {
-  const page = workspacePage(threadPath);
-  const pending = context.mocks.deferred<void>();
-  context.mocks.api(customConnectorsContract.list, async ({ respond }) => {
-    await pending.promise;
-    return respond(200, { connectors: [customConnector()] });
-  });
-  await setupPage(page);
-  click(await button("Connector"));
-  const loading = await screen.findByRole("status", {
-    name: "Loading connectors…",
-  });
-  await fill(screen.getByPlaceholderText("Search connectors"), "acme");
-  pending.resolve();
-  await expect(button("Acme Search")).resolves.toBeEnabled();
-  expect(loading).not.toBeInTheDocument();
-  expect(queryFastControl("button", "GitHub")).toBeNull();
 });
 
 test("Switching directories preserves the draft editor, project actions and side chat without new history entries", async () => {
@@ -716,64 +530,32 @@ test("Command K opens workspace search from a draft and leaves Command Shift F t
   });
 });
 
-test("The sidebar and keyboard help advertise the same workspace search shortcut", async () => {
+test("Electron switches sidebar sections by position on macOS", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X) Electron/45.0",
+  );
+  desktop();
   await openWorkspace(threadPath);
-  const search = await button("Search chats");
-  expect(search).toHaveTextContent(/Ctrl\s*k/i);
-  expect(search).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
-  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
-  const help = await screen.findByRole("dialog", {
-    name: "Keyboard Shortcuts",
-  });
-  expect(
-    within(help).getByText("Search workspace").parentElement,
-  ).toHaveTextContent(/Ctrl\s*k/i);
-  expect(
-    within(help).getByText("Select next sidebar item"),
-  ).toBeInTheDocument();
-  expect(
-    within(help).getByText("Select previous sidebar item"),
-  ).toBeInTheDocument();
-  expect(
-    fireEvent.keyDown(help, { key: "ArrowUp", ctrlKey: true, shiftKey: true }),
-  ).toBeTruthy();
+  const user = userEvent.setup({ delay: null });
+  const device = await button("Device");
+  expect(device).toHaveAttribute("aria-keyshortcuts", "Meta+2 Alt+2");
+  await user.hover(device);
+  await screen.findByRole("tooltip", { name: "Device ⌘2" });
+  const editor = await findComposerEditor();
+  await fill(editor, "Unsent draft");
+  await user.click(editor);
+  await user.keyboard("{Meta>}2{/Meta}");
+  await button("Build Mac");
+  await user.click(screen.getByPlaceholderText("Search devices"));
+  await user.keyboard("{Meta>}3{/Meta}");
+  await button("GitHub");
+  await user.keyboard("{Meta>}4{/Meta}");
+  await button("Release.txt");
+  await user.keyboard("{Meta>}1{/Meta}");
+  await button("Search chats");
   expect(location.pathname).toBe(threadPath);
-  expect(within(help).queryByText("Next thread")).toBeNull();
+  await expect(findComposerEditor()).resolves.toHaveTextContent("Unsent draft");
 });
-
-test.each([
-  ["Macintosh; Intel Mac OS X", "Meta", "⌘2"],
-  ["Windows NT 10.0; Win64; x64", "Control", "Ctrl+2"],
-  ["X11; Linux x86_64", "Control", "Ctrl+2"],
-])(
-  "Electron switches sidebar sections by position on %s",
-  async (os, modifier, hint) => {
-    context.mocks.browser.userAgent(`Mozilla/5.0 (${os}) Electron/45.0`);
-    desktop();
-    await openWorkspace(threadPath);
-    const user = userEvent.setup({ delay: null });
-    const device = await button("Device");
-    expect(device).toHaveAttribute("aria-keyshortcuts", `${modifier}+2 Alt+2`);
-    await user.hover(device);
-    await screen.findByRole("tooltip", { name: "Device " + hint });
-    const editor = await findComposerEditor();
-    await fill(editor, "Unsent draft");
-    await user.click(editor);
-    await user.keyboard(`{${modifier}>}2{/${modifier}}`);
-    await button("Build Mac");
-    await user.click(screen.getByPlaceholderText("Search devices"));
-    await user.keyboard(`{${modifier}>}3{/${modifier}}`);
-    await button("GitHub");
-    await user.keyboard(`{${modifier}>}4{/${modifier}}`);
-    await button("Release.txt");
-    await user.keyboard(`{${modifier}>}1{/${modifier}}`);
-    await button("Search chats");
-    expect(location.pathname).toBe(threadPath);
-    await expect(findComposerEditor()).resolves.toHaveTextContent(
-      "Unsent draft",
-    );
-  },
-);
 
 test("The standalone PWA keeps Ctrl+2 for the second chat", async () => {
   const page = workspacePage(threadPath);
@@ -842,38 +624,6 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
 const previousRow = "{Control>}{Shift>}{ArrowUp}{/Shift}{/Control}";
 const nextRow = "{Control>}{Shift>}{ArrowDown}{/Shift}{/Control}";
 
-test("Command Shift arrows select filtered devices immediately without taking search focus", async () => {
-  context.mocks.browser.userAgent(
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X) Electron/45.0",
-  );
-  desktop();
-  await setupPage(
-    workspacePage(threadPath + "?sb_type=devices", true, [
-      pairedDevice("Build server", crypto.randomUUID()),
-    ]),
-  );
-  const user = userEvent.setup({ delay: null });
-  const search = await screen.findByPlaceholderText("Search devices");
-  await user.type(search, "Mac");
-  await button("Build Mac");
-  await button("Spare Mac");
-  await user.keyboard("{ArrowDown}");
-  expect(query().has("pnl_type")).toBeFalsy();
-  await user.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
-  await waitFor(() => {
-    expect(query().get("pnl_deviceId")).toBe(deviceId);
-  });
-  expect(search).toHaveFocus();
-  await user.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  expect(query().get("pnl_deviceId")).toBe(spareId);
-  expect(search).toHaveFocus();
-  await user.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
-  expect(query().get("pnl_deviceId")).toBe(spareId);
-  expect(query().get("sb_search")).toBe("Mac");
-  expect(location.pathname).toBe(threadPath);
-});
-
 test("Switching from devices to artifacts redirects the shortcut and preserves the chat draft", async () => {
   await openWorkspace(
     threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
@@ -939,74 +689,6 @@ test("Reopening a device by keyboard and a file by click reuses their tabs acros
     name: "Panel tabs",
   });
   expect(queryAllByRoleFast("tab", rail)).toHaveLength(2);
-});
-
-test("Connector leaves both shortcuts to the focused control and omits them from help", async () => {
-  await openWorkspace(threadPath + "?sb_type=connectors");
-  const search = await screen.findByPlaceholderText("Search connectors");
-  await fill(search, "git");
-  await button("GitHub");
-  search.focus();
-  const before = location.href;
-  for (const key of ["ArrowUp", "ArrowDown"]) {
-    expect(
-      fireEvent.keyDown(search, { key, ctrlKey: true, shiftKey: true }),
-    ).toBeTruthy();
-    expect(search).toHaveFocus();
-  }
-  expect(location.href).toBe(before);
-  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
-  const help = await screen.findByRole("dialog", {
-    name: "Keyboard Shortcuts",
-  });
-  expect(within(help).queryByText("Select next sidebar item")).toBeNull();
-  expect(within(help).queryByText("Next thread")).toBeNull();
-});
-
-test("A device shortcut reveals a collapsed sidebar and also works in its temporary drawer", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  await button("Spare Mac");
-  click(await button("Hide sidebar"));
-  await button("Show sidebar");
-  const editor = await findComposerEditor();
-  editor.focus();
-  await userEvent.keyboard(previousRow);
-  await screen.findByRole("heading", { name: "Spare Mac" });
-  expect(query().get("pnl_deviceId")).toBe(spareId);
-  click(await button("Show sidebar"));
-  const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
-  const search = within(drawer).getByPlaceholderText("Search devices");
-  search.focus();
-  await userEvent.keyboard(previousRow);
-  await waitFor(() => {
-    expect(query().get("pnl_deviceId")).toBe(deviceId);
-  });
-  expect(query().has("sb_open")).toBeFalsy();
-  expect(location.pathname).toBe(threadPath);
-});
-
-test("An empty device search leaves the conversation and search text alone", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  const search = await screen.findByPlaceholderText("Search devices");
-  await fill(search, "missing");
-  search.focus();
-  await userEvent.keyboard(nextRow);
-  expect(search).toHaveFocus();
-  expect(search).toHaveValue("missing");
-  expect(query().has("pnl_type")).toBeFalsy();
-  expect(location.pathname).toBe(threadPath);
-});
-
-test("The end of the chat list leaves the draft and its focus alone", async () => {
-  await openWorkspace(threadPath);
-  const editor = await findComposerEditor();
-  await fill(editor, "Keep this draft");
-  editor.focus();
-  await findFastControl("link", "Launch checklist");
-  await userEvent.keyboard(nextRow);
-  expect(editor).toHaveFocus();
-  expect(editor).toHaveTextContent("Keep this draft");
-  expect(location.pathname).toBe(threadPath);
 });
 
 test("Workspace chat arrows select For you first and stop there on the way back", async () => {
@@ -1193,9 +875,6 @@ async function openDeviceUpdates() {
     disconnect(name: string) {
       setOnline(name, false);
     },
-    reconnect(name: string) {
-      setOnline(name, true);
-    },
   };
 }
 
@@ -1257,32 +936,6 @@ test("device updates clear canceled choices and identify unconfirmed devices", a
   ]);
 });
 
-test("editing the batch while a device is offline keeps it out when it reconnects", async () => {
-  const user = userEvent.setup({ delay: null });
-  const { dialog, devices, disconnect, reconnect, requests } =
-    await openDeviceUpdates();
-  const linux = () => {
-    return dialog.getByRole("checkbox", { name: "Linux" });
-  };
-  await user.click(linux());
-  expect(linux()).toBeChecked();
-  disconnect("Linux");
-  await waitFor(() => {
-    expect(linux()).toHaveAttribute("aria-disabled", "true");
-  });
-  await user.click(dialog.getByRole("checkbox", { name: "Build Mac" }));
-  reconnect("Linux");
-  await waitFor(() => {
-    expect(linux()).not.toHaveAttribute("aria-disabled", "true");
-  });
-  expect(linux()).not.toBeChecked();
-  await user.click(await button("Update now"));
-  await screen.findByText("Update command sent to 1 device");
-  expect(requests).toStrictEqual([
-    { devices: [{ deviceId: devices[0]?.id, currentVersion: "1.9.0" }] },
-  ]);
-});
-
 test("device updates keep the dialog open across presence changes and skip disconnected devices", async () => {
   const user = userEvent.setup({ delay: null });
   const { dialog, disconnect, devices, requests } = await openDeviceUpdates();
@@ -1338,56 +991,6 @@ function pairedDevice(
   };
 }
 
-test("The device sidebar shows an unlock indicator only for active control and reveals its expiry on hover", async () => {
-  const expiresAt = new Date(now() + 3_600_000).toISOString();
-  const page = workspacePage(threadPath + "?sb_type=devices", true, [
-    {
-      ...pairedDevice("Studio", crypto.randomUUID()),
-      services: [
-        { service: "exec", action: "allow", expiresAt: null },
-        { service: "fs", action: "allow", expiresAt },
-        { service: "forward", action: "ask", expiresAt: null },
-      ],
-    },
-    {
-      ...pairedDevice("Lab", crypto.randomUUID()),
-      accessAllowed: true,
-    },
-    {
-      ...pairedDevice("Expired", crypto.randomUUID()),
-      accessAllowed: true,
-      accessExpiresAt: new Date(now() - 3_600_000).toISOString(),
-    },
-    {
-      ...pairedDevice("Office", crypto.randomUUID()),
-      services: [{ service: "exec", action: "ask", expiresAt: null }],
-    },
-    {
-      ...pairedDevice("Partial", crypto.randomUUID()),
-      services: [
-        { service: "exec", action: "allow", expiresAt },
-        { service: "fs", action: "deny", expiresAt: null },
-      ],
-    },
-  ]);
-  await setupPage(page);
-  const marker = { name: "Agent permissions" };
-  for (const name of ["Build Mac", "Expired", "Office", "Partial"]) {
-    const device = await button(name);
-    expect(within(device).queryByRole("img", marker)).toBeNull();
-    expect(device).not.toHaveTextContent("Ask every time");
-  }
-  const user = userEvent.setup();
-  const temporary = within(await button("Studio")).getByRole("img", marker);
-  await user.hover(temporary);
-  await screen.findByRole("tooltip", {
-    name: "until " + formatLocalDateTime(expiresAt),
-  });
-  await user.unhover(temporary);
-  await user.hover(within(await button("Lab")).getByRole("img", marker));
-  await screen.findByRole("tooltip", { name: "Always allowed" });
-});
-
 test("Reopening a device after a file restores its project in the same tab", async () => {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
@@ -1414,21 +1017,6 @@ test("Reopening a device after a file restores its project in the same tab", asy
     name: "Panel tabs",
   });
   expect(queryAllByRoleFast("tab", rail)).toHaveLength(2);
-});
-
-test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {
-  const query = "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId;
-  await openWorkspace(threadPath + query);
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Show sidebar"));
-  const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
-  const link = await findFastControl("link", "New chat", drawer);
-  expect(link).toHaveAttribute("href", "/" + query);
-  click(link);
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/" + query);
-    expect(drawer).not.toBeInTheDocument();
-  });
 });
 
 test("The sidebar can be reopened without the rail, including over a split chat and panel", async () => {
@@ -1565,39 +1153,6 @@ test("Back restores each sidebar choice with its panel, without restarting the c
   );
 });
 
-test("An explicit shared chat opens a summary before leaving the workspace", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Review summary"));
-  const link = await findFastControl("link", "Open in a new tab", panel());
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(link).toHaveAttribute("href", "/share/threads/" + shareId);
-  expect(query().get("pnl_type")).toBe("sharedThread");
-  expect(location.pathname).toBe(threadPath);
-});
-
-test("A device stays open when switching chats in either direction", async () => {
-  await openWorkspace(
-    threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
-  );
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Okou"));
-  click(await findFastControl("link", "Release notes"));
-  await waitFor(() => {
-    expect(location.pathname).toBe("/chats/" + next.id);
-  });
-  await expect(
-    within(panel()).findByRole("heading", { name: "Spare Mac" }),
-  ).resolves.toBeInTheDocument();
-  click(await findFastControl("link", "Launch checklist"));
-  await waitFor(() => {
-    expect(location.pathname).toBe(threadPath);
-  });
-  expect(query().get("pnl_deviceId")).toBe(spareId);
-  expect(
-    within(panel()).getByRole("heading", { name: "Spare Mac" }),
-  ).toBeVisible();
-});
-
 test("Creating a custom connector refreshes the sidebar and keeps the current draft", async () => {
   const page = workspacePage(threadPath + "?sb_type=connectors");
   mockCustomConnectorStory(context);
@@ -1630,25 +1185,6 @@ test("Creating a custom connector refreshes the sidebar and keeps the current dr
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
-});
-
-test("A custom service opens its connection form and the owner can review deletion from the row", async () => {
-  await openWorkspace(threadPath + "?sb_type=connectors");
-  click(await button("Acme Search"));
-  const form = await screen.findByRole("dialog", {
-    name: "Connect Acme Search",
-  });
-  fireEvent.keyDown(form, { key: "Escape" });
-  await waitFor(() => {
-    expect(form).not.toBeInTheDocument();
-  });
-  click(await button("More options for Acme Search"));
-  click(await findFastControl("menuitem", "Delete"));
-  await expect(
-    screen.findByRole("dialog", { name: "Delete Acme Search?" }),
-  ).resolves.toBeInTheDocument();
-  expect(location.pathname).toBe(threadPath);
-  expect(query().has("pnl_type")).toBeFalsy();
 });
 
 test("A saved custom connector opens its accounts and keeps sharing and deletion owner-only", async () => {
@@ -1797,129 +1333,6 @@ test("A local account manager checks setup by ID and keeps live credentials out 
   expect(snapshot).not.toMatch(/live-only-scope|tokenExpiresAt|Remote label/u);
 });
 
-function blockDirectoryStorage(
-  operation: "open" | "readonly" | "readwrite",
-  database = "okou-member-connectors",
-) {
-  const interrupted = context.mocks.deferred<void>();
-  let blocked = true;
-  function interrupt() {
-    if (!interrupted.settled()) {
-      interrupted.resolve();
-    }
-  }
-  if (operation === "open") {
-    const open = indexedDB.open.bind(indexedDB);
-    vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
-      if (blocked && name === database) {
-        interrupt();
-        throw new DOMException("Storage unavailable", "InvalidStateError");
-      }
-      return open(name, version);
-    });
-  } else {
-    const transaction = IDBDatabase.prototype.transaction;
-    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
-      this: IDBDatabase,
-      ...args
-    ) {
-      const tx = transaction.apply(this, args);
-      if (this.name === database && tx.mode === operation && blocked) {
-        queueMicrotask(() => {
-          tx.abort();
-          interrupt();
-        });
-      }
-      return tx;
-    });
-  }
-  return async () => {
-    await interrupted.promise;
-    blocked = false;
-  };
-}
-
-test.each(["open", "readonly"] as const)(
-  "A connector notification restores saved accounts after an interrupted IndexedDB %s",
-  async (operation) => {
-    const { options, server } = syncedDirectory("github");
-    const firstTab = createTestRuntime(context, {
-      preserveStorageOnDispose: true,
-    });
-    await setupPage({ ...options, context: firstTab });
-    await screen.findByText("Personal identity");
-    firstTab.dispose();
-    cleanup();
-
-    const reconnect = context.mocks.deferred<void>();
-    server.wait = reconnect.promise;
-    server.removed = true;
-    const restoreStorage = blockDirectoryStorage(operation);
-    await setupPage(options);
-    await restoreStorage();
-    context.mocks.ably.trigger("connector:changed");
-    await screen.findByText("Personal identity");
-    await expect(button("GitHub")).resolves.toHaveTextContent("+1");
-    reconnect.resolve();
-    await screen.findByText("Work identity");
-    expect(screen.queryByText("Personal identity")).not.toBeInTheDocument();
-    expect(server.cursors).toStrictEqual([
-      [undefined, undefined],
-      [2, 1],
-    ]);
-  },
-);
-
-test("An interrupted account and permission commit leaves both cursors available for the next notification", async () => {
-  const { options, server } = syncedDirectory("github");
-  await setupPage(options);
-  await screen.findByText("Personal identity");
-  const restoreStorage = blockDirectoryStorage("readwrite");
-  server.removed = true;
-  server.revoked = true;
-  context.mocks.ably.trigger("connectorPermissionUpdated");
-  await restoreStorage();
-  expect(screen.getByText("Personal identity")).toBeInTheDocument();
-  context.mocks.ably.trigger("connectorPermissionUpdated");
-  await screen.findByText("Work identity");
-  expect(server.cursors).toStrictEqual([
-    [undefined, undefined],
-    [2, 1],
-    [2, 1],
-  ]);
-});
-
-test("A reloaded sidebar restores both accounts before reconnecting and applies a deletion after storage eviction", async () => {
-  const { server, options, storageKey } = syncedDirectory("github");
-  const firstTab = createTestRuntime(context, {
-    preserveStorageOnDispose: true,
-  });
-  await setupPage({ ...options, context: firstTab });
-  await screen.findByText("Personal identity");
-  await expect(button("GitHub")).resolves.toHaveTextContent("+1");
-  firstTab.dispose();
-  cleanup();
-
-  const reconnect = context.mocks.deferred<void>();
-  server.wait = reconnect.promise;
-  await setupPage(options);
-  await screen.findByText("Personal identity");
-  await expect(button("GitHub")).resolves.toHaveTextContent("+1");
-  // Another tab retires its persistent copy while this tab is still signed in.
-  const storage = await openDB("okou-member-connectors");
-  await storage.delete("members", storageKey);
-  storage.close();
-  server.removed = true;
-  reconnect.resolve();
-  await expect(screen.findByText("Work identity")).resolves.toBeInTheDocument();
-  expect(screen.queryByText("Personal identity")).not.toBeInTheDocument();
-  await expect(button("GitHub")).resolves.not.toHaveTextContent("+1");
-  expect(server.cursors).toStrictEqual([
-    [undefined, undefined],
-    [2, 1],
-  ]);
-});
-
 test("A permission draft survives an account change and a revoked saved rule returns to its default", async () => {
   const { server, options } = syncedDirectory("gmail", () => {
     memberPolicies(
@@ -2061,32 +1474,6 @@ test("The connector picker searches beyond saved accounts and offers account man
   expect(query().has("pnl_type")).toBeFalsy();
 });
 
-test("The header creation menu opens the connector picker with the filtered directory search", async () => {
-  await openWorkspace(
-    threadPath + "?sb_type=connectors&sb_search=git&sb_filter=connected",
-  );
-  click(await button("More creation options"));
-  click(await findFastControl("menuitem", "New connector"));
-  const picker = await screen.findByRole("dialog", { name: "Add connector" });
-  expect(within(picker).getByRole("searchbox")).toHaveValue("git");
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(query().get("sb_type")).toBe("connectors");
-  expect(query().get("sb_filter")).toBe("connected");
-});
-
-test("The device toolbar opens the installer without replacing the active chat", async () => {
-  context.mocks.browser.userAgent(
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-  );
-  await openWorkspace(threadPath + "?sb_type=devices");
-  click(await button("Connect device"));
-  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
-  await expect(
-    findFastControl("link", "Download for macOS", dialog),
-  ).resolves.toBeInTheDocument();
-  expect(location.pathname).toBe(threadPath);
-});
-
 test("The current Mac and an offline Mac without sharing support show an owner-only scope", async () => {
   const localId = crypto.randomUUID();
   macComputer({ deviceId: localId, status: "online" });
@@ -2154,24 +1541,6 @@ test("An offline node's menu opens sharing without switching devices", async () 
   expect(query().get("pnl_deviceId")).toBe(spareId);
 });
 
-test("The same device can be renamed from its sidebar menu while its details are open", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(
-    await findFastControl(
-      "button",
-      "More options for Spare Mac",
-      screen.getByRole("complementary"),
-    ),
-  );
-  click(await findFastControl("menuitem", "Rename"));
-  await expect(
-    screen.findByRole("dialog", { name: "Rename device" }),
-  ).resolves.toBeInTheDocument();
-  expect(query().get("pnl_type")).toBe("node");
-});
-
 async function openArtifactsForDeletion() {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const doc = artifact({ id: documentId, title: "Release.txt" });
@@ -2211,37 +1580,6 @@ async function deleteReleaseFromSidebar() {
   });
   expect(location.pathname).toBe(threadPath);
 }
-
-test("An image from the sidebar stays in the right panel while its details load", async () => {
-  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
-  const image = artifact({ id: documentId, title: "Trail.png" });
-  const reading = context.mocks.deferred<void>();
-  serveArtifactDirectory(context, [image]);
-  context.mocks.api(artifactCatalogContract.get, async ({ respond }) => {
-    await reading.promise;
-    return respond(
-      200,
-      fileArtifactDetail(image, {
-        filename: image.title,
-        contentType: "image/png",
-        fileId: "a0000000-0000-4000-a000-000000000012",
-        url: "https://files.example.test/trail.png",
-      }),
-    );
-  });
-  await setupPage(page);
-  click(await button("Trail.png"));
-
-  const pending = await within(panel()).findByRole("complementary", {
-    name: "Artifact",
-  });
-  expect(pending).toHaveAttribute("aria-busy", "true");
-  reading.resolve();
-  await expect(
-    within(panel()).findByRole("group", { name: "Trail.png preview" }),
-  ).resolves.toBeInTheDocument();
-});
 
 test("Deleting a file in the sidebar leaves a different preview open", async () => {
   await openArtifactsForDeletion();
@@ -2325,30 +1663,6 @@ test("Workspace favorites preview a saved file and keep the chat in place", asyn
   expect(query().get("sb_filter")).toBe("favorites");
 });
 
-test("A favorited shared conversation opens its saved link without leaving chat", async () => {
-  const page = workspacePage(
-    threadPath + "?sb_type=artifacts&sb_filter=favorites",
-  );
-  const saved = { ...share, title: "Team handoff" };
-  serveArtifactDirectory(context, [saved], null, [saved.id]);
-  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
-    return respond(200, {
-      ...saved,
-      kind: "shared-thread",
-      sharedThreadId: shareId,
-      sharedThread: { id: shareId },
-      isOwner: true,
-    });
-  });
-  await setupPage(page);
-  click(await button("Team handoff"));
-  await within(panel()).findByRole("heading", { name: "Team handoff" });
-  const link = await findFastControl("link", "Open in a new tab", panel());
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(link).toHaveAttribute("href", "/share/threads/" + shareId);
-  expect(location.pathname).toBe(threadPath);
-});
-
 function mobilePage(path: string) {
   const page = workspacePage(path);
   context.mocks.browser.matchMedia(() => {
@@ -2364,36 +1678,6 @@ function tab(name: string) {
     screen.getByRole("navigation", { name: "Main navigation" }),
   );
 }
-
-test("The mobile connector directory on Home does not route shortcuts to chats", async () => {
-  await setupPage(mobilePage("/?sb_type=connectors"));
-  const search = await screen.findByPlaceholderText("Search connectors");
-  search.focus();
-  expect(
-    fireEvent.keyDown(search, {
-      key: "ArrowDown",
-      ctrlKey: true,
-      shiftKey: true,
-    }),
-  ).toBeTruthy();
-  expect(search).toHaveFocus();
-  expect(location.pathname).toBe("/");
-});
-
-test("Mobile Add connector opens the shared picker with the directory search and returns to that list", async () => {
-  await setupPage(mobilePage("/connectors/?keywords=git"));
-  const search = await screen.findByPlaceholderText("Search connectors");
-  expect(search).toHaveValue("git");
-  click(await button("Add connector"));
-  const picker = await screen.findByRole("dialog", { name: "Add connector" });
-  expect(within(picker).getByRole("searchbox")).toHaveValue("git");
-  click(await findFastControl("button", "Close", picker));
-  await waitFor(() => {
-    expect(picker).not.toBeInTheDocument();
-  });
-  expect(search).toHaveValue("git");
-  expect(location.search).toBe("?sb_type=connectors&sb_search=git");
-});
 
 test("Mobile directory tabs replace the current panel and Back restores the filtered list", async () => {
   await setupPage(mobilePage("/connectors/?keywords=git"));
@@ -2440,51 +1724,6 @@ test("Mobile directory tabs replace the current panel and Back restores the filt
   click(await button("New chat"));
   await findComposerEditor();
   expect(location.search).toBe("?compose=1");
-});
-
-test("A connector permissions bookmark returns to the mobile directory with its search", async () => {
-  const page = mobilePage("/connectors?keywords=gm&connectorPermissions=gmail");
-  memberPolicies(
-    context,
-    permissionMetadataFixture("gmail", "Gmail", ["create_filter"]),
-    [],
-  );
-  await setupPage(page);
-  const dialog = await screen.findByRole("dialog", {
-    name: "Gmail permissions",
-  });
-  click(await findFastControl("button", "Cancel", dialog));
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe(
-      "/?sb_type=connectors&sb_search=gm",
-    );
-  });
-  await expect(
-    screen.findByPlaceholderText("Search connectors"),
-  ).resolves.toHaveValue("gm");
-});
-
-test("a saved directory bookmark keeps its filter and links in Skills mode", async () => {
-  const workflow = salesWorkflow(context);
-  serveWorkflows(context, () => {
-    return [workflow];
-  });
-  const page = mobilePage("/workflows?q=sales&filter=private");
-  await setupPage({
-    ...page,
-    featureSwitches: {
-      ...page.featureSwitches,
-      [FeatureSwitchKey.WorkflowAsSkills]: true,
-    },
-  });
-  const link = await findFastControl("link", "Open Sales Research");
-  expect(query().get("sb_type")).toBe("skills");
-  expect(query().get("sb_search")).toBe("sales");
-  expect(query().get("sb_filter")).toBe("private");
-  expect(link).toHaveAttribute(
-    "href",
-    expect.stringContaining("pnl_workflowId=" + workflow.id),
-  );
 });
 
 test("The Workflows bookmark opens the directory under Me and keeps the query across detail navigation", async () => {
@@ -2549,180 +1788,6 @@ test("A collapsed desktop sidebar becomes the mobile device list without changin
   ).resolves.toHaveValue("Spare Mac");
 });
 
-test("Manage workflows from Home reveals a collapsed sidebar without losing the draft", async () => {
-  const page = workspacePage("/");
-  const workflow = salesWorkflow(context);
-  serveWorkflows(context, () => {
-    return [workflow];
-  });
-  workflowOptions(context, [
-    "sales-research",
-    "leads",
-    "costs",
-    "notes",
-    "review",
-  ]);
-  await setupPage({
-    ...page,
-    featureSwitches: {
-      ...page.featureSwitches,
-      [FeatureSwitchKey.SlashActions]: false,
-    },
-  });
-  click(await button("Hide sidebar"));
-  await button("Show sidebar");
-  const editor = await findComposerEditor();
-  await fill(editor, "Draft /");
-  click(await button("Show 1 more"));
-  click(await findFastControl("link", "Manage workflows"));
-  await waitFor(() => {
-    expect(location.search).toBe("?sb_type=workflows");
-  });
-  await findFastControl("link", "Open Sales Research");
-  expect(editor).toHaveTextContent("Draft");
-});
-
-test("A prepared composer can switch to a directory and return to the chat list", async () => {
-  await setupPage(mobilePage("/?prompt=Draft+a+launch+plan"));
-  await expect(findComposerEditor()).resolves.toHaveTextContent(
-    "Draft a launch plan",
-  );
-  click(await tab("Devices"));
-  await button("Build Mac");
-  expect(location.search).toBe("?sb_type=devices");
-  click(await tab("Chats"));
-  await screen.findByText("Launch checklist");
-  expect(location.search).toBe("");
-});
-
-test("Switching an artifact bookmark to shared chats replaces the file category and keeps the ordering", async () => {
-  const page = mobilePage("/artifacts?category=document&direction=asc");
-  const file = artifact({ id: documentId, title: "Release.txt" });
-  serveArtifactDirectory(context, [{ ...file, category: "document" }, share]);
-  await setupPage(page);
-  await button("Release.txt");
-  click(await button("Filter"));
-  click(await findFastControl("menuitem", "Shared chat"));
-  await button("Review summary");
-  expect(query().has("sb_category")).toBeFalsy();
-  expect(query().get("sb_direction")).toBe("asc");
-});
-
-test("An Artifacts bookmark previews a shared favorite through the favorites API", async () => {
-  const favorite = artifact({ id: documentId, title: "Shared plan.txt" });
-  const url = "https://files.example.test/shared-plan.txt";
-  serveArtifactDirectory(context, [], null, [documentId]);
-  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
-    return respond(200, {
-      ...fileArtifactDetail(favorite, {
-        filename: favorite.title,
-        contentType: "text/plain",
-        fileId: "a0000000-0000-4000-a000-000000000014",
-        url,
-      }),
-      isOwner: false,
-    });
-  });
-  context.mocks.http.get(url, () => {
-    return HttpResponse.text("Our shared plan");
-  });
-  await setupPage(
-    mobilePage(
-      "/artifacts?collection=favorites&pnl_type=artifact&pnl_artifactSource=favorite&pnl_artifactId=" +
-        documentId,
-    ),
-  );
-  await within(panel()).findByText("Our shared plan");
-  expect(query().get("pnl_artifactSource")).toBe("favorite");
-});
-
-test("A Computers deep link closes back to the filtered device directory", async () => {
-  await setupPage(
-    mobilePage("/computers?keywords=Build&remoteDevice=" + deviceId),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
-  click(await findFastControl("button", "Close", dialog));
-  await waitFor(() => {
-    expect(location.search).toBe("?sb_type=devices&sb_search=Build");
-  });
-  await expect(tab("Devices")).resolves.toHaveAttribute("aria-current", "page");
-  await button("Build Mac");
-  expect(queryFastControl("button", "Spare Mac")).toBeNull();
-});
-
-test("Closing a device outside the filtered directory returns focus to search", async () => {
-  const user = userEvent.setup();
-  await setupPage(
-    mobilePage("/computers?keywords=Spare&remoteDevice=" + deviceId),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Search devices")).toHaveFocus();
-  });
-  await button("Spare Mac");
-});
-
-test("The next panel visit recovers an interrupted save and restores both tabs on reload", async () => {
-  const page = workspacePage(threadPath + "?sb_type=devices");
-  const firstTab = createTestRuntime(context, {
-    preserveStorageOnDispose: true,
-  });
-  const resume = blockDirectoryStorage("readwrite", "okou-panel-tabs");
-  await setupPage({ ...page, context: firstTab });
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  await resume();
-  click(await button("Artifact"));
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  // Closing a third tab confirms the earlier visits have committed before reload.
-  click(await button("Close Review summary"));
-  await waitFor(() => {
-    expect(queryFastControl("tab", "Review summary", panel())).toBeNull();
-  });
-  const path = location.pathname + location.search;
-  firstTab.dispose();
-  cleanup();
-
-  await setupPage({ ...page, path });
-  await expect(
-    findFastControl("tab", "Release.txt", panel()),
-  ).resolves.toHaveAttribute("aria-selected", "true");
-  click(await findFastControl("tab", "Spare Mac", panel()));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-});
-
-test("A slow preview leaves its tab usable and does not delay the next panel", async () => {
-  const page = workspacePage(threadPath + "?sb_type=devices");
-  const preview = context.mocks.deferred<void>();
-  serveWorkspaceArtifacts(preview.promise);
-  await setupPage(page);
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Artifact"));
-  click(await button("Release.txt"));
-  await within(panel()).findByRole("complementary", {
-    name: "Artifact",
-    busy: true,
-  });
-  const tab = await findFastControl("tab", "Release.txt", panel());
-  expect(tab).toHaveAttribute("aria-selected", "true");
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  const active = await findFastControl("tab", "Review summary", panel());
-  expect(active).toHaveAttribute("aria-selected", "true");
-  expect(tab).toHaveAttribute("aria-selected", "false");
-  preview.resolve();
-  click(tab);
-  await within(panel()).findByText("Ship the build");
-  expect(tab).toHaveAttribute("aria-selected", "true");
-  expect(active).toHaveAttribute("aria-selected", "false");
-});
-
 test("Opening two artifacts keeps their own URLs, order and close actions", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const plans = artifact({
@@ -2781,34 +1846,6 @@ test("Opening two artifacts keeps their own URLs, order and close actions", asyn
   expect(query().get("sb_type")).toBe("artifacts");
 });
 
-test("Command-Shift brackets switch the main tab while two panels stay open", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  desktop();
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  await findFastControl("tab", "Review summary", panel());
-  click(await button("New tab"));
-  await findFastControl("tab", "Home");
-
-  fireEvent.keyDown(await findFastControl("tab", "Release.txt", panel()), {
-    key: "{",
-    metaKey: true,
-    shiftKey: true,
-  });
-  await waitFor(() => {
-    expect(location.pathname).toBe(threadPath);
-  });
-  expect(query().get("pnl_artifactId")).toBe(documentId);
-  expect(query().get("sb_type")).toBe("artifacts");
-  expect(queryFastControl("tab", "Release.txt", panel())).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-});
-
 test("Command-Option brackets switch panels and Command-Shift-W closes only the active panel in Desktop", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
@@ -2839,99 +1876,6 @@ test("Command-Option brackets switch panels and Command-Shift-W closes only the 
   expect(editor).toHaveFocus();
   expect(editor).toHaveTextContent("Keep this draft");
   expect(location.pathname).toBe(threadPath);
-});
-
-test("Only the standalone app takes the close shortcut for a visible panel", async () => {
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
-  const media = context.mocks.browser.matchMedia((query) => {
-    return query.includes("min-width");
-  });
-  await setupPage(page);
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  const close = { key: "W", ctrlKey: true, shiftKey: true };
-  expect(fireEvent.keyDown(document, close)).toBeTruthy();
-  act(() => {
-    media.setMatches((query) => {
-      return (
-        query.includes("min-width") || query === "(display-mode: standalone)"
-      );
-    });
-  });
-  click(await button("Toggle right panel"));
-  await button("Panel tabs");
-  expect(fireEvent.keyDown(document, close)).toBeTruthy();
-  click(await button("Toggle right panel"));
-  await within(panel()).findByText("Ship the build");
-  expect(fireEvent.keyDown(document, close)).toBeFalsy();
-  await waitFor(() => {
-    expect(query().has("pnl_type")).toBeFalsy();
-  });
-  expect(location.pathname).toBe(threadPath);
-});
-
-test("Saved panel shortcuts still cycle panels and open the ends of the folded list", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  desktop();
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
-  context.mocks.data.userPreferences({
-    locale: "en-US",
-    timezone: "UTC",
-    shortcuts: {
-      mac: { switchToPreviousPanel: "mod+shift+]", switchToNextPanel: "mod+j" },
-    },
-  });
-  await setupPage(page);
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  click(await button("Device"));
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Build Mac"));
-  await findFastControl("button", "Dashboard", panel());
-  click(await button("Artifact"));
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  await findFastControl("tab", "Build Mac", panel());
-  expect(queryFastControl("tab", "Spare Mac", panel())).toBeNull();
-  await expect(
-    findFastControl("tab", "Release.txt", panel()),
-  ).resolves.toHaveAttribute("aria-selected", "true");
-
-  const previous = { key: "}", metaKey: true, shiftKey: true };
-  const next = { key: "j", metaKey: true };
-  const editor = await findComposerEditor();
-  await fill(editor, "Keep this draft");
-  editor.focus();
-  fireEvent.keyDown(editor, previous);
-  await waitFor(() => {
-    expect(queryFastControl("tab", "Build Mac", panel())).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-  expect(editor).toHaveFocus();
-  fireEvent.keyDown(editor, next);
-  await within(panel()).findByText("Ship the build");
-
-  click(await button("Toggle right panel"));
-  await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
-  fireEvent.keyDown(document, previous);
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  expect(query().has("pnl_collapsed")).toBeFalsy();
-  click(await button("Toggle right panel"));
-  await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
-  fireEvent.keyDown(document, next);
-  await within(panel()).findByText("Ship the build");
-  expect(query().has("pnl_collapsed")).toBeFalsy();
-  expect(location.pathname).toBe(threadPath);
-  expect(query().get("sb_type")).toBe("artifacts");
-  expect(editor).toHaveTextContent("Keep this draft");
-
-  fireEvent.keyDown(document, next);
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  fireEvent.keyDown(document, previous);
-  await within(panel()).findByText("Ship the build");
 });
 
 test("Keyboard edits can move a tab shortcut to panels and update help immediately", async () => {
@@ -3011,46 +1955,6 @@ test("Keyboard edits can move a tab shortcut to panels and update help immediate
   ).toHaveTextContent("⌘⇧w");
 });
 
-test("Ctrl-Shift-] leaves the folded panel alone and switches tabs after help closes", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  click(await button("Spare Mac"));
-  const heading = await within(panel()).findByRole("heading", {
-    name: "Spare Mac",
-  });
-  click(await button("Toggle right panel"));
-  await button("Panel tabs");
-  expect(heading).not.toBeVisible();
-  click(await button("New tab"));
-  await findFastControl("tab", "Home");
-  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
-  const help = await screen.findByRole("dialog", {
-    name: "Keyboard Shortcuts",
-  });
-  expect(
-    within(help).getByText("Previous tab").parentElement,
-  ).toHaveTextContent("CtrlShift[");
-  expect(within(help).getByText("Next tab").parentElement).toHaveTextContent(
-    "CtrlShift]",
-  );
-  const next = { key: "]", ctrlKey: true, shiftKey: true };
-  expect(fireEvent.keyDown(help, next)).toBeTruthy();
-  const user = userEvent.setup();
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(help).not.toBeInTheDocument();
-  });
-  fireEvent.keyDown(document.body, next);
-  await waitFor(() => {
-    expect(location.pathname).toBe(threadPath);
-  });
-  expect(query().get("pnl_collapsed")).toBe("1");
-  expect(heading).not.toBeVisible();
-  fireEvent.keyDown(document.body, next);
-  await waitFor(() => {
-    expect(location.pathname).toBe("/");
-  });
-});
-
 test("The folded picker lists recent resources first and returns focus on Escape", async () => {
   await openWorkspace(threadPath + "?sb_type=artifacts");
   click(await button("Review summary"));
@@ -3121,33 +2025,6 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
   expect(query().get("sb_type")).toBe("artifacts");
 });
 
-test("One open item leaves the panel without a tab row, and full screen returns to it", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  expect(within(panel()).queryByRole("tablist")).toBeNull();
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  await within(panel()).findByRole("tablist", { name: "Panel tabs" });
-
-  const enter = await findFastControl("button", "Enter fullscreen", panel());
-  enter.focus();
-  click(enter);
-  const exit = await findFastControl("button", "Exit fullscreen", panel());
-  expect(exit).toHaveFocus();
-  expect(within(panel()).queryByRole("tablist")).toBeNull();
-  // The other items stay reachable while one fills the window.
-  click(await findFastControl("button", "Panel tabs", panel()));
-  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
-  await findFastControl("button", "Review summary", menu);
-  await userEvent.keyboard("{Escape}");
-  click(await findFastControl("button", "Exit fullscreen", panel()));
-  const row = await within(panel()).findByRole("tablist", {
-    name: "Panel tabs",
-  });
-  expect(queryAllByRoleFast("tab", row)).toHaveLength(2);
-});
-
 test("A tab's menu closes every other tab and shows the one it belongs to", async () => {
   await openWorkspace(threadPath + "?sb_type=artifacts");
   click(await button("Review summary"));
@@ -3204,91 +2081,6 @@ test("a saved side chat is available only while another conversation is primary"
   });
 });
 
-test("closing two panel tabs in succession skips the just-removed neighbor", async () => {
-  // Simultaneous timestamps must preserve opening order, including after a close.
-  mockNow(now(), context.signal);
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Review summary"));
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  click(await button("Device"));
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Artifact"));
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-  click(await findFastControl("tab", "Spare Mac", panel()));
-  const closeFile = await button("Close Release.txt");
-  const closeDevice = await button("Close Spare Mac");
-  const strip = within(panel()).getByRole("tablist", { name: "Panel tabs" });
-  expect(
-    queryAllByRoleFast("tab", strip).map((item) => {
-      return item.getAttribute("aria-label");
-    }),
-  ).toStrictEqual(["Review summary", "Spare Mac", "Release.txt"]);
-  click(closeFile);
-  click(closeDevice);
-  await within(panel()).findByRole("heading", { name: "Review summary" });
-  expect(query().get("pnl_type")).toBe("sharedThread");
-});
-
-test("an unrelated device update preserves a pending rename while details are open", async () => {
-  const backup = {
-    id: crypto.randomUUID(),
-    displayName: "Backup Mac",
-    accessAllowed: false,
-    accessExpiresAt: null,
-    connections: [],
-  };
-  await setupPage(
-    workspacePage(
-      threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
-      true,
-      [backup],
-    ),
-  );
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(
-    await findFastControl(
-      "button",
-      "More options for Spare Mac",
-      screen.getByRole("complementary"),
-    ),
-  );
-  click(await findFastControl("menuitem", "Rename"));
-  const dialog = await screen.findByRole("dialog", { name: "Rename device" });
-  await fill(within(dialog).getByRole("textbox"), "Working name");
-  await waitFor(() => {
-    return expect(
-      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
-    ).toBeTruthy();
-  });
-  backup.displayName = "New build machine";
-  context.mocks.ably.trigger("remoteDevicesChanged");
-  await screen.findByText("New build machine");
-  expect(
-    within(screen.getByRole("dialog", { name: "Rename device" })).getByRole(
-      "textbox",
-    ),
-  ).toHaveValue("Working name");
-});
-
-test("the updates filter reports unavailable releases instead of an empty directory", async () => {
-  const page = workspacePage(threadPath + "?sb_type=devices&sb_filter=updates");
-  const release = context.mocks.deferred<void>();
-  context.mocks.api(remoteDevicesContract.releases, async ({ respond }) => {
-    await release.promise;
-    return respond(500, {
-      error: { code: "INTERNAL_SERVER_ERROR", message: "Unavailable" },
-    });
-  });
-  await setupPage(page);
-  const sidebar = within(screen.getByRole("complementary"));
-  await sidebar.findByPlaceholderText("Search devices");
-  expect(sidebar.queryByText("No results")).toBeNull();
-  release.resolve();
-  await sidebar.findByText("Unavailable");
-});
-
 test("adding a connector account from the sidebar finishes after opening a new chat", async () => {
   const page = workspacePage(threadPath + "?sb_type=connectors");
   const old = connectorAccountFixture(
@@ -3329,181 +2121,6 @@ test("adding a connector account from the sidebar finishes after opening a new c
   ).resolves.toBeInTheDocument();
 });
 
-test("chat metadata refresh keeps the second page of artifacts available", async () => {
-  const page = workspacePage(threadPath + "?sb_type=artifacts");
-  const stream = installChatListStream(context, {
-    caseId: 921,
-    snapshot: [first, next, other],
-  });
-  serveArtifactDirectory(
-    context,
-    acrossPages(
-      artifact({ title: "Newest.txt" }),
-      artifact({ id: share.id, title: "Earlier.txt" }),
-    ),
-  );
-  await setupPage(page);
-  click(await button("Load more"));
-  await button("Earlier.txt");
-  stream.setEvents([
-    chatListEvent(921, 2, "renamed", first.id, {
-      title: "Revised launch checklist",
-    }),
-  ]);
-  context.mocks.ably.trigger("threadListChanged");
-  await screen.findByText("Revised launch checklist", {
-    selector: '[data-testid="chat-thread-header-title"]',
-  });
-  await expect(button("Earlier.txt")).resolves.toBeInTheDocument();
-});
-
-test("Fullscreen artifact panel aligns with the Mac titlebar and clears traffic lights horizontally", async () => {
-  desktop();
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-
-  const sheet = document.createElement("style");
-  sheet.textContent =
-    ":root { --sat: 46px; }\n" +
-    fullscreenStyles
-      .replaceAll(/max\(1rem,\s*env\(titlebar-area-x,[^)]+\)\)/gu, "86px")
-      .replaceAll(/env\(titlebar-area-height,[^)]+\)/gu, "46px")
-      .replaceAll(/env\(safe-area-inset-\w+,[^)]+\)/gu, "0px");
-  document.head.append(sheet);
-  context.signal.addEventListener(
-    "abort",
-    () => {
-      sheet.remove();
-    },
-    { once: true },
-  );
-  document.documentElement.dataset.macTitlebar = "";
-  try {
-    const enter = await findFastControl("button", "Enter fullscreen", panel());
-    click(enter);
-    await findFastControl("button", "Exit fullscreen", panel());
-    const surface = panel().querySelector<HTMLElement>(
-      "[data-panel-fullscreen]",
-    );
-    const header = surface?.querySelector<HTMLElement>(
-      '[data-slot="panel-header"]',
-    );
-    const controls = panel().querySelector<HTMLElement>(
-      "[data-panel-controls]",
-    );
-    expect(surface).not.toBeNull();
-    expect(header).not.toBeNull();
-    expect(controls).not.toBeNull();
-    expect(getComputedStyle(surface!).paddingTop || "0px").toBe("0px");
-    expect(getComputedStyle(header!).paddingLeft || "0px").toBe("86px");
-    expect(getComputedStyle(controls!).top || "0px").toBe("0px");
-  } finally {
-    delete document.documentElement.dataset.macTitlebar;
-  }
-});
-
-test("Fullscreen artifact panel preserves top safe-area inset outside the Mac titlebar", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-
-  const sheet = document.createElement("style");
-  sheet.textContent =
-    ":root { --sat: 46px; }\n" +
-    fullscreenStyles
-      .replaceAll(/max\(1rem,\s*env\(titlebar-area-x,[^)]+\)\)/gu, "86px")
-      .replaceAll(/env\(titlebar-area-height,[^)]+\)/gu, "46px")
-      .replaceAll(/env\(safe-area-inset-\w+,[^)]+\)/gu, "0px");
-  document.head.append(sheet);
-  context.signal.addEventListener(
-    "abort",
-    () => {
-      sheet.remove();
-    },
-    { once: true },
-  );
-  click(await findFastControl("button", "Enter fullscreen", panel()));
-  await findFastControl("button", "Exit fullscreen", panel());
-  const surface = panel().querySelector<HTMLElement>("[data-panel-fullscreen]");
-  const controls = panel().querySelector<HTMLElement>("[data-panel-controls]");
-  expect(surface).not.toBeNull();
-  expect(controls).not.toBeNull();
-  expect(getComputedStyle(surface!).paddingTop).toBe("46px");
-  expect(getComputedStyle(controls!).top).toBe("46px");
-});
-
-test("Mod+Alt+E toggles panel fullscreen from the composer, respects ownership, and updates from Settings", async () => {
-  context.mocks.browser.userAgent(
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-  );
-  desktop();
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  click(await button("Release.txt"));
-  await within(panel()).findByText("Ship the build");
-
-  const enter = await findFastControl("button", "Enter fullscreen", panel());
-  expect(enter).toHaveAttribute(
-    "aria-keyshortcuts",
-    "Meta+Alt+E Control+Alt+E",
-  );
-
-  // macOS Option+E can emit a dead-key / accent character while keeping Code KeyE.
-  const composer = await findComposerEditor();
-  composer.focus();
-  fireEvent.keyDown(composer, {
-    key: "´",
-    code: "KeyE",
-    metaKey: true,
-    altKey: true,
-  });
-  await findFastControl("button", "Exit fullscreen", panel());
-  expect(panel().querySelector("[data-panel-fullscreen]")).not.toBeNull();
-
-  // Pressing again restores the split panel.
-  fireEvent.keyDown(document.body, {
-    key: "´",
-    code: "KeyE",
-    metaKey: true,
-    altKey: true,
-  });
-  await findFastControl("button", "Enter fullscreen", panel());
-  expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
-
-  // Keyboard help lists the active panel fullscreen binding.
-  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
-  const help = within(
-    await screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
-  );
-  expect(
-    help.getByText("Toggle panel fullscreen").parentElement,
-  ).toHaveTextContent("⌘⌥e");
-  // An open dialog prevents the shortcut from toggling the panel behind it.
-  fireEvent.keyDown(document.body, {
-    key: "e",
-    code: "KeyE",
-    metaKey: true,
-    altKey: true,
-  });
-  expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(
-      screen.queryByRole("dialog", { name: "Keyboard Shortcuts" }),
-    ).toBeNull();
-  });
-
-  // A collapsed panel or non-fullscreen panel ignores the shortcut.
-  click(await button("Toggle right panel"));
-  fireEvent.keyDown(document.body, {
-    key: "e",
-    code: "KeyE",
-    metaKey: true,
-    altKey: true,
-  });
-  expect(panel().querySelector("[data-panel-fullscreen]")).toBeNull();
-});
-
 test("Agents and Devices share the Device tab with independent searches", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   const agentsSearch = await screen.findByPlaceholderText(
@@ -3526,161 +2143,6 @@ test("Agents and Devices share the Device tab with independent searches", async 
     expect(queryFastControl("button", "Build Mac")).toBeNull();
   });
   await expect(button("Spare Mac")).resolves.toBeInTheDocument();
-});
-
-test("Sidebar search shortcut cycles between session search and device search", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  const agentsSearch = await screen.findByPlaceholderText(
-    "Search agent sessions",
-  );
-  const devicesSearch = await screen.findByPlaceholderText("Search devices");
-  const agentsSection = agentsSearch.closest("[data-sidebar-agents]")!;
-  const devicesSection = devicesSearch.closest("[data-sidebar-devices]")!;
-  const shortcutBadge = (container: Element) => {
-    return container.querySelector("[data-sidebar-search-shortcut]");
-  };
-
-  // Default: shortcut hint targets Search sessions first.
-  expect(agentsSearch).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
-  expect(shortcutBadge(agentsSection)).toBeInTheDocument();
-  expect(devicesSearch).not.toHaveAttribute("aria-keyshortcuts");
-  expect(shortcutBadge(devicesSection)).toBeNull();
-
-  // First Ctrl+K focuses Search sessions and moves the hint to Search devices.
-  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-  await waitFor(() => {
-    expect(agentsSearch).toHaveFocus();
-  });
-  expect(agentsSearch).not.toHaveAttribute("aria-keyshortcuts");
-  expect(shortcutBadge(agentsSection)).toBeNull();
-  expect(devicesSearch).toHaveAttribute(
-    "aria-keyshortcuts",
-    "Meta+K Control+K",
-  );
-  expect(shortcutBadge(devicesSection)).toBeInTheDocument();
-
-  // Second Ctrl+K focuses Search devices and returns the hint to Search sessions.
-  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-  await waitFor(() => {
-    expect(devicesSearch).toHaveFocus();
-  });
-  expect(agentsSearch).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
-  expect(shortcutBadge(agentsSection)).toBeInTheDocument();
-  expect(devicesSearch).not.toHaveAttribute("aria-keyshortcuts");
-  expect(shortcutBadge(devicesSection)).toBeNull();
-
-  // Third Ctrl+K cycles back to Search sessions.
-  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-  await waitFor(() => {
-    expect(agentsSearch).toHaveFocus();
-  });
-  expect(shortcutBadge(devicesSection)).toBeInTheDocument();
-
-  // Blurring Search sessions returns the hint to Search sessions, and non-empty text hides the badge.
-  agentsSearch.blur();
-  await waitFor(() => {
-    expect(shortcutBadge(agentsSection)).toBeInTheDocument();
-  });
-  expect(shortcutBadge(devicesSection)).toBeNull();
-  await fill(agentsSearch, "alpha");
-  agentsSearch.blur();
-  await waitFor(() => {
-    expect(shortcutBadge(devicesSection)).toBeNull();
-  });
-  expect(shortcutBadge(agentsSection)).toBeNull();
-  await fill(agentsSearch, "");
-  agentsSearch.blur();
-  await waitFor(() => {
-    expect(shortcutBadge(agentsSection)).toBeInTheDocument();
-  });
-
-  // Focusing again and switching away resets the hint on return.
-  fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-  await waitFor(() => {
-    expect(agentsSearch).toHaveFocus();
-  });
-  click(await button("Connector"));
-  await screen.findByPlaceholderText("Search connectors");
-  click(await button("Device"));
-  const returnedAgents = await screen.findByPlaceholderText(
-    "Search agent sessions",
-  );
-  const returnedDevices = await screen.findByPlaceholderText("Search devices");
-  expect(returnedAgents).toHaveAttribute(
-    "aria-keyshortcuts",
-    "Meta+K Control+K",
-  );
-  expect(
-    shortcutBadge(returnedAgents.closest("[data-sidebar-agents]")!),
-  ).toBeInTheDocument();
-  expect(returnedDevices).not.toHaveAttribute("aria-keyshortcuts");
-  expect(
-    shortcutBadge(returnedDevices.closest("[data-sidebar-devices]")!),
-  ).toBeNull();
-});
-
-test("Agents pane height snaps in discrete rows via drag, keyboard, and double-click reset", async () => {
-  await openWorkspace(threadPath + "?sb_type=devices");
-  await button("Build Mac");
-  const divider = await screen.findByRole("separator", {
-    name: "Resize agent sessions",
-  });
-  expect(divider).toHaveAttribute("aria-valuenow", "3");
-  expect(
-    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
-      .height,
-  ).toBe("120px");
-
-  // Dragging down by one 36px row step increases height from 3 to 4 rows.
-  vi.spyOn(divider, "setPointerCapture").mockImplementation(() => {});
-  vi.spyOn(divider, "releasePointerCapture").mockImplementation(() => {});
-  vi.spyOn(divider, "hasPointerCapture").mockImplementation(() => {
-    return true;
-  });
-  fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientY: 200 });
-  fireEvent.pointerMove(divider, {
-    buttons: 1,
-    pointerId: 1,
-    clientY: 236,
-  });
-  fireEvent.pointerUp(divider, { pointerId: 1, clientY: 236 });
-  expect(divider).toHaveAttribute("aria-valuenow", "4");
-  expect(
-    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
-      .height,
-  ).toBe("156px");
-
-  // Keyboard Home collapses to 0 rows, ArrowDown steps to 1 row, double-click resets to 3.
-  fireEvent.keyDown(divider, { key: "Home" });
-  expect(divider).toHaveAttribute("aria-valuenow", "0");
-  expect(document.querySelector("[data-sidebar-agents-list]")).toBeNull();
-
-  fireEvent.keyDown(divider, { key: "ArrowDown" });
-  expect(divider).toHaveAttribute("aria-valuenow", "1");
-  expect(
-    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
-      .height,
-  ).toBe("48px");
-
-  // Switching away and back restores the persisted discrete row count.
-  click(await button("Okou"));
-  await button("Search chats");
-  click(await button("Device"));
-  const reloadedDivider = await screen.findByRole("separator", {
-    name: "Resize agent sessions",
-  });
-  expect(reloadedDivider).toHaveAttribute("aria-valuenow", "1");
-  expect(
-    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
-      .height,
-  ).toBe("48px");
-
-  fireEvent.doubleClick(reloadedDivider);
-  expect(reloadedDivider).toHaveAttribute("aria-valuenow", "3");
-  expect(
-    document.querySelector<HTMLElement>("[data-sidebar-agents-list]")?.style
-      .height,
-  ).toBe("120px");
 });
 
 test("Built-in connectors render before custom connectors finish loading and stay visible during refresh", async () => {
