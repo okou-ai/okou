@@ -146,11 +146,9 @@ data class ComputersCatalogSections(
 }
 
 private val computerNames by lazy {
-    android.os.Trace.beginSection("pc:icu")
     (Collator.getInstance() as RuleBasedCollator).apply {
         numericCollation = true
         freeze()
-        android.os.Trace.endSection()
     }
 }
 
@@ -159,28 +157,23 @@ private val computerOrder =
         .thenComparator { a, b -> computerNames.compare(a.displayName, b.displayName) }
         .thenBy { it.id }
 
-private inline fun <T> measuredCatalog(part: String, block: () -> T): T {
-    android.os.Trace.beginSection("pc:$part")
-    return try { block() } finally { android.os.Trace.endSection() }
-}
-
 private class ComputerRows<T : ComputerCatalogItem>(private val rows: List<T>) {
-    private val ordered = lazy { measuredCatalog("sort") { rows.sortedWith(computerOrder) } }
+    private val ordered = lazy { rows.sortedWith(computerOrder) }
 
     fun matches(query: String, recentAccess: Map<String, Int>): List<T> {
         // A first search can match just one connection. Only order the whole section when used.
         val matches =
             when {
                 query.isEmpty() -> ordered.value
-                ordered.isInitialized() -> measuredCatalog("scan") { ordered.value.filter { it.matchesSearch(query) } }
+                ordered.isInitialized() -> ordered.value.filter { it.matchesSearch(query) }
                 else -> {
-                    val hits = measuredCatalog("scan") { rows.filter { it.matchesSearch(query) } }
-                    if (hits.size == rows.size) ordered.value else measuredCatalog("sort") { hits.sortedWith(computerOrder) }
+                    val hits = rows.filter { it.matchesSearch(query) }
+                    if (hits.size == rows.size) ordered.value else hits.sortedWith(computerOrder)
                 }
             }
         // Stable sort promotes local visits without comparing names again.
         return if (recentAccess.isEmpty()) matches
-        else measuredCatalog("sort") { matches.sortedByDescending { recentAccess[it.id] } }
+        else matches.sortedByDescending { recentAccess[it.id] }
     }
 }
 
@@ -231,9 +224,10 @@ fun rememberComputersCatalogSections(
     query: String,
 ): ComputersCatalogSections? {
     if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return null
-    val catalog = remember(state.devices, state.savedComputers.takeIf { state.devices == null }) {
-        measuredCatalog("scan") { ComputersCatalog(state) }
-    }
+    val catalog =
+        remember(state.devices, state.savedComputers.takeIf { state.devices == null }) {
+            ComputersCatalog(state)
+        }
     return remember(catalog, scope, query, state.recentAccess) {
         catalog.sections(scope, query, state.recentAccess)
     }
