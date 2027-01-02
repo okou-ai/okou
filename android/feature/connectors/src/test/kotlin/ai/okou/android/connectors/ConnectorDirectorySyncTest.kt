@@ -1,5 +1,8 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
@@ -18,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -111,6 +115,78 @@ internal class ConnectorDirectorySyncTest {
         }
         assertEquals(listOf(2L to 7L, 2L to 8L, 2L to 9L), reads)
         assertEquals(10L, directory.snapshot()?.permissions?.throughSeq)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun eachPermissionBurstDuringSyncRequestsOneMoreDelta() = runTest {
+        val cache = cache()
+        val updates = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
+        ConnectorApiFixture(transportDispatcher = StandardTestDispatcher(testScheduler)).use { api
+            ->
+            val directory = api.service.directory
+            val installed = Channel<Unit>(Channel.UNLIMITED)
+            val gates = List(3) { SuspendGate() }
+            // Hold each read on the test dispatcher so an extra request is visible before HTTP.
+            var attempts = 0
+            api.onToken = { gates[attempts++].hold() }
+            directory.startSync(
+                backgroundScope,
+                api.syncUserId,
+                api.syncOrgId,
+                cache,
+                updates,
+                foreground,
+                authorized = { true },
+                onFailure = { throw it },
+                onChanged = { installed.trySend(Unit) },
+            )
+            for ((index, gate) in gates.withIndex()) {
+                gate.started.await()
+                if (index < 2) {
+                    repeat(3) {
+                        updates.emit(ChatChanges(connectorPermissions = true))
+                        runCurrent()
+                    }
+                }
+                if (index == 1) api.setFirewallGrant(CONNECTOR_CALENDAR, "read", "allow")
+                if (index == 2) api.setFirewallGrant(CONNECTOR_CALENDAR, "read", "deny")
+                gate.release.complete(Unit)
+                installed.receive()
+            }
+            runCurrent()
+            assertEquals(3, attempts)
+            assertEquals(listOf(null to null, "3" to "0", "3" to "1"), api.syncReads)
+            assertFalse(directory.grants(CONNECTOR_CALENDAR).getValue("read").allowed)
+            assertEquals(directory.current, cache.read(serializer))
+        }
+    }
+
+    @Test
+    fun permissionChangeAfterResyncStillReadsTheDelta() = runTest {
+        val cache = cache()
+        cache.write(serializer, initial)
+        val active = CompletableDeferred<ConnectorSyncPage>()
+        val updated = initial.copy(permissions = initial.permissions.copy(throughSeq = 8))
+        var decision: ConnectorSyncDecision? = null
+        val directory =
+            start(cache, { decision.also { decision = null } }) {
+                if (reads.size == 1) active.await() else updated
+            }
+        runCurrent()
+        assertEquals(listOf(2L to 7L), reads)
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        decision = current
+        changes.emit(ChatChanges(connectorPermissions = true))
+        runCurrent()
+        active.complete(initial)
+        runCurrent()
+
+        assertNull(decision)
+        assertEquals(listOf(2L to 7L, 2L to 7L), reads)
+        assertEquals(updated, directory.snapshot())
+        assertEquals(updated, cache.read(serializer))
         assertTrue(failures.isEmpty())
     }
 

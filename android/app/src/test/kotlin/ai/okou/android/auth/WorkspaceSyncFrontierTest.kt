@@ -175,6 +175,54 @@ class WorkspaceSyncFrontierTest : AppFilesFixture() {
         }
 
     @Test
+    fun directoriesCatchingUpAcrossResyncsConsumeThePendingDecision() = runTest {
+        val changes = MutableSharedFlow<ChatChanges>()
+        val first = CompletableDeferred<SyncFrontierResponse>()
+        val second = CompletableDeferred<SyncFrontierResponse>()
+        var requests = 0
+        val frontier =
+            WorkspaceSyncFrontier(identity) {
+                if (++requests == 1) first.await() else second.await()
+            }
+        frontier.start(backgroundScope, changes, MutableStateFlow(true), { true }, { throw it }) {
+            SyncFrontierCursors()
+        }
+        val early = async { frontier.takeChatThreads() }
+        runCurrent()
+        repeat(2) { runStep { changes.emit(ChatChanges(resync = true)) } }
+        // The two directories have finished an older read and can now process the burst.
+        val artifacts = async { frontier.takeArtifacts() }
+        val connectors = async { frontier.takeConnectors() }
+        runCurrent()
+        assertEquals(1, requests)
+        val current = response("user-a", "org-a")
+        val delta = SyncFrontierStream(SyncFrontierStreamAction.DELTA, 1)
+        first.complete(
+            current.copy(chatThreads = delta, artifacts = delta, connectorPermissions = delta),
+        )
+        runCurrent()
+        assertEquals(delta, early.await())
+        assertEquals(2, requests)
+        assertTrue(artifacts.isActive)
+        assertTrue(connectors.isActive)
+
+        val caughtUp = delta.copy(action = SyncFrontierStreamAction.UPTODATE)
+        second.complete(
+            current.copy(
+                chatThreads = caughtUp,
+                artifacts = caughtUp,
+                connectorPermissions = caughtUp,
+            ),
+        )
+        assertTrue(checkNotNull(artifacts.await()).artifactsCurrent)
+        assertEquals(ConnectorSyncDecision(true, true), connectors.await())
+        // A later directory-only notification must not find an unused frontier decision.
+        assertNull(frontier.takeArtifacts())
+        assertNull(frontier.takeConnectors())
+        assertEquals(2, requests)
+    }
+
+    @Test
     fun wrongUserOrWorkspaceAndFailedReadsDiscardOutstandingDecisions() = runChatApiTest { api ->
         val failures = mutableListOf<Exception>()
         val changes = MutableSharedFlow<ChatChanges>()
@@ -271,19 +319,26 @@ class WorkspaceSyncFrontierTest : AppFilesFixture() {
     @Test
     fun retiringDuringAReadCannotPublishToTheReplacement() = runTest {
         val foreground = MutableStateFlow(true)
+        val changes = MutableSharedFlow<ChatChanges>()
         val late = CompletableDeferred<SyncFrontierResponse>()
         val old = WorkspaceSyncFrontier(identity) { late.await() }
         val owner = launch {
-            old.start(this, emptyFlow(), foreground, { true }, { throw it }) {
+            old.start(this, changes, foreground, { true }, { throw it }) {
                 SyncFrontierCursors()
             }
         }
         val waiting = async { old.takeProjects() }
         runCurrent()
+        runStep { changes.emit(ChatChanges(resync = true)) }
+        val pending = async { old.takeConnectors() }
+        runCurrent()
+        assertTrue(pending.isActive)
         old.close()
         runCurrent()
         assertTrue(waiting.isCompleted)
+        assertTrue(pending.isCompleted)
         assertNull(waiting.await())
+        assertNull(pending.await())
 
         val replacement =
             WorkspaceSyncFrontier(identity.copy(workspaceId = "org-b")) {
