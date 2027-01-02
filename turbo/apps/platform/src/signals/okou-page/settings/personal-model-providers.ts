@@ -239,8 +239,12 @@ export const settingsProviders$ = computed(async (get) => {
 });
 
 export const activatePersonalOAuthCredentialAccount$ = command(
-  async ({ set }, accountId: string, signal: AbortSignal) => {
+  async ({ get, set }, accountId: string, signal: AbortSignal) => {
     await set(activatePersonalModelProviderAccount$, accountId, signal);
+    signal.throwIfAborted();
+    // The switch invalidates the list. Keep the action pending until the
+    // shared account selection and quota have refreshed together.
+    await get(personalConfiguredProviders$);
     signal.throwIfAborted();
     toast.success(
       i18n.t(($) => {

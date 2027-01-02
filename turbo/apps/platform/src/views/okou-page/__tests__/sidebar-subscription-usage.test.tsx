@@ -15,7 +15,12 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
-import { action, billing, setBilling } from "./workspace-billing-fixtures.ts";
+import {
+  action,
+  billing,
+  findAction,
+  setBilling,
+} from "./workspace-billing-fixtures.ts";
 import { grokAccount } from "./personal-account-settings-fixtures.ts";
 const context = testContext();
 const ordinary = "Subscription usage",
@@ -511,8 +516,69 @@ test("Connected subscriptions stay visible without quota and ignore a previous a
   expect(within(panel).queryByRole("meter")).toBeNull();
 });
 
-test("ChatGPT shows its default account when an older account follows another provider", async () => {
+test("Grok usage moves from a partial report to exhaustion and then an elapsed month", async () => {
+  vi.stubEnv("TZ", "UTC");
+  mockNow(new Date(timestamp), context.signal);
+  const resetAt = "2026-04-01T00:00:00Z";
+  const account = {
+    ...grokAccount,
+    planType: "Pro",
+    subscriptionUsageCachedAt: timestamp,
+  };
   context.mocks.data.personalModelProviders([
+    { ...account, subscriptionNextResetAt: resetAt },
+  ]);
+  await visit();
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription("Grok: —");
+  const usage = within(panel);
+  expect(usage.getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    timestamp,
+  );
+  expect(usage.queryByRole("meter")).toBeNull();
+  const target = await action("Grok usage", panel);
+  target.focus();
+  await screen.findByText(/Apr 1, 2026/u);
+
+  const period = {
+    fiveHour: null,
+    weekly: null,
+    monthly: { ...quota(0, 0, resetAt), windowSeconds: null },
+  };
+  context.mocks.data.personalModelProviders([
+    { ...account, subscriptionUsage: period },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+  await usage.findByText("Limit reached");
+  expect(rail).toHaveAccessibleName(low);
+  expect(usage.getByRole("meter", { name: /Monthly limit/u })).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
+  expect(findAction("Reset usage", panel)).toBeUndefined();
+
+  mockNow(new Date(resetAt), context.signal);
+  context.mocks.data.personalModelProviders([
+    {
+      ...account,
+      subscriptionUsage: null,
+      subscriptionUsageBeforeReset: { ...period, observedAt: timestamp },
+    },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+  await usage.findByText("Reset time passed");
+  expect(rail).toHaveAccessibleName(ordinary);
+  expect(usage.queryByRole("meter")).toBeNull();
+});
+
+test("The sidebar uses only active accounts even when an older or standby account comes first", async () => {
+  context.mocks.data.personalModelProviders([
+    {
+      ...grokAccount,
+      isActive: false,
+      subscriptionUsage: { fiveHour: null, weekly: quota(1, 168) },
+    },
     account(
       "Claude",
       { weekly: quota(65, 168), fiveHour: quota(91, 5) },
@@ -542,9 +608,11 @@ test("ChatGPT shows its default account when an older account follows another pr
 });
 
 test("A ChatGPT plan with only a short window reports missing weekly usage without a timestamp", async () => {
-  context.mocks.data.personalModelProviders([
-    account("ChatGPT", { weekly: null, fiveHour: quota(100, 720) }),
-  ]);
+  const resetAt = "2026-03-10T09:00:00Z";
+  mockNow(new Date(timestamp), context.signal);
+  const short = { weekly: null, fiveHour: quota(100, 5, resetAt) };
+  const chatgpt = account("ChatGPT", short);
+  context.mocks.data.personalModelProviders([chatgpt]);
   await visit();
   const { rail, panel } = await preview(ordinary);
   expect(rail).toHaveAccessibleDescription("ChatGPT: —");
@@ -552,6 +620,19 @@ test("A ChatGPT plan with only a short window reports missing weekly usage witho
   expect(
     within(codex).getByText("Weekly usage unavailable"),
   ).toBeInTheDocument();
+  expect(within(codex).queryByText(/^Updated at /)).toBeNull();
+
+  mockNow(new Date(resetAt), context.signal);
+  context.mocks.data.personalModelProviders([
+    {
+      ...chatgpt,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+      subscriptionUsageBeforeReset: { ...short, observedAt: timestamp },
+    },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+  await within(codex).findByText("Usage unavailable");
   expect(within(codex).queryByText(/^Updated at /)).toBeNull();
 });
 

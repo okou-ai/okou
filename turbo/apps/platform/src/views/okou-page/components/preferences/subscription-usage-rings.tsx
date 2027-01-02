@@ -344,29 +344,25 @@ function SubscriptionUsageWindowDetails({
   readonly label: string;
   readonly window: SubscriptionUsageWindow;
 }) {
-  const dateFormat = useGet(zonedDateTimeFormat$);
-  const numberFormat = useGet(numberFormat$);
-  const reset = formatSubscriptionUsageReset(
-    window.resetAt,
-    dateFormat,
-    numberFormat,
-  );
   return (
     <div>
       <div className="flex items-center justify-between gap-4">
         <span className="font-medium text-foreground">{label}</span>
       </div>
-      <SubscriptionUsageResetTooltip reset={reset} />
+      <SubscriptionUsageResetTooltip resetAt={window.resetAt} />
     </div>
   );
 }
 
-function SubscriptionUsageResetTooltip({
-  reset,
+export function SubscriptionUsageResetTooltip({
+  resetAt,
 }: {
-  readonly reset: ReturnType<typeof formatSubscriptionUsageReset>;
+  readonly resetAt: string | null;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const reset = formatSubscriptionUsageReset(resetAt, dateFormat, numberFormat);
   if (reset === null) {
     return (
       <div className="mt-1 text-xs text-muted-foreground">

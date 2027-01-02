@@ -30,6 +30,8 @@ export interface AccountMenuSubscriptionUsageRow {
   readonly label: string;
   readonly usage: AccountMenuSubscriptionUsage | null;
   readonly usageCachedAt?: string | null;
+  readonly nextResetAt?: string | null;
+  readonly resetPassed: boolean;
   readonly credits?: ModelProviderResponse["subscriptionCredits"];
   readonly resetCredits?: number | null;
   readonly resetCreditsNextExpiresAt?: string | null;
@@ -90,7 +92,7 @@ function accountMenuSubscriptionUsageRows(
 ): readonly AccountMenuSubscriptionUsageRow[] {
   return ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.flatMap((definition) => {
     const provider = providers.find((candidate) => {
-      return candidate.type === definition.type;
+      return candidate.type === definition.type && candidate.isActive !== false;
     });
     if (!provider) {
       return [];
@@ -104,12 +106,24 @@ function accountMenuSubscriptionUsageRows(
       : provider.subscriptionCredits;
     const plan =
       provider.type === "antigravity" ? formatSubscriptionPlan(provider) : null;
+    const previous = provider.subscriptionUsageBeforeReset;
+    // A short-only Codex report is hidden here, including after it expires.
+    const resetPassed =
+      !usage &&
+      !!(provider.type === "codex-oauth-token" ? previous?.weekly : previous);
     return [
       {
         type: definition.type,
         label: plan ? `${definition.label} ${plan}` : definition.label,
         usage,
-        usageCachedAt: provider.subscriptionUsageCachedAt,
+        usageCachedAt: resetPassed
+          ? previous?.observedAt
+          : provider.subscriptionUsageCachedAt,
+        nextResetAt:
+          usage || provider.subscriptionResetPeriod
+            ? null
+            : provider.subscriptionNextResetAt,
+        resetPassed,
         ...(credits === undefined ? {} : { credits }),
         ...(provider.type !== "codex-oauth-token" ||
         provider.subscriptionResetCredits === undefined

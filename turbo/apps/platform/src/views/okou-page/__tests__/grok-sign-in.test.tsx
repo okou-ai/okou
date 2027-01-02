@@ -6,10 +6,12 @@ import {
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -18,6 +20,7 @@ import {
 import {
   grokAccount as account,
   providerGroup,
+  usageWindow,
 } from "./personal-account-settings-fixtures.ts";
 
 const context = testContext();
@@ -509,15 +512,82 @@ test("Grok accounts show their own plan, allowance and reconnect state in the su
   expect(group.button("Reconnect")).toBeEnabled();
 });
 
+test("Models keeps the reported Grok period, reset and update time without assuming a balance", async () => {
+  vi.stubEnv("TZ", "UTC");
+  const observedAt = "2026-12-01T09:00:00Z";
+  mockNow(new Date("2026-12-01T10:00:00Z"), context.signal);
+  context.mocks.data.personalModelProviders([
+    {
+      ...account,
+      planType: "Pro",
+      subscriptionUsageCachedAt: observedAt,
+      subscriptionNextResetAt: "2026-12-18T09:00:00Z",
+    },
+    {
+      ...second,
+      subscriptionUsageCachedAt: "2026-11-29T09:00:00Z",
+      subscriptionUsage: {
+        fiveHour: null,
+        weekly: null,
+        monthly: {
+          remainingPercent: null,
+          usedPercent: null,
+          windowSeconds: null,
+          resetAt: null,
+        },
+      },
+    },
+  ]);
+  await openModels(false);
+  const group = await providerGroup("Grok");
+  const current = within(group.getByTestId(`oauth-account-${account.id}`));
+  expect(current.getByText("Pro")).toBeInTheDocument();
+  expect(current.queryByRole("progressbar")).toBeNull();
+  const other = within(group.getByTestId(`oauth-account-${second.id}`));
+  expect(
+    other.getByRole("progressbar", { name: /Month remaining/u }),
+  ).not.toHaveAttribute("aria-valuenow");
+  expect(other.getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    "2026-11-29T09:00:00Z",
+  );
+  click(current.getByText("Unknown"));
+  const details = within(
+    await screen.findByRole("dialog", { name: "Unknown" }),
+  );
+  expect(details.getByText(/Dec 18/u)).toBeInTheDocument();
+  expect(details.getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    observedAt,
+  );
+});
+
 test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
+  const refreshing = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
   let activeId: string = account.id;
-  context.mocks.api(personalModelProvidersMainContract.list, ({ respond }) => {
-    return respond(200, {
-      modelProviders: [account, second].map((item) => {
-        return { ...item, isActive: item.id === activeId };
-      }),
-    });
-  });
+  context.mocks.api(
+    personalModelProvidersMainContract.list,
+    async ({ respond }) => {
+      if (activeId === second.id && !refreshing.settled()) {
+        refreshing.resolve();
+        await release.promise;
+      }
+      return respond(200, {
+        modelProviders: [account, second].map((item) => {
+          const remaining = item.id === account.id ? 8 : 63;
+          return {
+            ...item,
+            isActive: item.id === activeId,
+            subscriptionUsage: {
+              fiveHour: null,
+              weekly: usageWindow(remaining, 604_800),
+            },
+          };
+        }),
+      });
+    },
+  );
   context.mocks.api(
     personalModelProviderAccountsByIdContract.select,
     ({ params, respond }) => {
@@ -527,7 +597,14 @@ test("grok-sign-in-007 switching a linked account confirms the new selection wit
   );
   await openModels(false);
   const group = await providerGroup("Grok");
-  click(group.button("Use: second@example.com"));
+  await userEvent.click(group.button("Use: second@example.com"));
+  await refreshing.promise;
+  try {
+    expect(group.button("Use: second@example.com")).toBeDisabled();
+    expect(screen.queryByText("Active account switched")).toBeNull();
+  } finally {
+    release.resolve();
+  }
   await screen.findByText("Active account switched");
   await waitFor(() => {
     expect(group.button("Active: second@example.com")).toHaveAttribute(
@@ -537,4 +614,14 @@ test("grok-sign-in-007 switching a linked account confirms the new selection wit
   });
   expect(group.button("Use: tester@example.com")).toBeEnabled();
   expect(group.getAllByText("Connected")).toHaveLength(2);
+  click(
+    getAction(
+      "button",
+      "Close",
+      screen.getByRole("dialog", { name: "Settings" }),
+    ),
+  );
+  await expect(
+    findAction("button", "Subscription usage"),
+  ).resolves.toHaveAccessibleDescription("Grok: 63% left");
 });

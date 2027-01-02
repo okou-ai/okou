@@ -658,4 +658,9 @@ test("a Grok-only member stays linked in Me when additions are off", async () =>
   expect(screen.queryByText("Use more models")).toBeNull();
   const usage = await screen.findByRole("region", { name: "Grok usage" });
   expect(within(usage).getByText("Usage unavailable")).toBeInTheDocument();
+  click(getAction("button", "Grok usage", usage));
+  const models = await screen.findByRole("region", { name: "Grok" });
+  expect(
+    within(models).getByText(grokAccount.accountEmail),
+  ).toBeInTheDocument();
 });

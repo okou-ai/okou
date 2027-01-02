@@ -36,6 +36,7 @@ import { useTranslation } from "react-i18next";
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
+  subscriptionUsagePlaceholders,
 } from "../../../../lib/subscription-usage-windows.ts";
 import { now } from "../../../../lib/time.ts";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
@@ -77,6 +78,7 @@ import { personalProviderTitle } from "../settings/provider-ui-config.ts";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
 import {
   SubscriptionResetCreditExpiry,
+  SubscriptionUsageResetTooltip,
   SubscriptionUsageRings,
   SubscriptionUsageUpdatedAt,
 } from "./subscription-usage-rings.tsx";
@@ -252,7 +254,7 @@ function AutoPersonalAccountsReadState({
                   <Skeleton className="size-5 shrink-0" />
                   <Skeleton className="h-4 w-32" />
                 </div>
-                <OAuthAccountTableRowSkeleton />
+                <OAuthAccountTableRowSkeleton type={type} />
               </div>
             );
           })}
@@ -522,7 +524,7 @@ function OAuthAccountTableRow({
           detail={detail}
           identity={visibleIdentity}
           updatedAt={
-            hasUsage && !account.globalResetAt
+            !account.needsReconnect && !account.globalResetAt
               ? account.subscriptionUsageCachedAt
               : null
           }
@@ -590,13 +592,13 @@ function MissingAccountUsage({
   readonly account: ModelProviderResponse;
 }) {
   const { t } = useTranslation();
-  if (
-    account.type !== "codex-oauth-token" ||
-    account.subscriptionUsageCachedAt ||
-    account.subscriptionNextResetAt ||
-    account.subscriptionResetPeriod ||
-    account.lastRefreshErrorCode
-  ) {
+  const observedAt = account.subscriptionUsageCachedAt;
+  const waitingForCodex =
+    account.type === "codex-oauth-token" &&
+    !account.subscriptionNextResetAt &&
+    !account.subscriptionResetPeriod &&
+    !account.lastRefreshErrorCode;
+  if (!observedAt && !waitingForCodex) {
     return <span className="text-xs text-muted-foreground">—</span>;
   }
   const unknown = t(($) => {
@@ -615,7 +617,7 @@ function MissingAccountUsage({
           <Button
             variant="quiet"
             size="sm"
-            aria-description={hint}
+            aria-description={observedAt ? undefined : hint}
             className="max-w-full gap-1 rounded-lg py-0 pr-1 pl-0 text-xs font-medium whitespace-normal [&_svg]:size-7"
           />
         }
@@ -637,7 +639,16 @@ function MissingAccountUsage({
         side="top"
         className="w-fit max-w-[var(--available-width)] rounded-lg px-3 py-2 text-xs wrap-anywhere"
       >
-        {hint}
+        {observedAt ? (
+          <div className="space-y-1">
+            <SubscriptionUsageResetTooltip
+              resetAt={account.subscriptionNextResetAt ?? null}
+            />
+            <SubscriptionUsageUpdatedAt timestamp={observedAt} />
+          </div>
+        ) : (
+          hint
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -831,7 +842,11 @@ function OAuthAccountIdentity({
   );
 }
 
-function OAuthAccountTableRowSkeleton() {
+function OAuthAccountTableRowSkeleton({
+  type,
+}: {
+  readonly type: SubscriptionLinkingProvider;
+}) {
   return (
     <div
       role="row"
@@ -852,8 +867,9 @@ function OAuthAccountTableRowSkeleton() {
           <Skeleton className="h-5 w-12 rounded" />
         </div>
         <div role="cell" className="flex items-center gap-1.5">
-          <Skeleton className="h-7 w-7 rounded-full" />
-          <Skeleton className="h-7 w-7 rounded-full" />
+          {subscriptionUsagePlaceholders(type, "settings").map((slot) => {
+            return <Skeleton key={slot} className="h-7 w-7 rounded-full" />;
+          })}
         </div>
       </div>
       <div role="cell" className={ACCOUNT_MENU_CLASS}>
