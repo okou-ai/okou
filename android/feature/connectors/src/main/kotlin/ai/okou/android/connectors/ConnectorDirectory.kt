@@ -16,12 +16,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -94,18 +92,20 @@ internal class ConnectorDirectory(
                 install(restored)
                 onChanged()
             }
-            merge(
-                    foreground.filter { it }.map { Unit },
-                    changes
-                        .filter {
-                            it.resync ||
-                                it.connectorAccountAccess ||
-                                it.connectorPermissions ||
-                                it.connectorSlugs.isNotEmpty()
-                        }
-                        .map { Unit },
-                    revision.drop(1).map { Unit },
-                )
+            channelFlow {
+                launch { foreground.collect { if (it) send(Unit) } }
+                launch { revision.drop(1).collect { send(Unit) } }
+                changes.collect {
+                    if (
+                        it.resync ||
+                            it.connectorAccountAccess ||
+                            it.connectorPermissions ||
+                            it.connectorSlugs.isNotEmpty()
+                    ) {
+                        send(Unit)
+                    }
+                }
+            }
                 .conflate()
                 .collect {
                     if (!foreground.value || !authorized()) return@collect

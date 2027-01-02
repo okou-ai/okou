@@ -54,10 +54,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -441,7 +440,12 @@ class ArtifactService(
         val serializer = ArtifactSyncPage.serializer()
         val saved = cache.read(serializer)?.takeIf { it.canRestore(userId, workspaceId) }
         if (saved != null && installDirectory(saved, authorized)) invalidate()
-        merge(foreground.filter { it }.map { Unit }, directoryWrites, invalidations)
+        // Keep draining all three sources into one pending refresh while a sync is busy.
+        channelFlow {
+            launch { foreground.collect { if (it) send(Unit) } }
+            launch { directoryWrites.collect { send(it) } }
+            invalidations.collect { send(it) }
+        }
             .conflate()
             .collect {
                 if (!foreground.value || !authorized()) return@collect

@@ -16,6 +16,7 @@ import ai.okou.android.requireRequest
 import ai.okou.android.toJsonResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -55,7 +57,7 @@ class ArtifactDirectoryReadTest {
     private val photo =
         ArtifactSyncPage("me", "org", true, 1, false, listOf(fileRow(id, "Photo")), emptyList())
     private val foreground = MutableStateFlow(true)
-    private val invalidations = MutableSharedFlow<Unit>()
+    private val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
     private val published = Channel<Unit>(Channel.UNLIMITED)
 
     private fun fileRow(id: String, title: String) =
@@ -180,6 +182,58 @@ class ArtifactDirectoryReadTest {
                     api.server.requireRequest("GET", "$path?favoritesSince=-1")
                     api.server.requireRequest("GET", "$path?since=1&favoritesSince=0")
                     assertEquals(2, api.server.requestCount)
+                }
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun eachBurstDuringDirectorySyncRequestsOneMoreDelta() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val reads = List(3) { RequestBarrier() }
+                api.onPath(path) { request ->
+                    val since = request.requestUrl?.queryParameter("since")?.toInt() ?: 0
+                    reads[since].hold()
+                    photo
+                        .copy(
+                            reset = since == 0,
+                            throughSeq = since + 1L,
+                            upserts = listOf(fileRow(id, "Photo ${since + 1}")),
+                            favorites = favorites.copy(reset = since == 0),
+                        )
+                        .response()
+                }
+                withObserver(api.artifacts) {
+                    for (read in reads.take(2)) {
+                        read.run {
+                            read.await()
+                            repeat(3) {
+                                invalidations.emit(Unit)
+                                runCurrent()
+                            }
+                        }
+                        published.receive()
+                    }
+                    // A queued fourth refresh would consume this decision before dispatching HTTP.
+                    val current =
+                        ArtifactSyncDecision(artifactsCurrent = true, favoritesCurrent = true)
+                    reads.last().run {
+                        reads.last().await()
+                        api.syncDecision = current
+                    }
+                    published.receive()
+                    runCurrent()
+                    assertSame(current, api.syncDecision)
+                    assertEquals(
+                        "Photo 3",
+                        api.artifacts.page(ArtifactQuery(), null).items.single().title,
+                    )
+                    assertEquals(3L, cache.read(serializer)?.throughSeq)
+                    api.server.requireRequest("GET", "$path?favoritesSince=-1")
+                    api.server.requireRequest("GET", "$path?since=1&favoritesSince=0")
+                    api.server.requireRequest("GET", "$path?since=2&favoritesSince=0")
+                    assertEquals(3, api.server.requestCount)
                 }
             }
         }
