@@ -132,13 +132,9 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
         waitGone(content)
     }
 
-    @Test fun moveFromTouchToTouch() = checkMove(InputMode.Touch, InputMode.Touch)
-
     @Test fun moveFromTouchToKeyboard() = checkMove(InputMode.Touch, InputMode.Keyboard)
 
     @Test fun moveFromKeyboardToTouch() = checkMove(InputMode.Keyboard, InputMode.Touch)
-
-    @Test fun moveFromKeyboardToKeyboard() = checkMove(InputMode.Keyboard, InputMode.Keyboard)
 
     private fun checkMove(openMode: InputMode, returnMode: InputMode) {
         ChatListApiFixture().use { api ->

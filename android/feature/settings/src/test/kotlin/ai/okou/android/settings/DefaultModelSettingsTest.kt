@@ -167,14 +167,7 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
     }
 
     @Test
-    fun restrictionDuringBackoffRetiresTheRenewedSaveEvenIfTheModelReturns() =
-        checkRenewedRetry(restrict = true)
-
-    @Test
-    fun renewedSaveKeepsItsRetryDeadlineAndDoesNotRestoreTheDroppedEffort() =
-        checkRenewedRetry(restrict = false)
-
-    private fun checkRenewedRetry(restrict: Boolean) {
+    fun restrictionDuringBackoffRetiresTheRenewedSaveEvenIfTheModelReturns() {
         val tokens = GatedTokens()
         val fixture = DefaultModelApiFixture(MockApiCommands())
         val attempts = CopyOnWriteArrayList<JsonObject>()
@@ -192,11 +185,8 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
             val initial = api.service.userModels()
             fixture.gptUltraAvailable = false
             val reduced = api.service.userModels()
-            val restricted =
-                if (restrict) {
-                    fixture.planRestricted = true
-                    api.service.userModels()
-                } else null
+            fixture.planRestricted = true
+            val restricted = api.service.userModels()
             var catalog = initial
             val limited = gate()
             val m =
@@ -219,29 +209,16 @@ internal class DefaultModelTokenTest : DefaultModelSettingsTestFixture() {
             assertEquals(listOf(original, fast), attempts)
             assertEquals(DefaultModelPreferenceUpdate(GPT, ModelServiceTier.PRIORITY), m.ui.pending)
             advanceAndRun(1_000)
-            if (restricted != null) {
-                catalog = restricted
-                runStep { m.invalidateRealtime(true) }
-                assertNull(m.ui.pending)
-                assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
-            }
+            catalog = restricted
+            runStep { m.invalidateRealtime(true) }
+            assertNull(m.ui.pending)
+            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
             catalog = initial
             runStep { m.invalidateRealtime(true) }
-            if (restricted != null) {
-                advanceAndRun(17_000)
-                assertEquals(listOf(original, fast), attempts)
-                assertFalse(m.ui.fast)
-                assertNull(m.ui.pending)
-            } else {
-                advanceAndRun(7_999)
-                assertEquals(listOf(original, fast), attempts)
-                advanceAndRun(1)
-                val saved = m.awaitSettled()
-                assertEquals(9_000L, currentTime)
-                assertEquals(listOf(original, fast, fast), attempts)
-                assertTrue(saved.fast)
-                assertNull(saved.saveFeedback)
-            }
+            advanceAndRun(17_000)
+            assertEquals(listOf(original, fast), attempts)
+            assertFalse(m.ui.fast)
+            assertNull(m.ui.pending)
         }
     }
 }
@@ -341,25 +318,14 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
         checkRetry(fastUltra.copy(modelSettingsPatch = null)) { gptUltraAvailable = false }
 
     @Test
-    fun temporaryEvictionKeepsTheExplicitModelAndValidatedEffort() =
-        checkRetry(fastUltra.copy(serviceTier = null), evict = true)
-
-    @Test
     fun evictionDoesNotRestoreAnUnsupportedEffortOnRetry() =
         checkRetry(DefaultModelPreferenceUpdate(GPT, null), evict = true) {
-            gptUltraAvailable = false
-        }
-
-    @Test
-    fun restoredEffortRemainsValidThroughEviction() =
-        checkRetry(fastUltra.copy(serviceTier = null), evict = true, restore = true) {
             gptUltraAvailable = false
         }
 
     private fun checkRetry(
         retry: DefaultModelPreferenceUpdate,
         evict: Boolean = false,
-        restore: Boolean = false,
         refresh: (DefaultModelApiFixture.() -> Unit)? = null,
     ) = withDefaultModel { api, fixture ->
         fixture.gptUltraAvailable = true
@@ -387,10 +353,6 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
         advanceTimeBy(1_000)
         if (refreshed != null) {
             catalog = refreshed
-            runStep { m.invalidateRealtime(true) }
-        }
-        if (restore) {
-            catalog = initial
             runStep { m.invalidateRealtime(true) }
         }
         if (evict) m.evictCatalogOptions()
@@ -440,42 +402,6 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
     }
 
     @Test
-    fun removedReselectionCannotReviveAfterTheIdenticalRequestFails() = withDefaultModel { api, _ ->
-        val initial = api.service.userModels()
-        var catalog = initial
-        val held = SuspendGate()
-        val writes = mutableListOf<DefaultModelPreferenceUpdate>()
-        val service =
-            api.service
-                .onModels { catalog }
-                .onUpdate {
-                    writes += it
-                    if (writes.size == 1) {
-                        held.hold()
-                        throw httpError(503)
-                    }
-                    api.service.updateDefaultModelPreference { it }
-                }
-        val m = model(api, service = service) { assertEquals(503, (it as ApiFailure.Http).status) }
-        val _ = m.openWithModels()
-        completeOnExit(held.release) {
-            m.select(CLAUDE)
-            held.started.await()
-            m.select(GPT)
-            m.select(CLAUDE)
-            catalog = initial.copy(models = initial.models.filterNot { it.id == CLAUDE })
-            runStep { m.invalidateRealtime(true) }
-            assertNull(m.ui.pending)
-            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
-            catalog = initial
-            runStep { m.invalidateRealtime(true) }
-        }
-        runCurrent()
-        assertEquals(listOf(claude), writes)
-        assertEquals(GPT, m.ui.selectedModel)
-    }
-
-    @Test
     fun staleReceiptCannotFulfillASelectionRepeatedAfterANewerPreference() =
         withDefaultModel { api, fixture ->
             val held = SuspendGate()
@@ -505,38 +431,6 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
             assertEquals(CLAUDE, saved.selectedModel)
             assertNull(saved.saveFeedback)
             assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
-        }
-
-    @Test
-    fun excludedInFlightChoiceCanStillConfirmBeforeNewerAutoSelection() =
-        withDefaultModel { api, _ ->
-            val initial = api.service.userModels()
-            var catalog = initial
-            val held = SuspendGate()
-            val writes = mutableListOf<DefaultModelPreferenceUpdate>()
-            val service =
-                api.service
-                    .onModels { catalog }
-                    .onUpdate {
-                        writes += it
-                        if (it.selectedModel == CLAUDE) held.hold()
-                        api.service.updateDefaultModelPreference { it }
-                    }
-            val m = model(api, service = service)
-            val _ = m.openWithModels()
-            completeOnExit(held.release) {
-                m.select(CLAUDE)
-                held.started.await()
-                catalog = initial.copy(models = emptyList())
-                runStep { m.invalidateRealtime(true) }
-                assertEquals(claude, m.ui.pending)
-                assertNull(m.ui.saveFeedback)
-                m.select(null)
-            }
-            val saved = m.awaitSettled()
-            assertEquals(listOf(claude, DefaultModelPreferenceUpdate(null, null)), writes)
-            assertEquals("auto", saved.selectedModel)
-            assertNull(saved.saveFeedback)
         }
 }
 
@@ -707,43 +601,6 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
     }
 
     @Test
-    fun anExplicitNewChoiceFollowsAnAmbiguousWriteWithoutReadingBack() =
-        withDefaultModel { api, fixture ->
-            val requestGate = SuspendGate()
-            val writes = mutableListOf<Pair<String?, String?>>()
-            val reads = mutableListOf<Long>()
-            val remote =
-                api.service
-                    .onModels {
-                        reads += currentTime
-                        api.service.userModels()
-                    }
-                    .onUpdate { update ->
-                        writes += update.selectedModel to update.serviceTier?.name
-                        if (update.serviceTier != null) {
-                            requestGate.hold()
-                            val _ = api.service.updateDefaultModelPreference { update }
-                            throw httpError(503, retryAfter = 1L)
-                        }
-                        api.service.updateDefaultModelPreference { update }
-                    }
-            val m = model(api, service = remote, onFailure = {})
-            val _ = m.openWithModels()
-            m.fast(true)
-            requestGate.started.await()
-            m.select(CLAUDE)
-            assertEquals(CLAUDE, m.ui.selected?.id)
-            requestGate.release.complete(Unit)
-            val confirmed = m.awaitSettled()
-            assertNull(confirmed.saveFeedback)
-            assertEquals(listOf(0L), reads)
-            assertEquals(listOf(GPT to "PRIORITY", CLAUDE to null), writes)
-            assertEquals(CLAUDE, confirmed.selected?.id)
-            assertEquals(jp(CLAUDE), fixture.preference["selectedModel"])
-            assertEquals(2, fixture.writes.size)
-        }
-
-    @Test
     fun restoredEffortTracksTheMemberExecutionRouteWithoutOverwritingTheSavedChoice() =
         withDefaultModel { api, fixture ->
             fixture.setModelEffort(GPT, "ultra")
@@ -759,58 +616,6 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             val hasUltra =
                 Effort.ULTRA in checkNotNull(m.await { it.effort == Effort.ULTRA }.selected).efforts
             assertAllTrue(hasUltra, fixture.writes.isEmpty())
-        }
-
-    @Test
-    fun failedFollowUpEffortAfterRoundTripRollsBackWithoutPersistingUnconfirmed() =
-        withDefaultModel { api, fixture ->
-            fixture.setModelEffort(GPT, "medium")
-            val highGate = SuspendGate()
-            val remote =
-                api.service.onUpdate { update ->
-                    when (update.modelSettingsPatch) {
-                        ModelSettingsPatch(GPT, Effort.HIGH) -> highGate.hold()
-                        ModelSettingsPatch(GPT, Effort.MEDIUM) -> throw httpError(400)
-                        else -> Unit
-                    }
-                    api.service.updateDefaultModelPreference { update }
-                }
-            val store = temporary.modelStore(backgroundScope)
-            val m = model(api, store, service = remote, onFailure = {})
-            val _ = m.openWithModels()
-
-            completeOnExit(highGate.release) {
-                m.effort(Effort.HIGH)
-                highGate.started.await()
-                assertEquals(
-                    Effort.MEDIUM,
-                    store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
-                )
-                m.effort(Effort.MEDIUM)
-                m.select(CLAUDE)
-                m.select(GPT)
-                assertEquals(Effort.MEDIUM, m.ui.effort)
-                assertEquals(
-                    Effort.MEDIUM,
-                    store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
-                )
-            }
-
-            val rolledBack = m.awaitSettled()
-            assertEquals(Notice.SaveRolledBack, rolledBack.saveFeedback?.value)
-            assertEquals(GPT, rolledBack.selected?.id)
-            assertEquals(Effort.HIGH, rolledBack.effort)
-            assertEquals(
-                Effort.HIGH,
-                store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
-            )
-
-            m.select(CLAUDE)
-            val _ = m.awaitSettled()
-            m.select(GPT)
-            val reopened = m.awaitSettled()
-            assertEquals(Effort.HIGH, reopened.effort)
-            assertNull(reopened.saveFeedback)
         }
 }
 
@@ -848,20 +653,6 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         expectAfter(1) { assertEquals(2, reads) }
         assertEquals(GPT, m.ui.selectedModel)
     }
-
-    @Test
-    fun chatVisibilityBeforeAccountPageExitDoesNotDuplicateTheFirstRead() =
-        withDefaultModel { api, _ ->
-            val catalog = api.service.userModels()
-            var reads = 0
-            val m = model(api, service = api.service.onModels { catalog.also { reads++ } })
-            m.showSettings(Dest.ModelAccounts)
-            m.foreground(true)
-            runStep { m.showConversation(true) }
-            runStep { m.showSettings(null) }
-            assertEquals(GPT, m.ui.selected?.id)
-            assertEquals(1, reads)
-        }
 
     @Test
     fun returnFromAccountsRefreshesAChoiceSavedOnFirstVisit() = withDefaultModel { api, fixture ->

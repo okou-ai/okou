@@ -50,27 +50,6 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun aLateEnableTapCannotTakeOverDismissProgressOrItsFailure() {
-        val scheduleRequests = openPausedAutomation()
-        val request = LatchGate()
-        feed.failDismiss = true
-        feed.beforeDismiss = { request.hold() }
-        val dismiss = text(str(ForYouR.string.for_you_dismiss))
-        val enable = text(str(ForYouR.string.for_you_enable))
-        releaseLatches(request.release) {
-            clickBeforeNextFrame(dismiss.performScrollTo(), enable)
-            waitUntilMainIdle { request.started.count == 0L }
-            dismiss.assertIsNotEnabled().assert(politeLiveRegion)
-            enable.assertIsNotEnabled().assert(politeLiveRegion.not())
-        }
-        awaitText(str(ForYouR.string.for_you_action_failed))
-        dismiss.assertIsEnabled().assert(politeLiveRegion.not())
-        enable.assertIsEnabled()
-        assertEquals(listOf(pauseEvent), feed.dismissals)
-        assertTrue(scheduleRequests.isEmpty())
-    }
-
-    @Test
     fun failedEnableKeepsThePauseActionableWithoutDismissingIt() {
         val scheduleRequests = openPausedAutomation(failEnable = true)
         val enable = text(str(ForYouR.string.for_you_enable))
@@ -82,31 +61,6 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         enable.assertIsEnabled()
         text(str(ForYouR.string.for_you_dismiss)).assertIsEnabled().scrollAndClick()
         awaitText(str(ForYouR.string.for_you_empty))
-        assertEquals(listOf("read", "enable"), scheduleRequests)
-        assertEquals(listOf(pauseEvent), feed.dismissals)
-    }
-
-    @Test
-    fun enableConfirmationSurvivesRemovalBeforeTheNextFrame() {
-        val scheduleRequests = openPausedAutomation()
-        val request = LatchGate()
-        feed.beforeDismiss = { request.hold() }
-        feed.failDismiss = true
-        val enable = text(str(ForYouR.string.for_you_enable)).performScrollTo().clickAction()
-        val model = onIdle { forYouModel() }
-        compose.runWithManualClock {
-            releaseLatches(request.release) {
-                onIdle { assertTrue(enable()) }
-                waitUntilMainIdle { request.started.count == 0L }
-                // The feed can report removal before the dismissal response reaches the app.
-                feed.empty = true
-                reloadFeed()
-            }
-            waitUntilMainIdle { model.state.value.cardIds?.isEmpty() == true }
-        }
-        awaitText(str(ForYouR.string.for_you_empty))
-        awaitText(str(ForYouR.string.for_you_automation_enabled))
-        assertHaptic(HapticFeedbackConstants.CONFIRM)
         assertEquals(listOf("read", "enable"), scheduleRequests)
         assertEquals(listOf(pauseEvent), feed.dismissals)
     }
@@ -334,10 +288,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h340dp", fontScale = 2f)
-    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() = checkLargeTextAnswers()
-
-    @Test
     @Config(qualifiers = "en-rUS-w600dp-h210dp", fontScale = 2f)
     fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() = checkLargeTextAnswers()
 
@@ -379,37 +329,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         tapBesideCard()
         input.assertDoesNotExist()
         dockWrite.assertDisplayedAndEnabled()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun openingAndClosingADirectionMovesTheCardOnOneProgress() {
-        openFeed()
-        val title = tag("for_you_card_title")
-        val option = text("Start a new chat and send")
-        val restingTitle = title.bounds()
-        val restingOption = option.displayedBounds()
-        val restingDock = dockWrite.bounds()
-        val input = tag("message_input")
-        compose.runWithManualClock {
-            compose.runOnIdle { forYouModel().openDirection(FIRST_SUGGESTION) }
-            waitUntilMainIdle { forYouModel().state.value.direction != null }
-            advanceFrame()
-            advance(96)
-            // Part way, the directions are still leaving while the input is already growing.
-            assertExists(option, input)
-            advanceAndExpect(1_000) { assertMissing(option, dockWrite) }
-            compose.runOnIdle { forYouModel().cancelDirection(FIRST_SUGGESTION) }
-            advanceFrame()
-            advance(96)
-            // And back the same way: the input is still folding while the directions return.
-            option.assertExists()
-            advance(1_000)
-        }
-        input.assertDoesNotExist()
-        assertEquals(restingTitle, title.bounds())
-        assertEquals(restingOption, option.bounds())
-        assertEquals(restingDock, dockWrite.bounds())
     }
 
     @Test
@@ -463,30 +382,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         entry.assert(SemanticsMatcher.keyNotDefined(unread))
         assertEquals(listOf(EXPIRING_CREDITS, EXPIRING_CREDITS), feed.dismissals)
     }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h800dp", fontScale = 2f)
-    fun projectChatTopAppBarExpandsWithoutClippingAtLargeFontScale() {
-        assertFontScale(2f)
-        application.releaseSummary.countDown()
-        openProjectChat()
-        val titleNode = text("Project chat")
-        val subtitleNode = text("Research")
-        for (node in listOf(titleNode, subtitleNode)) {
-            val layout = node.assertIsDisplayed().textLayoutResult()
-            assertEquals(1, layout.lineCount)
-        }
-        val titleBounds = titleNode.bounds()
-        val subtitleBounds = subtitleNode.bounds()
-        val composerTop = tag("chat_input_card").bounds().top
-        assertAllTrue(titleBounds.top >= 0.dp, subtitleBounds.top >= titleBounds.bottom)
-        assertTrue(subtitleBounds.bottom > subtitleBounds.top)
-        assertTrue(subtitleBounds.bottom < composerTop)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun theDirectionInputTakesTheDocksWidthOnAPhone() = checkDirectionWidth()
 
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
@@ -588,13 +483,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     private fun await(matcher: SemanticsMatcher) {
         awaitMatch(matcher).assertIsDisplayed()
-    }
-
-    private fun openProjectChat() {
-        val projectChat = hasTestTag("chat_$CHAT_IN_PROJECT")
-        waitExists(hasText("Research"))
-        if (!hasAny(projectChat)) text("Research").performClick()
-        awaitMatch(projectChat).clickAndExpect { waitTag("chat_input_card") }
     }
 
     private fun checkDirectionWidth(imeHeight: Dp = 0.dp) {

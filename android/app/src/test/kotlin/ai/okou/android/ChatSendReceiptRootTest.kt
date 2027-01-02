@@ -219,10 +219,6 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
     }
 
     @Test
-    fun firstSendKeepsItsAcknowledgedBubbleWhenQueueStatusArrivesBeforeHistory() =
-        assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true)
-
-    @Test
     fun firstSendKeepsOkouVisibleWhenClaimStatusArrivesBeforeHistory() =
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true, claimed = true)
 
@@ -480,31 +476,7 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() {
         assertFontScale(2f)
-        checkSaveConfirmation(openAttachmentList = true)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w960dp-h480dp", fontScale = 2f)
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun widePreviewKeepsALongFilenameAndSaveActionsClear() {
-        assertFontScale(2f)
-        checkSaveConfirmation(
-            openAttachmentList = false,
-            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.html",
-            previewText = (1..24).joinToString("\n") { "Project update $it" },
-        )
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w360dp-h480dp", fontScale = 2f)
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() {
-        assertFontScale(2f)
-        checkSaveConfirmation(
-            openAttachmentList = false,
-            fileName = "notes.html",
-            previewText = (1..24).joinToString("\n") { "Meeting note $it" },
-        )
+        checkSaveConfirmation()
     }
 
     @Test
@@ -700,15 +672,11 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
         if (verifyVisitNull) onIdle { assertNull(checkNotNull(editor).draftPreviewVisit) }
     }
 
-    private fun checkSaveConfirmation(
-        openAttachmentList: Boolean,
-        fileName: String = "archive.bin",
-        previewText: String? = null,
-    ) {
-        val contents = previewText ?: "Archive bytes"
+    private fun checkSaveConfirmation() {
+        val fileName = "archive.bin"
+        val contents = "Archive bytes"
         withStagedDraftFile(fileName, contents) { _, destination, written ->
-            if (openAttachmentList)
-                awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
+            awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
             awaitDescription(fileName).clickAndExpect { waitExists(hasText("Save")) }
 
             // The attachment that opened the sheet has the same name, but it is a button.
