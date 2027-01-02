@@ -1,16 +1,20 @@
 "use strict";
-const { app, BrowserWindow, dialog, shell } = require("electron");
+const { app, BrowserWindow, dialog, screen, shell } = require("electron");
 const { installApplicationMenu } = require("./application-menu.cjs");
 const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const {
   accountRequest,
+  approvalPopupBounds,
+  approvalRequest,
   computerRequest,
   settingRequest,
   connectorHandoff,
   settingsMenuItem,
+  configureApprovalNavigation,
   configureNavigation,
   installAppLinks,
+  isApprovalActionURL,
   secure,
   internal,
   trustedFrame,
@@ -19,6 +23,7 @@ const {
   canNavigate,
   canRefresh,
   isNewVersion,
+  validId,
 } = require("./policy.cjs");
 
 // An offline document with an opaque origin, no script and no chat bridge.
@@ -141,9 +146,46 @@ function installWindowState(win, trusted, origin, connector, ready) {
   };
 }
 
+// Multiple windows can share persist:okou-chat. Keep preview bypass headers
+// isolated per webContents without overwriting another window's listener.
+const previewHeaderEntries = new Map();
+let previewHeaderSession = null;
+
+function registerPreviewHeader(session, entry) {
+  previewHeaderEntries.set(entry.contents.id, entry);
+  if (previewHeaderSession !== session) {
+    previewHeaderSession = session;
+    session.webRequest.onBeforeSendHeaders((details, done) => {
+      const headers = details.requestHeaders;
+      const name = "x-vercel-protection-bypass";
+      for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === name) delete headers[key];
+      }
+      const target = previewHeaderEntries.get(details.webContentsId);
+      if (
+        target &&
+        !target.contents.isDestroyed() &&
+        details.frame === target.contents.mainFrame &&
+        internal(target.contents.getURL(), target.origin) &&
+        previewAPI(target.origin, details.url, target.usePreviewGateway)
+      ) {
+        headers[name] = target.previewCredential;
+      }
+      done({ requestHeaders: headers });
+    });
+  }
+  return () => {
+    previewHeaderEntries.delete(entry.contents.id);
+    if (previewHeaderEntries.size === 0 && previewHeaderSession) {
+      previewHeaderSession.webRequest.onBeforeSendHeaders(null);
+      previewHeaderSession = null;
+    }
+  };
+}
+
 // This session outlives its windows. All privileged IPC belongs to a single
 // WebContents, never a listener shared with the next account.
-function openChat(config, reply, reportFailure) {
+function openChat(config, reply, reportFailure, isForeignWindow) {
   if (
     !secure(config.destination) ||
     (config.transfer !== undefined && !secure(config.transfer)) ||
@@ -182,24 +224,13 @@ function openChat(config, reply, reportFailure) {
     preferences,
     shell,
   });
+  let unregisterPreviewHeader;
   if (config.previewCredential) {
-    // Keep the preview value in the main process. Re-evaluate redirects and
-    // never forward the header on behalf of another frame, origin or popup.
-    contents.session.webRequest.onBeforeSendHeaders((details, done) => {
-      const headers = details.requestHeaders;
-      const name = "x-vercel-protection-bypass";
-      for (const key of Object.keys(headers)) {
-        if (key.toLowerCase() === name) delete headers[key];
-      }
-      if (
-        details.webContentsId === contents.id &&
-        details.frame === contents.mainFrame &&
-        internal(contents.getURL(), origin) &&
-        previewAPI(origin, details.url, config.usePreviewGateway)
-      ) {
-        headers[name] = config.previewCredential;
-      }
-      done({ requestHeaders: headers });
+    unregisterPreviewHeader = registerPreviewHeader(session, {
+      contents,
+      origin,
+      usePreviewGateway: config.usePreviewGateway,
+      previewCredential: config.previewCredential,
     });
   }
   const connector = connectorHandoff(shell);
@@ -207,11 +238,13 @@ function openChat(config, reply, reportFailure) {
     if (exiting) return;
     exiting = true;
     connector.reset();
-    if (config.previewCredential) session.webRequest.onBeforeSendHeaders(null);
+    unregisterPreviewHeader?.();
     session.setPermissionCheckHandler(null);
     session.setPermissionRequestHandler(null);
-    // All Electron windows belong to this chat, including its OAuth popups.
-    for (const window of BrowserWindow.getAllWindows()) window.destroy();
+    // Destroy chat windows and their OAuth popups without closing floating approval popups.
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!isForeignWindow?.(window)) window.destroy();
+    }
   }
   function finish(reason) {
     if (exiting) return;
@@ -417,6 +450,143 @@ function openChat(config, reply, reportFailure) {
   return { receive, destroy, isHiding: () => hideAfterFullScreen };
 }
 
+function openApprovalPopup(config, reply) {
+  if (
+    !secure(config.destination) ||
+    (config.transfer !== undefined && !secure(config.transfer)) ||
+    !config.userId ||
+    !config.orgId ||
+    !validId(config.actionId)
+  )
+    throw new Error("Invalid approval destination");
+  const origin = new URL(config.destination).origin;
+  if (!isApprovalActionURL(config.destination, origin))
+    throw new Error("Invalid approval action URL");
+  let signInOrigin = new URL(config.transfer ?? config.destination).origin;
+  let exiting = false;
+  let readyReplied = false;
+  const children = new Set();
+  const bounds = approvalPopupBounds(screen.getPrimaryDisplay().workArea);
+  const win = new BrowserWindow({
+    ...bounds,
+    show: false,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: true,
+    roundedCorners: true,
+    title: "Okou Approval",
+    webPreferences: {
+      ...preferences,
+      preload: path.join(__dirname, "approval-preload.cjs"),
+      additionalArguments: [
+        "--okou-origin=" + origin,
+        ...(config.usePreviewGateway === true
+          ? ["--okou-preview-gateway"]
+          : []),
+      ],
+    },
+  });
+  win.setAlwaysOnTop(true, "floating");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const contents = win.webContents;
+  const ipcMain = contents.ipc;
+  const session = contents.session;
+  const trusted = (event) => !exiting && trustedFrame(event, contents, origin);
+  configureApprovalNavigation(contents, origin, {
+    allowed: (url) => canNavigate(url, origin, signInOrigin),
+    preferences,
+    shell,
+    onChildWindow: (popup) => {
+      children.add(popup);
+      popup.once("closed", () => children.delete(popup));
+    },
+  });
+  let unregisterPreviewHeader;
+  if (config.previewCredential) {
+    unregisterPreviewHeader = registerPreviewHeader(session, {
+      contents,
+      origin,
+      usePreviewGateway: config.usePreviewGateway,
+      previewCredential: config.previewCredential,
+    });
+  }
+  function destroy() {
+    if (exiting) return;
+    exiting = true;
+    unregisterPreviewHeader?.();
+    for (const child of children) {
+      if (!child.isDestroyed()) child.destroy();
+    }
+    children.clear();
+    if (!win.isDestroyed()) win.destroy();
+  }
+  function finish(reason) {
+    if (exiting) return;
+    destroy();
+    reply(reason);
+  }
+  const page = watchChatPage(
+    contents,
+    origin,
+    config,
+    () => {},
+    (reason) => finish(reason),
+  );
+  const isReady = () => page.ready() && !exiting;
+  win.on("close", (event) => {
+    if (exiting) return;
+    event.preventDefault();
+    finish("dismiss");
+  });
+  ipcMain.handle("approval:verify", (event, userId, orgId) => {
+    if (exiting || !page.verify(event, userId, orgId)) return false;
+    if (signInOrigin) {
+      signInOrigin = null;
+      contents.navigationHistory.clear();
+    }
+    if (!readyReplied) {
+      readyReplied = true;
+      reply("ready");
+    }
+    win.showInactive();
+    return true;
+  });
+  ipcMain.on("approval:failed", (event, reason) => {
+    if (!exiting) page.failed(event, reason);
+  });
+  ipcMain.on("approval:dismiss", (event) => {
+    if (isReady() && trusted(event)) finish("dismiss");
+  });
+  ipcMain.on("approval:settled", (event, actionId) => {
+    if (!isReady() || !trusted(event)) return;
+    const request = approvalRequest("settled", actionId);
+    if (request) reply(JSON.stringify(request));
+  });
+  ipcMain.on("approval:open-thread", (event, threadId) => {
+    if (!isReady() || !trusted(event)) return;
+    const request = approvalRequest("openThread", threadId);
+    if (request) reply(JSON.stringify(request));
+  });
+  async function navigate() {
+    const transfer = config.transfer;
+    delete config.transfer;
+    if (transfer) await session.clearStorageData({ storages: ["cookies"] });
+    if (!exiting) await win.loadURL(transfer ?? config.destination);
+  }
+  navigate().catch((error) => {
+    if (signInOrigin && error.code !== "ERR_ABORTED") finish("failed");
+  });
+  return {
+    destroy,
+    owns: (candidate) => candidate === win || children.has(candidate),
+  };
+}
+
 async function smokeTest() {
   const win = new BrowserWindow({
     show: false,
@@ -463,6 +633,7 @@ async function startDesktop(connect) {
   }
 
   let chat;
+  let approval;
   let started = false;
   let quitting = false;
   let drained = false;
@@ -475,6 +646,26 @@ async function startDesktop(connect) {
     }
     if (quitting) return;
     if (event.quit) return app.quit();
+    if (event.openApproval) {
+      approval?.destroy();
+      const { id, config } = event.openApproval;
+      const reply = (payload) => {
+        if (!quitting) dispatch("approval", JSON.stringify({ id, event: payload }));
+      };
+      try {
+        approval = { id, ...openApprovalPopup(config, reply) };
+      } catch {
+        reply("failed");
+      }
+      return;
+    }
+    if (event.closeApproval) {
+      if (approval && approval.id === event.closeApproval.id) {
+        approval.destroy();
+        approval = undefined;
+      }
+      return;
+    }
     if (event.open) {
       chat?.destroy();
       const { id, config } = event.open;
@@ -484,7 +675,10 @@ async function startDesktop(connect) {
       try {
         const reportFailure = (detail) =>
           dispatch("chat-navigation-failed", detail);
-        chat = { id, ...openChat(config, reply, reportFailure) };
+        chat = {
+          id,
+          ...openChat(config, reply, reportFailure, (w) => approval?.owns(w)),
+        };
       } catch {
         reply("failed");
       }
@@ -510,11 +704,18 @@ async function startDesktop(connect) {
   }
   app.on("second-instance", reopen);
   app.on("activate", (_, hasVisibleWindows) => {
+    const hasVisibleMainWindow =
+      hasVisibleWindows &&
+      BrowserWindow.getAllWindows().some(
+        (w) => !approval?.owns(w) && w.isVisible() && !w.isMinimized(),
+      );
     if (
-      !hasVisibleWindows ||
+      !hasVisibleMainWindow ||
       // A Dock click can arrive while the closing chat is still visible.
       chat?.isHiding() ||
-      BrowserWindow.getAllWindows().some((w) => w.isMinimized())
+      BrowserWindow.getAllWindows().some(
+        (w) => !approval?.owns(w) && w.isMinimized(),
+      )
     )
       reopen();
   });
@@ -531,6 +732,8 @@ async function startDesktop(connect) {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    approval?.destroy();
+    approval = undefined;
     chat?.destroy();
     chat = undefined;
     dispatch("shutdown", "");

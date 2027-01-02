@@ -1344,6 +1344,26 @@ export const clientContractImportManifest = [
         imported: "browserSessionChangedPayloadSchema",
       },
       {
+        name: "chatActionCreatedPayloadSchema",
+        source: "validators/realtime",
+        imported: "chatActionCreatedPayloadSchema",
+      },
+      {
+        name: "chatActionCreatedTopic",
+        source: "validators/realtime",
+        imported: "chatActionCreatedTopic",
+      },
+      {
+        name: "chatActionResolvedPayloadSchema",
+        source: "validators/realtime",
+        imported: "chatActionResolvedPayloadSchema",
+      },
+      {
+        name: "chatActionResolvedTopic",
+        source: "validators/realtime",
+        imported: "chatActionResolvedTopic",
+      },
+      {
         name: "connectorChangedPayloadSchema",
         source: "validators/realtime",
         imported: "connectorChangedPayloadSchema",

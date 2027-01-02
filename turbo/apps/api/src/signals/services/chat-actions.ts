@@ -21,7 +21,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { linkWalletSpends } from "@okouai/db/schema/link-wallet";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import { object, uuid } from "zod";
+import { boolean, coerce, object, uuid } from "zod";
 import {
   chatActionSchema,
   chatActionDialogSchema,
@@ -48,6 +48,7 @@ import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
+import { publishChatActionCreatedSafely$ } from "../external/realtime";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { activeAgentRun$ } from "../auth/remote";
 import {
@@ -871,6 +872,16 @@ const issuanceKey$ = command(
     );
   },
 );
+function issuanceConflictClause(actionType: ChatAction["actionType"]) {
+  return actionType === "email.review" || actionType === "google.workspace"
+    ? sql`DO UPDATE SET id=excluded.id
+    WHERE chat_action_requests.org_id=excluded.org_id AND chat_action_requests.user_id=excluded.user_id
+    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type=excluded.action_type
+    AND (excluded.action_type='email.review' OR (chat_action_requests.source_input_event_id=excluded.source_input_event_id AND chat_action_requests.outcome IS NULL))
+    AND chat_action_requests.schema_version=1 AND chat_action_requests.expires_at>statement_timestamp()`
+    : sql`DO NOTHING`;
+}
+
 export const issueChatAction$ = command(
   async (
     { set },
@@ -924,24 +935,24 @@ export const issueChatAction$ = command(
       : 24;
     const identity = await set(issuanceKey$, owner, input, source, signal);
     signal.throwIfAborted();
-    const conflict =
-      request.actionType === "email.review" ||
-      request.actionType === "google.workspace"
-        ? sql`DO UPDATE SET id=excluded.id
-    WHERE chat_action_requests.org_id=excluded.org_id AND chat_action_requests.user_id=excluded.user_id
-    AND chat_action_requests.arguments=excluded.arguments AND chat_action_requests.action_type=excluded.action_type
-    AND (excluded.action_type='email.review' OR (chat_action_requests.source_input_event_id=excluded.source_input_event_id AND chat_action_requests.outcome IS NULL))
-    AND chat_action_requests.schema_version=1 AND chat_action_requests.expires_at>statement_timestamp()`
-        : sql`DO NOTHING`;
+    const conflict = issuanceConflictClause(request.actionType);
     const created = new Date(now()).toISOString();
     const [row] = parseRawRows(
-      object({ id: uuid() }),
+      object({ id: uuid(), inserted: boolean(), expires_at: coerce.date() }),
       await set(writeDb$).execute(sql`
  INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,presentation,resume_on,resume_prompt,created_at,expires_at)
  SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(storedArguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${presentation ? JSON.stringify(presentation) : null}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
- WHERE ${active} AND ${scope} ON CONFLICT (id) ${conflict} RETURNING id`),
+ WHERE ${active} AND ${scope} ON CONFLICT (id) ${conflict} RETURNING id, (xmax = 0) AS inserted, expires_at`),
     );
     signal.throwIfAborted();
+    if (row?.inserted) {
+      await set(publishChatActionCreatedSafely$, owner, {
+        actionId: row.id,
+        actionType: request.actionType,
+        threadId: source.chatThreadId,
+        expiresAt: row.expires_at.toISOString(),
+      });
+    }
     return row
       ? {
           actionId: row.id,

@@ -16,6 +16,7 @@ export enum FeatureSwitchKey {
   ImageModelGuidance = "imageModelGuidance",
   DesktopWebChat = "desktopWebChat",
   DesktopComputers = "desktopComputers",
+  DesktopApprovalPopup = "desktopApprovalPopup",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",

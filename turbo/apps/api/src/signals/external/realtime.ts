@@ -20,7 +20,11 @@ import {
   computerUseUpdateRequestedEvent,
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
+  chatActionCreatedTopic,
+  chatActionResolvedTopic,
   type BrowserSessionChangedPayload,
+  type ChatActionCreatedPayload,
+  type ChatActionResolvedPayload,
   type UserPreferenceChangedPayload,
 } from "@okouai/api-contracts/contracts/realtime";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
@@ -838,6 +842,34 @@ export const publishChatThreadDetailChangedSafely$ = command(
       target,
       `chatThreadDetailChanged:${threadId}`,
     );
+  },
+);
+
+/**
+ * Notify member devices that a new approval action was created. The payload is
+ * metadata only; surfaces fetch the authoritative view from the API.
+ */
+export const publishChatActionCreatedSafely$ = command(
+  (
+    { set },
+    target: RealtimeMember,
+    payload: ChatActionCreatedPayload,
+  ): Promise<void> => {
+    return set(publishMemberSignal$, target, chatActionCreatedTopic, payload);
+  },
+);
+
+/**
+ * Notify member devices that an approval action reached a terminal outcome so
+ * open popups can dismiss without waiting for a manual refresh.
+ */
+export const publishChatActionResolvedSafely$ = command(
+  (
+    { set },
+    target: RealtimeMember,
+    payload: ChatActionResolvedPayload,
+  ): Promise<void> => {
+    return set(publishMemberSignal$, target, chatActionResolvedTopic, payload);
   },
 );
 

@@ -4,12 +4,15 @@ const { EventEmitter } = require("node:events");
 const { test } = require("node:test");
 const {
   accountRequest,
+  approvalPopupBounds,
+  approvalRequest,
   computerRequest,
   settingRequest,
   connectorHandoff,
   configureNavigation,
   installAppLinks,
   canOpenExternal,
+  isApprovalActionURL,
   secure,
   trustedFrame,
   permissionRequestHandler,
@@ -982,4 +985,58 @@ test("Finder is offered only after a successful matching download; executable fi
   w.choose("Show in Finder");
   await menu;
   assert.deepEqual(w.reveals, [__filename]);
+});
+
+test("approval popup only accepts canonical action URLs, bounds stay within workArea, and IPC requests validate UUIDs", () => {
+  const validActionId = "f0000000-0000-4000-a000-000000000901";
+  const validThreadId = "f0000000-0000-4000-a000-000000000902";
+
+  assert.equal(
+    isApprovalActionURL(`${origin}/actions/${validActionId}`, origin),
+    true,
+  );
+  assert.equal(
+    isApprovalActionURL(
+      `${origin}/actions/${validActionId}?desktopPopup=1`,
+      origin,
+    ),
+    false,
+  );
+  assert.equal(
+    isApprovalActionURL(`${origin}/actions/${validActionId}#frag`, origin),
+    false,
+  );
+  assert.equal(
+    isApprovalActionURL(`${origin}/actions/not-a-uuid`, origin),
+    false,
+  );
+  assert.equal(
+    isApprovalActionURL(`https://evil.example/actions/${validActionId}`, origin),
+    false,
+  );
+  assert.equal(
+    isApprovalActionURL(`${origin}/chats/${validActionId}`, origin),
+    false,
+  );
+
+  assert.deepEqual(
+    approvalPopupBounds({ x: 0, y: 25, width: 1440, height: 875 }),
+    { x: 1004, y: 41, width: 420, height: 340 },
+  );
+  assert.deepEqual(
+    approvalPopupBounds({ x: 100, y: 0, width: 380, height: 280 }),
+    { x: 116, y: 16, width: 348, height: 248 },
+  );
+
+  assert.deepEqual(approvalRequest("settled", validActionId.toUpperCase()), {
+    action: "settled",
+    actionId: validActionId,
+  });
+  assert.deepEqual(approvalRequest("openThread", validThreadId), {
+    action: "openThread",
+    threadId: validThreadId,
+  });
+  assert.equal(approvalRequest("settled", "not-a-uuid"), null);
+  assert.equal(approvalRequest("openThread", "../etc/passwd"), null);
+  assert.equal(approvalRequest("other", validActionId), null);
 });

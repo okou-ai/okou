@@ -1,12 +1,13 @@
 import { command, state } from "ccstate";
 import { sql } from "drizzle-orm";
-import { object, uuid } from "zod";
+import { coerce, object, string, uuid } from "zod";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectorOauthStates as attempts } from "@okouai/db/schema/connector-oauth-state";
 import { writeDb$ } from "../external/db";
+import { publishChatActionCreatedSafely$ } from "../external/realtime";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import type { StoredBuiltinOAuthState } from "./connector-oauth-state.service";
@@ -41,7 +42,13 @@ export const connectorStartUrl$ = command(
       actions: [{ id: "open" }],
     };
     const [row] = parseRawRows(
-      object({ id: uuid() }),
+      object({
+        id: uuid(),
+        org_id: string().min(1),
+        user_id: string().min(1),
+        chat_thread_id: uuid().nullable(),
+        expires_at: coerce.date(),
+      }),
       await set(writeDb$).execute(sql`
  INSERT INTO ${actions} (org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,resume_on,provider_attempt_id,expires_at)
  SELECT a.org_id,a.user_id,src.chat_thread_id,src.id,'connector.authorize',jsonb_build_object('attemptId',a.id),${JSON.stringify(dialog)}::jsonb ||
@@ -57,11 +64,21 @@ export const connectorStartUrl$ = command(
  ORDER BY e.seq_id DESC LIMIT 1) src ON TRUE
  WHERE a.id=${attemptId}::uuid AND a.consumed_at IS NULL AND a.expires_at>statement_timestamp()
  AND a.completion_binding->>'mode'='confirmation' AND a.authorization_url IS NOT NULL
- AND (${runId ?? null}::uuid IS NULL OR src.id IS NOT NULL) RETURNING id`),
+ AND (${runId ?? null}::uuid IS NULL OR src.id IS NOT NULL) RETURNING id, org_id, user_id, chat_thread_id, expires_at`),
     );
     if (!row) {
       throw new Error("Connector approval unavailable");
     }
+    await set(
+      publishChatActionCreatedSafely$,
+      { orgId: row.org_id, userId: row.user_id },
+      {
+        actionId: row.id,
+        actionType: "connector.authorize",
+        threadId: row.chat_thread_id,
+        expiresAt: row.expires_at.toISOString(),
+      },
+    );
     return new URL("/actions/" + row.id, env("APP_URL")).href;
   },
 );

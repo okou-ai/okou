@@ -89,6 +89,11 @@ declare global {
       ) => void;
       readonly onRefreshCheck: (check: () => Promise<boolean>) => () => void;
     };
+    readonly okouDesktopApproval?: {
+      readonly dismiss: () => void;
+      readonly settled: (actionId: string) => void;
+      readonly openThread: (threadId: string) => void;
+    };
     _okou: OkouGlobal | undefined;
     __okouClerkBootstrap?: OkouClerkBootstrap;
     /** Route-owned handlers used by the callbacks captured during Clerk load. */

@@ -55,6 +55,7 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import {
+  publishChatActionResolvedSafely$,
   publishChatThreadDetailChangedSafely$,
   publishRemoteDevicesChangedSafely$,
 } from "../external/realtime";
@@ -573,14 +574,25 @@ const continueAttachmentAction$ = command(
     }
     // The attachment service already committed and dispatched the file input.
     const saved = await set(loadChatAction$, row, row.id, signal);
-    return saved?.view.status === "approved"
-      ? { status: 200 as const, body: publicView(saved.view) }
-      : changed;
+    if (saved?.view.status === "approved") {
+      await set(publishChatActionResolvedSafely$, row, {
+        actionId: row.id,
+        status: saved.view.status,
+      });
+      signal.throwIfAborted();
+      return { status: 200 as const, body: publicView(saved.view) };
+    }
+    return changed;
   },
 );
 
 const publishDecision$ = command(
   async ({ set }, { row, view }: LoadedChatAction, signal: AbortSignal) => {
+    await set(publishChatActionResolvedSafely$, row, {
+      actionId: row.id,
+      status: view.status,
+    });
+    signal.throwIfAborted();
     if (!row.chatThreadId) {
       return;
     }
