@@ -157,14 +157,13 @@ fn periodic_png_fixture_preserves_dimensions_crc_and_every_uncompressed_pixel()
         assert_eq!(kinds, [*b"IHDR", *b"IDAT", *b"IEND"]);
         let mut actual = Vec::new();
         flate2::read::ZlibDecoder::new(compressed.as_slice()).read_to_end(&mut actual)?;
-        let expected = (0..height)
-            .flat_map(|row| {
-                std::iter::once(0).chain(
-                    (0..width)
-                        .flat_map(move |column| [(row % 256) as u8, (column % 256) as u8, 128]),
-                )
-            })
-            .collect::<Vec<_>>();
+        let mut expected = Vec::with_capacity((height * (1 + width * 3)) as usize);
+        for row in 0..height {
+            expected.push(0);
+            for column in 0..width {
+                expected.extend_from_slice(&[(row % 256) as u8, (column % 256) as u8, 128]);
+            }
+        }
         assert_eq!(actual, expected, "{width}x{height}");
     }
     Ok(())
