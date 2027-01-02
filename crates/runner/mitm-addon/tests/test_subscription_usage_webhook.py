@@ -187,6 +187,54 @@ async def test_codex_usage_requires_both_credentials_for_the_run_account() -> No
     assert not await _run_and_capture(flow, sandbox=sandbox)
 
 
+async def test_grok_forwards_credits_and_honors_backoff_on_both_reads() -> None:
+    name = "model-provider:grok"
+    host = "cli-chat-proxy.grok.com"
+    profile = f"https://{host}/v1/user?include=coding_data_team"
+    billing = f"https://{host}/v1/billing"
+    url = f"{billing}?format=credits"
+    sandbox = _sandbox(provider_type="grok")
+    raw = b'{"config":{"creditUsagePercent":42.5,"currentPeriod":{"type":"WEEKLY"}}}'
+    forwarded = {}
+
+    async def observe(*, target=url, resolved="GROK_ACCESS_TOKEN", context=sandbox, **kwargs):
+        flow = _make_flow(url=target, trusted_host=host, content=raw, **kwargs)
+        flow.metadata[metadata_keys.FIREWALL_NAME] = name
+        flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = [resolved]
+        return await _run_and_capture(
+            flow, firewall_name=name, sandbox=context, forwarded_headers=forwarded
+        )
+
+    [(_, auth, body)] = await observe()
+    assert auth == f"Bearer {FIREWALL_TOKEN}"
+    assert body["accountId"] == ACCOUNT_ID
+    assert body["endpoint"] == "grok_usage"
+    assert body["responseBody"] == raw.decode()
+    assert isinstance(body["observedAtMs"], int)
+    for target in (billing, url + "&team=other", url + "&format=credits", billing + "?format=usd"):
+        assert not await observe(target=target)
+        assert not await observe(original_url=target)
+    assert not await observe(method="POST")
+    assert not await observe(run_id="another-run")
+    assert not await observe(context=_sandbox())
+    assert not await observe(resolved="OTHER_TOKEN")
+    assert not await observe(status_code=401)
+    assert not await observe(target=profile)
+
+    for target, delay in ((url, "600"), (profile, "900")):
+        [(_, _, backoff)] = await observe(
+            target=target, status_code=429, headers={"Retry-After": delay}
+        )
+        assert forwarded["x-upstream-retry-after"] == delay
+        assert backoff["accountId"] == ACCOUNT_ID
+        assert backoff["endpoint"] == "grok_usage"
+        assert backoff["httpStatus"] == 429
+        assert "responseBody" not in backoff
+    assert not await observe(
+        target=profile, original_url=url, status_code=429, headers={"Retry-After": "900"}
+    )
+
+
 async def test_codex_credit_details_only_forward_the_exact_read() -> None:
     url = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
     payload = b'{"credits":[{"status":"available","expires_at":"2030-01-01T00:00:00Z"}]}'

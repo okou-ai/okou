@@ -68,6 +68,9 @@ const MODEL_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   "gemini-2.5-pro": "Gemini 2.5 Pro",
   "gemini-2.5-flash": "Gemini 2.5 Flash",
   "gemini-2.5-flash-lite": "Gemini 2.5 Flash Lite",
+  // xAI / Grok Build
+  "grok-4.7": "Grok 4.7",
+  "grok-4.6": "Grok 4.6",
 };
 
 type SubscriptionTokenUsageQueryResult =

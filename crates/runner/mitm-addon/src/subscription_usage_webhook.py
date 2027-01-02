@@ -1,7 +1,7 @@
 """Bounded MITM JSON passthrough for subscription-usage reads.
 
 Observes exact provider quota/plan endpoints authorized by the
-Codex, Claude Code usage or Antigravity firewall with
+Codex, Claude Code usage, Grok or Antigravity firewall with
 unambiguous account-bound credentials injected by this proxy, and posts a
 bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
 the host-only ``firewallToken``.
@@ -61,6 +61,7 @@ class _TargetSpec:
     body_statuses: frozenset[int]
     optional_body_statuses: frozenset[int]
     status_only_statuses: frozenset[int]
+    query: str = ""
 
 
 _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
@@ -94,6 +95,25 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
         for path, endpoint in (
             ("/backend-api/wham/usage", "codex_usage"),
             ("/backend-api/wham/rate-limit-reset-credits", "codex_reset_credits"),
+        )
+    ),
+    "model-provider:grok": tuple(
+        _TargetSpec(
+            firewall_name="model-provider:grok",
+            provider_type="grok",
+            method="GET",
+            host="cli-chat-proxy.grok.com",
+            path=path,
+            query=query,
+            endpoint="grok_usage",
+            body_statuses=body_statuses,
+            optional_body_statuses=frozenset(),
+            status_only_statuses=frozenset(),
+        )
+        # Both reads can throttle the probe. Never collect the profile body.
+        for path, query, body_statuses in (
+            ("/v1/user", "include=coding_data_team", frozenset()),
+            ("/v1/billing", "format=credits", frozenset({_HTTP_STATUS_OK})),
         )
     ),
     "model-provider:antigravity": (
@@ -153,12 +173,12 @@ def _is_expected_request_host(raw_host: str, expected_host: str) -> bool:
 
 
 def _matches_exact_target_request(flow: http.HTTPFlow, target: _TargetSpec) -> bool:
+    expected = f"{target.path}?{target.query}" if target.query else target.path
     if (
         flow.request.method.upper() != target.method
         or flow.request.scheme.lower() != "https"
         or flow.request.port != _HTTPS_PORT
-        or flow.request.path != target.path
-        or bool(flow.request.query)
+        or flow.request.path != expected
     ):
         return False
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
@@ -181,7 +201,7 @@ def _matches_exact_target_request(flow: http.HTTPFlow, target: _TargetSpec) -> b
         or (parsed.hostname or "").lower() != target.host
         or parsed_port not in (None, _HTTPS_PORT)
         or parsed.path != target.path
-        or parsed.query != ""
+        or parsed.query != target.query
         or parsed.fragment != ""
         or parsed.username is not None
         or parsed.password is not None

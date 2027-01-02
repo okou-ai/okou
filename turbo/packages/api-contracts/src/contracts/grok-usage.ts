@@ -6,6 +6,7 @@ import {
   string,
   enum as zEnum,
   type infer as zInfer,
+  type input as zInput,
 } from "zod";
 import type { ModelProviderResponse } from "./model-providers";
 
@@ -52,6 +53,35 @@ export const grokUsageReportSchema = object({
   });
 
 export type GrokUsageReport = zInfer<typeof grokUsageReportSchema>;
+
+// Grok 1.0.122 reads /v1/billing?format=credits. The included usage
+// period can reset before the invoice's billingPeriodEnd.
+export const grokBillingResponseSchema = object({
+  subscription_tier: string().nullish(),
+  config: object({
+    creditUsagePercent: number().nullish(),
+    currentPeriod: object({
+      type: zEnum(["WEEKLY", "MONTHLY"])
+        .transform((type) => {
+          return type === "WEEKLY" ? "weekly" : "monthly";
+        })
+        .nullish(),
+      end: string().nullish(),
+    }).nullish(),
+  }),
+})
+  .transform<zInput<typeof grokUsageReportSchema>>(
+    ({ config, subscription_tier: plan }) => {
+      return {
+        status: "ok",
+        plan,
+        period: config.currentPeriod?.type,
+        usedPercent: config.creditUsagePercent,
+        resetsAt: config.currentPeriod?.end,
+      };
+    },
+  )
+  .pipe(grokUsageReportSchema);
 
 export function grokUsageAt(
   usage: ModelProviderResponse["subscriptionUsage"],

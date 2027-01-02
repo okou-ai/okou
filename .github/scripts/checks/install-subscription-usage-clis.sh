@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Restore, install, verify, and publish the exact Claude Code, Codex, and
-# Antigravity CLIs pinned in crates/runner/scripts/build-template.sh for the
+# Restore, install, verify, and publish the Claude Code, Codex, Antigravity and
+# Grok CLIs pinned in crates/runner/scripts/build-template.sh for the
 # loopback wire-parity E2E test, backed by immutable Cloudflare R2 archives.
 #
 # Usage:
@@ -27,7 +27,7 @@ set -euo pipefail
 #   restore/publish: additionally aws, zstd, python3 (3.12+)
 #
 # Outputs:
-#   - <install-dir>/bin/{claude,codex,agy}
+#   - <install-dir>/bin/{claude,codex,agy,grok}
 #   - <install-dir>/codex-npm (isolated npm prefix for @openai/codex)
 #   - <install-dir>/.installed-stamp
 #   - GITHUB_OUTPUT: cache-key, cache-hit (restore), cache-status
@@ -141,6 +141,7 @@ CLAUDE_CODE_VERSION="$(extract_var CLAUDE_CODE_VERSION)"
 CODEX_CLI_VERSION="$(extract_var CODEX_CLI_VERSION)"
 AGY_VERSION="$(extract_var AGY_VERSION)"
 AGY_BUILD="$(extract_var AGY_BUILD)"
+GROK_VERSION="$(extract_var GROK_VERSION)"
 
 ARCH="$(dpkg --print-architecture)"
 case "$ARCH" in
@@ -148,11 +149,15 @@ case "$ARCH" in
     CLAUDE_PLATFORM="linux-x64"
     AGY_ASSET="linux-x64/cli_linux_x64.tar.gz"
     AGY_DIGEST="$(extract_agy_digest amd64)"
+    GROK_ARCH=x86_64
+    GROK_DIGEST="$(extract_var GROK_X64_SHA256)"
     ;;
   arm64)
     CLAUDE_PLATFORM="linux-arm64"
     AGY_ASSET="linux-arm/cli_linux_arm64.tar.gz"
     AGY_DIGEST="$(extract_agy_digest arm64)"
+    GROK_ARCH=aarch64
+    GROK_DIGEST="$(extract_var GROK_ARM64_SHA256)"
     ;;
   *)
     echo "Unsupported architecture: ${ARCH}" >&2
@@ -160,7 +165,7 @@ case "$ARCH" in
     ;;
 esac
 
-EXPECTED_STAMP="arch=${ARCH};claude=${CLAUDE_CODE_VERSION};codex=${CODEX_CLI_VERSION};agy=${AGY_VERSION}-${AGY_BUILD};agy_sha512=${AGY_DIGEST}"
+EXPECTED_STAMP="arch=${ARCH};claude=${CLAUDE_CODE_VERSION};codex=${CODEX_CLI_VERSION};agy=${AGY_VERSION}-${AGY_BUILD};agy_sha512=${AGY_DIGEST};grok=${GROK_VERSION};grok_sha256=${GROK_DIGEST}"
 CACHE_KEY_HASH="$(printf '%s' "$EXPECTED_STAMP" | sha256sum | cut -d ' ' -f 1)"
 R2_KEY="${KEY_PREFIX_ROOT}/${ARCH}/${CACHE_KEY_HASH}.tar.zst"
 
@@ -194,9 +199,10 @@ run_cli_clean_env() {
 verify_installed() {
   local dir="$1"
   local bin_dir="${dir}/bin"
-  local codex_out claude_out agy_out
+  local codex_out claude_out agy_out grok_out
   [[ -f "${bin_dir}/claude" && ! -L "${bin_dir}/claude" && -x "${bin_dir}/claude" ]] || return 1
   [[ -f "${bin_dir}/agy" && ! -L "${bin_dir}/agy" && -x "${bin_dir}/agy" ]] || return 1
+  [[ -f "${bin_dir}/grok" && ! -L "${bin_dir}/grok" && -x "${bin_dir}/grok" ]] || return 1
   [ -x "${bin_dir}/codex" ] || return 1
 
   codex_out="$(run_cli_clean_env "${bin_dir}/codex" --version)" || return 1
@@ -210,6 +216,9 @@ verify_installed() {
 
   agy_out="$(run_cli_clean_env AGY_CLI_DISABLE_AUTO_UPDATE=true "${bin_dir}/agy" --version)" || return 1
   [ "$agy_out" = "$AGY_VERSION" ] || return 1
+
+  grok_out="$(run_cli_clean_env GROK_DISABLE_AUTOUPDATER=1 "${bin_dir}/grok" --version)" || return 1
+  [[ "$grok_out" == "grok $GROK_VERSION ("*")" ]] || return 1
 }
 
 r2_ready() {
@@ -422,6 +431,11 @@ do_install() {
   mkdir -p "${INSTALL_DIR}/codex-npm"
   npm_config_audit=false npm install --prefix "${INSTALL_DIR}/codex-npm" --no-save --no-audit --no-fund "@openai/codex@${CODEX_CLI_VERSION}"
   ln -sf "../codex-npm/node_modules/.bin/codex" "${bin_dir}/codex"
+
+  # 4. Grok CLI (verify SHA-256 against the same digest as the Guest image)
+  curl -fsSL --retry 3 "https://x.ai/cli/grok-${GROK_VERSION}-linux-${GROK_ARCH}" -o "${WORK_DIR}/grok"
+  printf '%s  %s\n' "$GROK_DIGEST" "${WORK_DIR}/grok" | sha256sum -c -
+  install -m 0755 "${WORK_DIR}/grok" "${bin_dir}/grok"
 
   verify_installed "$INSTALL_DIR"
   printf '%s\n' "$EXPECTED_STAMP" > "$stamp_file"

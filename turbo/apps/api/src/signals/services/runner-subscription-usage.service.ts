@@ -1,4 +1,4 @@
-import { grokUsageReportSchema } from "@okouai/api-contracts/contracts/grok-usage";
+import { grokBillingResponseSchema } from "@okouai/api-contracts/contracts/grok-usage";
 import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 import type {
   WebhookSubscriptionUsageRequest,
@@ -369,7 +369,7 @@ function parsePublishedWebhook(
 ): ParsedUsageObservation | null {
   switch (endpoint) {
     case "grok_usage": {
-      const grokUsage = grokUsageReportSchema.safeParse(
+      const grokUsage = grokBillingResponseSchema.safeParse(
         safeJsonParse(responseBody),
       ).data;
       return grokUsage ? { kind: "published", observedAtMs, grokUsage } : null;

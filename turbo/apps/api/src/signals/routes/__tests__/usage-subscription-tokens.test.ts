@@ -377,6 +377,7 @@ test("usage-subscription-tokens-007 rejects an invalid timezone with 400", async
 });
 
 test("usage-subscription-tokens-008 scopes CLI usage to the Run member and workspace", async () => {
+  mockNow(new Date("2026-12-09T11:20:00.000Z"));
   const actor = { ...createActor(), orgRole: "org:member" } as const;
   await updateFeatureSwitchesForUser(context, actor, {
     [FeatureSwitchKey.UsageSubscriptionTokens]: true,
@@ -389,7 +390,22 @@ test("usage-subscription-tokens-008 scopes CLI usage to the Run member and works
   server.use(
     http.post(AXIOM_APL_URL, async ({ request }) => {
       queryText = await request.text();
-      return HttpResponse.json(axiomTabularResponse([]));
+      return HttpResponse.json(
+        axiomTabularResponse([
+          {
+            bucket_time: "2026-12-09T04:00:00Z",
+            provider_type: "grok",
+            model: "grok-4.7",
+            speed: "",
+            service_tier: "",
+            input_tokens: 10,
+            output_tokens: 4,
+            cache_read_tokens: 2,
+            cache_write_tokens: 0,
+            requests: 1,
+          },
+        ]),
+      );
     }),
   );
   const denied = await accept(
@@ -409,6 +425,11 @@ test("usage-subscription-tokens-008 scopes CLI usage to the Run member and works
   expect(queryText).toContain(actor.userId);
   expect(queryText).toContain(actor.orgId);
   expect(response.body.granularity).toBe("day");
+  expect(response.body.models).toMatchObject([
+    { modelKey: "grok-4.7", label: "Grok 4.7", totalTokens: 16, requests: 1 },
+  ]);
+  expect(response.body.totals.totalTokens).toBe(16);
+  expect(response.body.buckets.at(-1)?.totalTokens).toBe(16);
 
   await updateFeatureSwitchesForUser(context, actor, {
     [FeatureSwitchKey.UsageSubscriptionTokens]: false,

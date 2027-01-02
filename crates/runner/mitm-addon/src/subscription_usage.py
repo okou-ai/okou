@@ -24,6 +24,7 @@ _REQUIRED_SECRETS = {
     "claude-code-oauth-token": frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
     "codex-oauth-token": frozenset({"CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"}),
     "antigravity": frozenset({"ANTIGRAVITY_ACCESS_TOKEN"}),
+    "grok": frozenset({"GROK_ACCESS_TOKEN"}),
 }
 _REQUEST_EFFORT = "_subscription_usage_request_effort"
 _HTTP_REPORTED = "_subscription_usage_http_reported"
@@ -32,6 +33,7 @@ _TEXT = ScalarField("string", max_bytes=32, overflow_policy="discard")
 _EFFORT_PATHS = {
     "claude-code-oauth-token": (("output_config", "effort"),),
     "codex-oauth-token": (("reasoning", "effort"),),
+    "grok": (("reasoning", "effort"), ("reasoning_effort",)),
     "antigravity": (
         ("request", "generationConfig", "thinkingConfig", "thinkingLevel"),
         ("generationConfig", "thinkingConfig", "thinkingLevel"),

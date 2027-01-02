@@ -8,6 +8,7 @@ import pytest
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import request_streaming
+import run_usage
 import subscription_usage
 from tests.flow_helpers import response_stream
 from tests.model_provider_flow_helpers import (
@@ -19,6 +20,7 @@ from tests.model_provider_websocket_helpers import (
     feed_websocket_client_message,
     feed_websocket_server_message,
 )
+from tests.run_usage_helpers import json_response
 
 
 @pytest.fixture
@@ -53,6 +55,74 @@ def _attribute(flow, provider, resolved):
     subscription_usage.record_attribution(flow, firewall, _sandbox(provider))
     flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = resolved
     flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+
+
+@pytest.mark.parametrize(
+    ("provider", "secrets", "host", "path", "body"),
+    [
+        (
+            "claude-code-oauth-token",
+            ["CLAUDE_CODE_OAUTH_TOKEN"],
+            "api.anthropic.com",
+            "/v1/messages",
+            {"id": "r", "model": "claude-opus", "usage": {"input_tokens": 12, "output_tokens": 3}},
+        ),
+        (
+            "codex-oauth-token",
+            ["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"],
+            "chatgpt.com",
+            "/backend-api/codex/responses",
+            {"id": "r", "model": "gpt-5.5", "usage": {"input_tokens": 12, "output_tokens": 3}},
+        ),
+        (
+            "antigravity",
+            ["ANTIGRAVITY_ACCESS_TOKEN"],
+            "daily-cloudcode-pa.googleapis.com",
+            "/v1internal:generateContent",
+            {
+                "response": {
+                    "responseId": "r",
+                    "modelVersion": "gemini-4-neon",
+                    "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 3},
+                }
+            },
+        ),
+        (
+            "grok",
+            ["GROK_ACCESS_TOKEN"],
+            "cli-chat-proxy.grok.com",
+            "/v1/responses",
+            {"id": "r", "model": "grok-4.7", "usage": {"input_tokens": 12, "output_tokens": 3}},
+        ),
+    ],
+)
+def test_http_usage_reports_once_per_authenticated_flow(
+    provider, secrets, host, path, body, real_flow, tmp_path, records
+):
+    def report():
+        flow = make_model_provider_flow(
+            real_flow,
+            tmp_path,
+            host=host,
+            original_url=f"https://{host}{path}",
+            firewall_name=f"model-provider:{provider}",
+            method="POST",
+        )
+        _attribute(flow, provider, secrets)
+        run_usage.admit(flow)
+        json_response(flow, body)
+        subscription_usage.report_http(flow, latency_ms=0, interrupted=True)
+
+    report()
+    assert len(records) == 1
+    run_usage.initialize("generation")
+    run_usage.reconcile({"sandbox": _sandbox(provider)}, object())
+    report()
+    report()
+    assert len(records) == 3
+    assert len({row["event_id"] for row in records}) == 3
+    for row in records:
+        assert (row["response_id"], row["input_tokens"], row["output_tokens"]) == ("r", 12, 3)
 
 
 def test_claude_http_uses_final_usage_and_selectively_reads_compressed_effort(

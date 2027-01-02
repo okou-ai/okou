@@ -1095,6 +1095,18 @@ by the firewall, then verify that the proxy injected all required credentials.
 The API independently checks quota reports against the account bound to the
 active Run.
 
+Match the exact quota request, including its query string, against both the
+original and forwarded URL. When a probe requires a profile lookup for a
+routing ID, honor `Retry-After` on either step. Keep the Grok profile body
+out of usage reports. It cannot establish account ownership. Neither read
+contributes inference tokens.
+
+Grok uses the same HTTP subscription reporting as Claude Code, Codex and
+Antigravity. Report each authenticated inference flow once, independently
+of Run history. Keep usage observed before a stream interruption and leave
+unsupported counters absent. Run totals separately combine observations
+of the same response ID.
+
 ## Model usage provider and long-context tier
 
 A registry sandbox entry carries `modelUsageProvider` (the `usage_pricing`
