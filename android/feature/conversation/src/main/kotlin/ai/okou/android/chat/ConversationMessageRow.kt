@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -488,10 +489,12 @@ private fun WorkDisclosure(
 ) {
     val rendering = LocalReplyRendering.current
     val cache = LocalReplyMarkdownCache.current
-    if (
-        expanded && cache != null && rendering != null && !cache.rememberWorkReady(entry, rendering)
-    )
-        return
+    var shown by remember { mutableStateOf(false) }
+    if (expanded && !shown && cache != null && rendering != null) {
+        val opening = remember(cache, entry.work, rendering) { cache.openingWork(entry, rendering) }
+        opening.RetainEffect()
+        if (opening.waiting) return
+    }
     val motion = animate && !rememberReducedMotion()
     val state = remember { MutableTransitionState(expanded && !motion) }
     state.targetState = expanded
@@ -518,6 +521,7 @@ private fun WorkDisclosure(
         label = "Work steps",
     ) {
         content()
+        if (!shown) SideEffect { shown = true }
     }
 }
 

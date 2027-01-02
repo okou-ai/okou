@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -586,26 +587,44 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
         unmergedTag("message_${answer.id}").assertIsDisplayed()
         assertEquals(1, actions.classifications.get())
     }
+}
 
+internal class ConversationDisclosureTest : IsolatedConversationFixture() {
     @Test
     fun openingTheSummarySharesTheOptionsParseOfAFoldedReply() =
-        expandWithAnotherStep(linked = false, ready = false)
+        expandWithAnotherStep(linked = false, check = StepCheck.InFlight)
 
     @Test
     fun aJumpToOneStepSharesTheOptionsParseOfAnotherStep() =
-        expandWithAnotherStep(linked = true, ready = false)
+        expandWithAnotherStep(linked = true, check = StepCheck.InFlight)
 
     @Test
     fun openingTheSummaryKeepsACachedStepWhenTheFirstStepMisses() =
-        expandWithAnotherStep(linked = false, ready = true)
+        expandWithAnotherStep(linked = false, check = StepCheck.SecondCached)
 
     @Test
     fun jumpingToTheFirstStepReusesTheCachedSecondStep() =
-        expandWithAnotherStep(linked = true, ready = true)
+        expandWithAnotherStep(linked = true, check = StepCheck.SecondCached)
 
-    private fun expandWithAnotherStep(linked: Boolean, ready: Boolean) {
-        val first = testHistoryEvent(eventId(2), 2, payload = """{"content":"First step"}""")
-        val body = "[Guide](https://example.org/options) " + "Earlier work. ".repeat(1200)
+    @Test
+    fun openingTheSummaryKeepsTheCachedFirstStepWhileWaitingForTheSecond() =
+        expandWithAnotherStep(linked = false, check = StepCheck.FirstCached)
+
+    private enum class StepCheck {
+        InFlight,
+        SecondCached,
+        FirstCached,
+    }
+
+    private fun expandWithAnotherStep(linked: Boolean, check: StepCheck) {
+        val firstText =
+            if (check == StepCheck.FirstCached)
+                "First step\n\n[First](https://example.org/options/first)"
+            else "First step"
+        val first =
+            testHistoryEvent(eventId(2), 2, payload = """{"content":${JsonPrimitive(firstText)}}""")
+        val guideUrl = "https://example.org/options"
+        val body = "[Guide]($guideUrl) " + "Earlier work. ".repeat(1200)
         val events =
             listOf(
                 testHistoryEvent(
@@ -620,9 +639,11 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                 testHistoryEvent(eventId(5), 5, type = "run.completed", payload = "null"),
             )
         val model = createIsolatedModel(IsolatedConversationService(events))
-        // The first step needs the only slot that can hold the second step's layout.
+        // Only one layout fits. Finishing the worker evicts any cached first step.
         val cache = ReplyMarkdownCache(maxEntries = 1)
-        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
+        val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() }, guideUrl)
+        val firstKey =
+            linkRendering(actions).key(ConversationMessage(testReply(firstText, id = first.id)))
         val target = ConversationFindTarget(first.id, "0")
         var link by mutableStateOf<ConversationLinkPosition?>(null)
         try {
@@ -644,7 +665,8 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
                 actions.entered.isCompleted
             }
             awaitLabel("Short answer").assertIsDisplayed()
-            if (ready) {
+            if (check == StepCheck.FirstCached) onIdle { assertNotNull(cache.get(firstKey)) }
+            if (check == StepCheck.SecondCached) {
                 val step = testReply(body, id = eventId(3))
                 val input = linkRendering(actions).key(ConversationMessage(step))
                 actions.release.countDown()
@@ -652,7 +674,7 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
             }
             if (linked) onIdle { link = ConversationLinkPosition(destination = target) }
             else tag("conversation_reply_summary").performClick()
-            if (!ready) {
+            if (check != StepCheck.SecondCached) {
                 text("Short answer").assertIsDisplayed()
                 text("First step").assertDoesNotExist()
                 if (linked) onIdle { assertFalse(target.positioned) }
@@ -663,51 +685,58 @@ internal class ConversationOpeningTest : IsolatedConversationFixture() {
         if (linked) waitIdle { target.positioned }
         awaitLabel("First step").assertIsDisplayed()
         unmergedTag("message_${eventId(3)}").assertExists()
-        assertEquals(1, actions.classifications.get())
+        if (check == StepCheck.FirstCached) {
+            // The mounted step no longer holds the evicted layout for another opening.
+            onIdle { assertNull(cache.firstLayout(firstKey, CHAT_PERSONAL)) }
+        }
+        assertEquals(if (check == StepCheck.FirstCached) 2 else 1, actions.classifications.get())
     }
+}
 
-    private fun linkRendering(actions: ConversationExternalActions) =
-        ReplyRendering(
-            context = ConversationActionContext(CHAT_PERSONAL),
-            interactiveLinks = true,
-            showCode = false,
-            artifactCards = false,
-            inlineImages = false,
-            timeFormat = null,
-            parser = null,
-            actions = actions,
-        )
+private fun linkRendering(actions: ConversationExternalActions) =
+    ReplyRendering(
+        context = ConversationActionContext(CHAT_PERSONAL),
+        interactiveLinks = true,
+        showCode = false,
+        artifactCards = false,
+        inlineImages = false,
+        timeFormat = null,
+        parser = null,
+        actions = actions,
+    )
 
-    private class HeldReplyLinks(private val main: Thread) : ConversationExternalActions {
-        val classifications = AtomicInteger()
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        override val cacheKey: Any
-            get() = this
+private class HeldReplyLinks(private val main: Thread, private val holdUrl: String? = null) :
+    ConversationExternalActions {
+    val classifications = AtomicInteger()
+    val entered = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    override val cacheKey: Any
+        get() = this
 
-        override fun classifyUrl(
-            destination: PlatformUrlCandidate,
-            context: ConversationActionContext,
-        ): ConversationActionBlock? {
-            check(Thread.currentThread() !== main) {
-                "Opening the reply parsed the link again on Main"
-            }
-            classifications.incrementAndGet()
+    override fun classifyUrl(
+        destination: PlatformUrlCandidate,
+        context: ConversationActionContext,
+    ): ConversationActionBlock? {
+        check(Thread.currentThread() !== main) {
+            "Opening the reply parsed the link again on Main"
+        }
+        classifications.incrementAndGet()
+        if (holdUrl == null || destination.value == holdUrl) {
             entered.complete(Unit)
             check(release.await(5, TimeUnit.SECONDS))
-            return null
         }
-
-        @Composable
-        override fun Card(
-            action: ConversationActionBlock.External,
-            messageBlock: String,
-            focusPrefix: String,
-            links: ConversationLinkActions?,
-            modifier: Modifier,
-            inlineText: @Composable () -> Unit,
-        ) = inlineText()
+        return null
     }
+
+    @Composable
+    override fun Card(
+        action: ConversationActionBlock.External,
+        messageBlock: String,
+        focusPrefix: String,
+        links: ConversationLinkActions?,
+        modifier: Modifier,
+        inlineText: @Composable () -> Unit,
+    ) = inlineText()
 }
 
 internal class ConversationBoundaryIsolationTest : IsolatedConversationFixture() {

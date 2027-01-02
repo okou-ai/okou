@@ -367,11 +367,6 @@ class ReplyMarkdownCache(
         }
     }
 
-    private fun Load.release(input: Key) {
-        openings--
-        if (openings == 0 && pending == null) active.remove(input, this)
-    }
-
     internal fun opening(input: Key, alongside: Key? = null): OpeningBody? {
         val chars = retainedChars(input) ?: return null
         // The combined budget limits starting new work, never sharing an existing parse.
@@ -382,30 +377,13 @@ class ReplyMarkdownCache(
         return OpeningBody(input, prepare)
     }
 
-    // Expanding a turn mounts every folded body. Join any matching worker, including
-    // an Options check for a different step. Never start work or hide a mounted group.
-    @Composable
-    internal fun rememberWorkReady(entry: ConversationMessage, rendering: ReplyRendering): Boolean {
-        var shown by remember { mutableStateOf(false) }
-        if (shown) return true
-        var waiting = false
-        if (active.isNotEmpty()) {
-            for (step in entry.work) {
-                val input = rendering.key(entry, step)
-                val load = active[input] ?: continue
-                if (load.pending != null) waiting = true
-                // Keep completed results across the wait and through the first composition,
-                // even if another step displaces them from the LRU.
-                key(load) {
-                    DisposableEffect(load) {
-                        load.openings++
-                        onDispose { load.release(input) }
-                    }
-                }
-            }
-        }
-        if (!waiting) SideEffect { shown = true }
-        return !waiting
+    // If any step must wait, reserve the whole group before an Options load can displace a hit.
+    // A later load can also join an empty slot. Expansion itself starts no background work.
+    internal fun openingWork(entry: ConversationMessage, rendering: ReplyRendering): OpeningReply {
+        if (active.isEmpty()) return OpeningReply.Immediate
+        val inputs = entry.work.map { rendering.key(entry, it) }
+        if (inputs.none { active[it]?.pending != null }) return OpeningReply.Immediate
+        return OpeningReply(inputs.mapTo(mutableListOf()) { OpeningBody(it, prepare = false) })
     }
 
     internal fun firstLayout(key: Key, threadId: String?): ReplyMarkdown? =
@@ -426,7 +404,10 @@ class ReplyMarkdownCache(
             task.openings++
         }
 
-        fun release() = task.release(input)
+        fun release() {
+            task.openings--
+            if (task.openings == 0 && task.pending == null) active.remove(input, task)
+        }
 
         @Composable
         fun ParseEffect(rendering: ReplyRendering) {
@@ -659,48 +640,36 @@ private fun List<HistoryBlock>.hasMarkdownTime() = any {
     it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime()
 }
 
-/** The answer and a linked step can mount in different frames. Each owns one first read. */
-internal class OpeningReply(
-    private var answer: ReplyMarkdownCache.OpeningBody? = null,
-    private var step: ReplyMarkdownCache.OpeningBody? = null,
-) {
+/** One display holds its layouts until their first committed mount or the display is abandoned. */
+internal class OpeningReply(private val bodies: MutableList<ReplyMarkdownCache.OpeningBody>) {
+    @Composable
+    fun RetainEffect() {
+        if (bodies.isEmpty()) return
+        DisposableEffect(this) {
+            bodies.forEach { it.retain() }
+            onDispose { bodies.forEach { it.release() } }
+        }
+    }
+
     @Composable
     fun PreparationEffect(rendering: ReplyRendering) {
-        DisposableEffect(this) {
-            answer?.retain()
-            step?.retain()
-            onDispose {
-                answer?.release()
-                step?.release()
-            }
-        }
-        answer?.ParseEffect(rendering)
-        step?.ParseEffect(rendering)
+        RetainEffect()
+        bodies.forEach { it.ParseEffect(rendering) }
     }
 
     val waiting
-        get() = answer?.waiting == true || step?.waiting == true
+        get() = bodies.any { it.waiting }
 
     @Composable
     fun layout(input: ReplyMarkdownCache.Key): ReplyMarkdown? {
-        val body =
-            when (input.messageId) {
-                answer?.input?.messageId -> answer
-                step?.input?.messageId -> step
-                else -> null
-            } ?: return null
-        // Release after the first committed mount, even if the content has since changed.
-        SideEffect {
-            if (answer === body || step === body) {
-                body.release()
-                if (answer === body) answer = null else step = null
-            }
-        }
+        // The answer and a linked step can mount in different frames.
+        val body = bodies.firstOrNull { it.input.messageId == input.messageId } ?: return null
+        SideEffect { if (bodies.remove(body)) body.release() }
         return if (body.input == input) body.layout else null
     }
 
     companion object {
-        val Immediate = OpeningReply()
+        val Immediate = OpeningReply(mutableListOf())
     }
 }
 
@@ -723,15 +692,16 @@ internal fun rememberOpeningReply(
                     OpeningReply.Immediate
                 else {
                     val answer = rendering.key(entry)
-                    OpeningReply(
-                        cache.opening(answer),
-                        linkedStep?.let {
-                            cache.opening(rendering.key(entry, it), alongside = answer)
-                        },
-                    )
+                    val bodies = mutableListOf<ReplyMarkdownCache.OpeningBody>()
+                    cache.opening(answer)?.let(bodies::add)
+                    if (linkedStep != null) {
+                        cache
+                            .opening(rendering.key(entry, linkedStep), alongside = answer)
+                            ?.let(bodies::add)
+                    }
+                    OpeningReply(bodies)
                 }
             }
-    if (opening === OpeningReply.Immediate) return opening
     opening.PreparationEffect(rendering)
     return opening.takeIf { displayed != null || !it.waiting }
 }
