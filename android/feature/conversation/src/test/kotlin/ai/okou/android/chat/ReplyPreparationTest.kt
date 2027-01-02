@@ -48,6 +48,57 @@ internal class ReplyPreparationTest : LongReplyFixture() {
     }
 
     @Test
+    fun finishingAStreamReusesTheReadyBodyAndItsOptionsTogether() {
+        val cache = ReplyMarkdownCache()
+        val original = testReply("A **reply**", streaming = true)
+        val final =
+            original.copy(
+                blocks = original.blocks + textBlocks(PlanOptionsFence),
+                streaming = false,
+            )
+        val ready =
+            ReplyMarkdown(
+                final.blocks,
+                interactiveLinks = false,
+                actionContext = rendering.context,
+                artifactCards = false,
+                inlineImages = false,
+                messageId = final.id,
+            )
+        cache.put(rendering.key(final, emptyList()), ready)
+        var message by mutableStateOf(original)
+        var shown: ReplyMarkdown? = null
+        val before = mutableListOf<List<HistoryBlock>>()
+        compose.setContent {
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                val (layout, current) =
+                    rememberReplyMarkdown(
+                        message.id,
+                        message.blocks,
+                        emptyList(),
+                        artifacts = null,
+                        interactiveLinks = false,
+                        showCode = false,
+                        requireUrlTerminator = message.streaming,
+                        actionContext = rendering.context,
+                        beforeParsedLayout = { before += checkNotNull(shown).blocks },
+                    )
+                SideEffect {
+                    shown = layout
+                    if (current) assertEquals(!message.streaming, layout.hasOptionsCard())
+                }
+            }
+        }
+        onIdle {
+            assertEquals(original.blocks, shown?.blocks)
+            assertNull(cache.get(rendering.key(original, emptyList())))
+            message = final
+        }
+        waitIdle("the completed revision is displayed") { shown === ready }
+        assertEquals(listOf(original.blocks), before)
+    }
+
+    @Test
     fun onlyRenderedOptionsSuppressSuggestionsIncludingInFoldedWork() {
         val cache = ReplyMarkdownCache()
         var earlier by mutableStateOf("There are several options.")
