@@ -272,6 +272,74 @@ internal class DefaultModelSaveEligibilityTest : DefaultModelSettingsTestFixture
     }
 
     @Test
+    fun removedReselectionCannotReviveAfterTheIdenticalRequestFails() = withDefaultModel { api, _ ->
+        val initial = api.service.userModels()
+        var catalog = initial
+        val held = SuspendGate()
+        val writes = mutableListOf<DefaultModelPreferenceUpdate>()
+        val service =
+            api.service
+                .onModels { catalog }
+                .onUpdate {
+                    writes += it
+                    if (writes.size == 1) {
+                        held.hold()
+                        throw httpError(503)
+                    }
+                    api.service.updateDefaultModelPreference(it)
+                }
+        val m = model(api, service = service) { assertEquals(503, (it as ApiFailure.Http).status) }
+        val _ = m.openWithModels()
+        completeOnExit(held.release) {
+            m.select(CLAUDE)
+            held.started.await()
+            m.select(GPT)
+            m.select(CLAUDE)
+            catalog = initial.copy(models = initial.models.filterNot { it.id == CLAUDE })
+            runStep { m.invalidateRealtime(true) }
+            assertNull(m.ui.pending)
+            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+            catalog = initial
+            runStep { m.invalidateRealtime(true) }
+        }
+        runCurrent()
+        assertEquals(listOf(claude), writes)
+        assertEquals(GPT, m.ui.selectedModel)
+    }
+
+    @Test
+    fun staleReceiptCannotFulfillASelectionRepeatedAfterANewerPreference() =
+        withDefaultModel { api, fixture ->
+            val held = SuspendGate()
+            val service =
+                api.service.onUpdate { update ->
+                    val response = api.service.updateDefaultModelPreference(update)
+                    if (fixture.writes.size == 1) held.hold()
+                    response
+                }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = service)
+            val _ = m.openWithModels()
+            completeOnExit(held.release) {
+                fixture.updatedAt("2026-12-20T10:00:01Z")
+                m.select(CLAUDE)
+                held.started.await()
+                fixture.selectAutoElsewhere()
+                fixture.updatedAt("2026-12-20T10:00:02Z")
+                m.invalidateRealtime(true)
+                val _ = m.await { it.record?.confirmed?.selectedModel == "auto" }
+                m.select(GPT)
+                m.select(CLAUDE)
+                fixture.updatedAt("2026-12-20T10:00:03Z")
+            }
+            val saved = m.awaitSettled()
+            assertEquals(listOf(jp(CLAUDE), jp(CLAUDE)), fixture.writes.map { it["selectedModel"] })
+            assertEquals(CLAUDE, saved.selectedModel)
+            assertNull(saved.saveFeedback)
+            assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
+        }
+
+    @Test
     fun excludedInFlightChoiceCanStillConfirmBeforeNewerAutoSelection() =
         withDefaultModel { api, _ ->
             val initial = api.service.userModels()

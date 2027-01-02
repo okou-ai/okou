@@ -59,10 +59,14 @@ internal constructor(
     }
 
     internal fun afterConfirmed(
-        confirmedPatch: ModelSettingsPatch?,
+        sent: DefaultModelPreferenceUpdate,
         accepted: Boolean,
-    ): DefaultModelSave {
-        if (!accepted || confirmedPatch == null) return this
+    ): DefaultModelSave? {
+        if (request === sent) return null
+        // Only a current receipt can also satisfy a later edit with the same payload.
+        if (!accepted) return this
+        if (request == sent) return null
+        val confirmedPatch = sent.modelSettingsPatch ?: return this
         if (pendingEfforts[confirmedPatch.model] != confirmedPatch.effort) return this
         return DefaultModelSave(
             request.selectedModel,
@@ -507,7 +511,7 @@ class DefaultModelSettings(
     }
 
     private fun DefaultModelState.reconcileSave(): DefaultModelState =
-        if (pending != inFlight && exclusion() == Exclusion.Model) rollBackSave() else this
+        if (pending !== inFlight && exclusion() == Exclusion.Model) rollBackSave() else this
 
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
@@ -564,17 +568,12 @@ class DefaultModelSettings(
         response: DefaultModelPreference,
     ) {
         val current = mutable.value
-        val latest = current.save
         val record = checkNotNull(current.record)
         val accepted = acceptPreference(response, saveSinceRead = false)
         if (accepted) confirmedSaves++
-        val nextSave =
-            latest
-                ?.takeUnless { it.request == request }
-                ?.afterConfirmed(request.modelSettingsPatch, accepted)
         publishConfirmed(
             if (accepted) record.confirm(request, response) else record,
-            current.copy(save = nextSave),
+            current.copy(save = current.save?.afterConfirmed(request, accepted)),
         )
     }
 
