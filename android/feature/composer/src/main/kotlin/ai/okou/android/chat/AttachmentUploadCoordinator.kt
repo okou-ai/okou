@@ -65,10 +65,7 @@ internal class AttachmentUploadCoordinator(
         voiceUploads.remove(key)?.discard()
         work?.cancel()
         setProgress(key, null)
-        localScope.launch {
-            work?.join()
-            withContext(store.dispatcher) { file(key).delete() }
-        }
+        store.deleteAttachmentFiles(listOf(file(key)), after = work)
     }
 
     fun resume(connection: ChatComposerOwner.Connection) {

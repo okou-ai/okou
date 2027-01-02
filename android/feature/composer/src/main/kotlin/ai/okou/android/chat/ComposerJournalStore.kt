@@ -118,6 +118,15 @@ class ComposerJournalStore(
             }
         }
 
+    // The last editor can close before a cancelled upload releases its staged file.
+    internal fun deleteAttachmentFiles(files: Collection<File>, after: Job? = null) {
+        if (files.isEmpty()) return
+        scope.launch {
+            after?.join()
+            files.forEach { it.delete() }
+        }
+    }
+
     internal suspend fun pruneAttachmentCache(identity: WorkspaceIdentity, retained: Set<String>) =
         withContext(dispatcher) {
             attachmentDirectory(identity).listFiles()?.forEach {

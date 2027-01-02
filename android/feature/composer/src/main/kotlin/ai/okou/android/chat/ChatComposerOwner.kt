@@ -2764,8 +2764,7 @@ internal class ChatComposerOwner(
                 ?.attachments
                 ?.filter { it.staged }
                 ?.map { attachmentFile(it.key) } ?: pending.attachmentFiles.values
-        if (files.isEmpty()) return
-        localScope.launch(Dispatchers.IO) { files.forEach { it.delete() } }
+        store.deleteAttachmentFiles(files)
     }
 
     private fun markRecoveryResetNewerMessage(key: String, selection: RecoverySelection) {

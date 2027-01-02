@@ -1208,6 +1208,34 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
 }
 
 internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
+    @Test
+    fun clearingBeforeSwitchingWorkspacesDeletesTheFileAfterTheUploadStops() =
+        check { service, store, create ->
+            val started = service.gate()
+            val release = service.gate()
+            service.setAttachmentService({ _, attachment ->
+                started.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+                textAttachmentRef(attachment.filename)
+            })
+            val model = openIdle(create)
+            val oldJob = model.viewModelScope.coroutineContext.job
+            val uri = store.registerAttachment("discard.txt")
+            model.addAttachments(existing.key, existing.key, listOf(uri))
+            started.await()
+            val file = model.attachmentFile(model.attachments().single().key)
+
+            model.clearAttachments(existing)
+            val other =
+                openModel(create, replace = true, scope = identity.copy(workspaceId = "org-b"))
+            assertTrue(file.isFile)
+            release.complete(Unit)
+            oldJob.join()
+            runCurrent()
+            assertFalse(file.exists())
+            assertTrue(other.attachments().isEmpty())
+        }
+
     private enum class UploadHandoff {
         BeforeDetach,
         DuringCleanup,
