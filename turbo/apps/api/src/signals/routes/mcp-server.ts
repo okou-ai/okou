@@ -26,9 +26,8 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { mcpProjectChatSearchContract } from "@okouai/api-contracts/contracts/mcp-chat-search";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed } from "ccstate";
 import { createAppWithRoutes } from "../../app-factory-core";
@@ -213,8 +212,8 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
     transcribeContract.playback,
     projectsContract.list,
     projectsContract.threads,
-    runModelsMainContract.list,
-    thirdPartySubscriptionsMainContract.list,
+    modelControlsContract.runModels,
+    modelControlsContract.subscriptions,
     mcpThreadSnapshotContract.get,
     chatThreadsContract.events,
     chatThreadsContract.indicators,

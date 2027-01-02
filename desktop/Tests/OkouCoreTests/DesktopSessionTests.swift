@@ -122,6 +122,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
           ? [
             .string("_debug"), .string("okouChromeExtension"),
             .string("desktopComputers"), .string("desktopWebChat"),
+            .string("desktopApprovalPopup"),
           ]
           : []),
       ]))
@@ -283,10 +284,12 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       source: source, api: api,
       stopHost: { XCTFail("Changing Lab switches must not stop the host") }, onChange: view.apply)
     XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertFalse(view.state.approvalPopupAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
     await coordinator.start()
     XCTAssertTrue(view.state.computersAvailable)
+    XCTAssertTrue(view.state.approvalPopupAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
 
@@ -300,6 +303,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.synchronize()
     XCTAssertEqual(view.state.destination, .status)
     XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertFalse(view.state.approvalPopupAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
     XCTAssertTrue(view.state.developerToolsAvailable)
@@ -316,6 +320,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     SessionURLProtocol.boundary.set(replySessionRequest)
     await coordinator.synchronize()
     XCTAssertTrue(view.state.computersAvailable)
+    XCTAssertTrue(view.state.approvalPopupAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
     await coordinator.stop()

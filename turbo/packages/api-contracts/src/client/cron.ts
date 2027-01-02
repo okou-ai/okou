@@ -63,6 +63,14 @@ export const cronChatActionReceiptsContract: ClientDescriptor<
       500: true,
     },
   },
+  cleanup: {
+    method: "GET",
+    path: "/api/cron/cleanup-chat-actions",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
 };
 
 export const cronCheckMailBouncesContract: ClientDescriptor<

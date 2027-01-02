@@ -27,6 +27,7 @@ import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { setAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
+import { publishChatActionResolvedSafely$ } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import {
   decisionWrite$,
@@ -165,6 +166,11 @@ export const reconcileChannelActions$ = command(
         continue;
       }
       completed++;
+      await set(publishChatActionResolvedSafely$, row, {
+        actionId: row.id,
+        status: "approved",
+      });
+      signal.throwIfAborted();
       if (row.chatThreadId && row.resumeOn === "approved") {
         await set(dispatchChatAction$, row.orgId, row.chatThreadId, signal);
       }

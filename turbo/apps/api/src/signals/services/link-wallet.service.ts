@@ -36,7 +36,10 @@ import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 import { now, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { publishMemberSignal$ } from "../external/realtime";
+import {
+  publishChatActionResolvedSafely$,
+  publishMemberSignal$,
+} from "../external/realtime";
 import { onRejection } from "../utils";
 import { isLinkApprovalConfigured } from "./link-approval-config.service";
 import {
@@ -542,7 +545,7 @@ const publishWalletOAuth$ = command(
     // Disconnect deletes attempts before revoking connections, so an in-flight
     // callback cannot resurrect a grant after the user has disconnected it.
     const result = parseRawRows(
-      object({ id: uuid() }),
+      object({ id: uuid(), resolved_action_id: uuid().nullable() }),
       await db.execute(sql`
       WITH authorized AS (
         UPDATE ${linkWalletOAuthAttempts}
@@ -554,6 +557,7 @@ const publishWalletOAuth$ = command(
         UPDATE ${chatActionRequests} a SET outcome='completed',resolved_at=statement_timestamp(),result=jsonb_build_object('receipt',authorized.id)
         FROM authorized WHERE a.id=authorized.id AND a.org_id=authorized.org_id AND a.user_id=authorized.user_id
         AND a.action_type='wallet.connect' AND a.outcome IS NULL
+        RETURNING a.id
       )
       INSERT INTO ${linkWalletConnections}
         (org_id, user_id, authorization_id, encrypted_credentials, oauth_requested_scopes)
@@ -563,7 +567,7 @@ const publishWalletOAuth$ = command(
           encrypted_credentials = EXCLUDED.encrypted_credentials, revoked_at = NULL,
           oauth_requested_scopes = EXCLUDED.oauth_requested_scopes,
           revocation_confirmed_at = NULL
-      RETURNING id
+      RETURNING id, (SELECT id FROM recorded LIMIT 1) AS resolved_action_id
     `),
     );
     if (result.length === 0) {
@@ -573,6 +577,13 @@ const publishWalletOAuth$ = command(
         "WALLET_AUTHORIZATION_CANCELED",
         "Wallet authorization was canceled or expired; connect again",
       );
+    }
+    const resolvedActionId = result[0]?.resolved_action_id;
+    if (resolvedActionId) {
+      await set(publishChatActionResolvedSafely$, attempt, {
+        actionId: resolvedActionId,
+        status: "completed",
+      });
     }
     await set(publishWalletChanged$, attempt);
     return { status: "success" as const, username: null };
@@ -921,14 +932,15 @@ const recordSpendReceipt$ = command(async ({ set }, spend: Spend) => {
   ) {
     return;
   }
-  await set(writeDb$)
+  const outcome = accepted
+    ? "completed"
+    : receipt === "denied"
+      ? "denied"
+      : "cancelled";
+  const [resolved] = await set(writeDb$)
     .update(chatActionRequests)
     .set({
-      outcome: accepted
-        ? "completed"
-        : receipt === "denied"
-          ? "denied"
-          : "cancelled",
+      outcome,
       resolvedAt: nowDate(),
       result: { receipt },
     })
@@ -944,7 +956,14 @@ const recordSpendReceipt$ = command(async ({ set }, spend: Spend) => {
         accepted ? eq(chatActionRequests.resumeOn, "never") : undefined,
         sql`EXISTS(SELECT 1 FROM ${linkWalletSpends} s WHERE s.id=${spend.id} AND s.authorization_id=${spend.authorizationId} AND s.status=${receipt})`,
       ),
-    );
+    )
+    .returning({ id: chatActionRequests.id });
+  if (resolved) {
+    await set(publishChatActionResolvedSafely$, spend, {
+      actionId: resolved.id,
+      status: outcome,
+    });
+  }
 });
 
 const saveProviderSpend$ = command(

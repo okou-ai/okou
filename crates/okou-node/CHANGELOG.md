@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.61.3](https://github.com/okou-ai/okou/compare/okou-node-v1.61.2...okou-node-v1.61.3) (2027-01-02)
+
+
+### Refactoring
+
+* **okou-node:** remove tree reuse negotiation and unify compare digest on blake3 ([#62152](https://github.com/okou-ai/okou/issues/62152)) ([4aeac8d](https://github.com/okou-ai/okou/commit/4aeac8d350a414ce1a4b2c09f69eaf68ab19978e))
+
+
+### Performance Improvements
+
+* **okou-node:** optimize packed reuse pipelining and publication locking ([#62173](https://github.com/okou-ai/okou/issues/62173)) ([793ae2b](https://github.com/okou-ai/okou/commit/793ae2b1958589b5cc0ae1f64b447324a1b1c42e))
+* **okou-node:** switch reuse digest to blake3 and reuse transfer buffers ([#62146](https://github.com/okou-ai/okou/issues/62146)) ([0e4d2fd](https://github.com/okou-ai/okou/commit/0e4d2fdfe2a210f9580c637d5a9306ce0894ce0c))
+
 ## [1.61.2](https://github.com/okou-ai/okou/compare/okou-node-v1.61.1...okou-node-v1.61.2) (2027-01-01)
 
 

@@ -184,14 +184,28 @@ final class DesktopController: NSObject {
     image.isTemplate = false
     return image
   }
-  private func updateStatusButton(phase: RemoteDeviceAccessPhase, accessTitle: String?) {
+  private func updateStatusButton(
+    phase: RemoteDeviceAccessPhase, accessTitle: String?, pendingApprovals: Int
+  ) {
     guard let button = statusItem?.button else { return }
-    button.toolTip = accessTitle.map { "Okou · \($0)" } ?? "Okou"
+    let approvalSummary =
+      pendingApprovals > 0
+      ? (pendingApprovals == 1 ? "1 pending approval" : "\(pendingApprovals) pending approvals")
+      : nil
+    let tooltipParts = ["Okou", accessTitle, approvalSummary].compactMap { $0 }
+    button.toolTip = tooltipParts.joined(separator: " · ")
     switch phase {
     case .off:
       button.image = defaultTrayImage
-      button.imagePosition = .imageOnly
-      button.attributedTitle = NSAttributedString(string: "")
+      if pendingApprovals > 0 {
+        button.imagePosition = .imageLeading
+        button.attributedTitle = NSAttributedString(
+          string: " \(pendingApprovals)",
+          attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)])
+      } else {
+        button.imagePosition = .imageOnly
+        button.attributedTitle = NSAttributedString(string: "")
+      }
     case .always:
       button.image = orangeTrayImage ?? defaultTrayImage
       button.imagePosition = .imageOnly
@@ -212,6 +226,7 @@ final class DesktopController: NSObject {
   }
   private struct StatusMenuState: Equatable {
     let status: String
+    let pendingApprovalCount: Int
     let accessTitle: String?
     let options: [ServiceAccessOption]
     let accessOpen: Bool
@@ -226,13 +241,15 @@ final class DesktopController: NSObject {
     let presentation = access?.presentation(at: Date())
     let phase = presentation?.phase ?? .off
     let accessTitle = presentation?.menuItemTitle
-    updateStatusButton(phase: phase, accessTitle: accessTitle)
+    let pendingApprovals = model.pendingApprovalCount
+    updateStatusButton(phase: phase, accessTitle: accessTitle, pendingApprovals: pendingApprovals)
 
     let ready = model.ready
     let available = access.flatMap { $0.services.isEmpty ? nil : $0 }
     let status = model.online || ready ? model.statusLabel : "Needs setup"
     let state = StatusMenuState(
       status: model.compatibility.required ? "Update required" : status,
+      pendingApprovalCount: pendingApprovals,
       accessTitle: available == nil ? nil : accessTitle,
       options: available?.serviceOptions ?? [],
       accessOpen: phase.isOpen,
@@ -259,6 +276,13 @@ final class DesktopController: NSObject {
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.addItem(item("Okou · \(state.status)", enabled: false))
+    if state.pendingApprovalCount > 0 {
+      let title =
+        state.pendingApprovalCount == 1
+        ? "Pending approval"
+        : "Pending approvals (\(state.pendingApprovalCount))"
+      menu.addItem(item(title, action: #selector(reopenPendingApproval)))
+    }
     if let accessTitle = state.accessTitle {
       let entry = item(accessTitle)
       entry.submenu = accessMenu(state.options, open: state.accessOpen, enabled: state.canChangeAccess)
@@ -351,6 +375,7 @@ final class DesktopController: NSObject {
     model.signIn()
   }
   @objc private func reconnect() { model.reconnect() }
+  @objc private func reopenPendingApproval() { model.reopenPendingApproval() }
   @objc private func changePermission(_ sender: NSMenuItem) {
     guard let change = sender.representedObject as? ServiceAccessOption else { return }
     model.setAccess(change)

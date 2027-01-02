@@ -3,6 +3,16 @@
     {
       "filename": "rest.png",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "rest-dark.png",
+      "idiom": "universal"
     }
   ],
   "info": {

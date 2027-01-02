@@ -26,6 +26,9 @@ pub(crate) fn antigravity_config_dir(home: impl AsRef<Path>) -> PathBuf {
     home.as_ref().join(".gemini/antigravity-cli")
 }
 
+/// Disposable Grok CLI home under the Run directory, including its login and account caches.
+pub(crate) const GROK_RUNTIME_SUBDIR: &str = "grok";
+
 /// Immutable run-scoped guest paths derived from one runtime directory.
 #[derive(Clone, Debug)]
 pub struct GuestPaths {

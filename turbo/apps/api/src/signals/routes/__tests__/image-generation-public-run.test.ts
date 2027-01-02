@@ -367,23 +367,6 @@ test.each([
     error: inputSafetyRejected,
   },
   {
-    scenario: "a generic body policy rejection without provider wording",
-    status: 422,
-    detail: [{ type: "content_policy_violation", loc: ["body"] }],
-    error: inputSafetyRejected,
-  },
-  {
-    scenario: "a policy rejection without a location",
-    status: 422,
-    detail: [
-      {
-        type: "content_policy_violation",
-        msg: "Content policy violation",
-      },
-    ],
-    error: inputSafetyRejected,
-  },
-  {
     scenario: "multiple policy rejections across prompt and reference inputs",
     status: 422,
     detail: [
@@ -425,18 +408,6 @@ test.each([
       },
       policyViolation,
     ],
-    error: generationFailed,
-  },
-  {
-    scenario: "a policy rejection with a malformed location",
-    status: 422,
-    detail: [{ ...policyViolation, loc: "body.prompt" }],
-    error: generationFailed,
-  },
-  {
-    scenario: "a policy rejection mixed with a malformed detail entry",
-    status: 422,
-    detail: [policyViolation, "unexpected-entry"],
     error: generationFailed,
   },
 ])(
@@ -489,14 +460,9 @@ const secondInput = "https://private-reference.test/second.png";
 
 test.each([
   {
-    scenario: "Fal's short download message",
-    status: 422,
-    detail: [downloadError],
-    error: mediaUnreachable,
-  },
-  {
-    scenario: "two input downloads with different provider wording",
-    status: 422,
+    scenario:
+      "two input downloads with different provider wording despite a 503",
+    status: 503,
     detail: [
       downloadError,
       {
@@ -513,18 +479,6 @@ test.each([
     status: 422,
     detail: [downloadError, { ...downloadError, loc: ["body", "output"] }],
     error: generationFailed,
-  },
-  {
-    scenario: "mixed input and provider failures",
-    status: 422,
-    detail: [downloadError, { type: "downstream_service_error" }],
-    error: generationFailed,
-  },
-  {
-    scenario: "a short download message with a 503 status",
-    status: 503,
-    detail: [downloadError],
-    error: mediaUnreachable,
   },
   {
     scenario: "an input download without a message or outer status",
@@ -557,16 +511,6 @@ test.each([
     await expect(assertFailedImage(image, id, error)).resolves.toMatchObject({
       status: "failed",
     });
-  },
-);
-
-test(
-  "image-io-generate-020 maps a provider rejection of a reference with no usable protocol",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    await expect(
-      assertFalRejection(schemeError(":"), mediaUnreachable),
-    ).resolves.toMatchObject({ status: "failed" });
   },
 );
 

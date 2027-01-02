@@ -1,5 +1,6 @@
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { SANDBOX_CLI_VERSIONS } from "@okouai/core/frameworks";
 import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,
@@ -50,7 +51,7 @@ export type ExecutionContextRun = {
   readonly selectedModel: string;
   readonly selectedImageModel: ImageModel | null;
   readonly chatThreadId: string;
-  readonly framework: "claude-code" | "codex" | "pi" | "antigravity";
+  readonly framework: ThreadModelSelection["cliAgentType"];
   readonly vars: Record<string, string>;
 };
 
@@ -66,13 +67,33 @@ export interface ExecutionRuntimeResources {
   >;
 }
 
+function nativeModelEnvironment({
+  run,
+  facts,
+}: ExecutionInput): Record<string, string> {
+  const { type, upstreamModel } = facts.modelProvider;
+  if (type === "antigravity") {
+    if (!run.modelProviderId) {
+      throw new Error("An Antigravity run requires its member account");
+    }
+    return { OKOU_ANTIGRAVITY_MODEL: upstreamModel };
+  }
+  if (type !== "grok") {
+    return {};
+  }
+  if (!run.modelProviderId || run.framework !== "grok") {
+    throw new Error("A Grok run requires its member account and native CLI");
+  }
+  return {
+    OKOU_GROK_MODEL: upstreamModel,
+    OKOU_GROK_VERSION: SANDBOX_CLI_VERSIONS.grok,
+  };
+}
+
 function executionPlatform({ run, facts }: ExecutionInput) {
   const framework = run.framework;
   const integration = facts.integration;
   const provider = facts.modelProvider;
-  if (provider.type === "antigravity" && !run.modelProviderId) {
-    throw new Error("An Antigravity run requires its member account");
-  }
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
@@ -100,9 +121,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),
-      ...(provider.type === "antigravity"
-        ? { OKOU_ANTIGRAVITY_MODEL: provider.upstreamModel }
-        : {}),
+      ...nativeModelEnvironment({ run, facts }),
       ...paidToolPlatformEnvironment({
         disabledTools: facts.disabledPaidTools,
         framework,
@@ -158,6 +177,12 @@ function executionEnvironment(input: ExecutionInput) {
   );
   const untrustedEnvironment = Object.fromEntries(
     Object.entries(environment.environment ?? {}).filter(([key]) => {
+      if (
+        facts.modelProvider.type === "grok" &&
+        (key.startsWith("GROK_") || key === "XAI_API_KEY")
+      ) {
+        return false;
+      }
       return !key.startsWith("OKOU_") && !key.startsWith("ZERO_");
     }),
   );

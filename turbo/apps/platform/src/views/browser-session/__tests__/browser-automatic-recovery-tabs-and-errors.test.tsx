@@ -4,10 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import {
-  browserBlankImg,
-  browserDisconnectedImg,
-} from "../../okou-page/platform-assets.ts";
+import { productIllustration } from "../../../lib/product-illustrations.ts";
 import {
   crashReport,
   expectStreamingAt,
@@ -38,7 +35,7 @@ async function useEmptyWindow(live: Live) {
   await screen.findByText("No tabs open");
   expect(screen.getByRole("presentation")).toHaveAttribute(
     "src",
-    browserBlankImg,
+    productIllustration("browser-blank", "light").src,
   );
   await waitFor(() => {
     return expect(newTab()).toBeEnabled();
@@ -377,7 +374,7 @@ test("browser-automatic-recovery-090 Disconnecting after exhaustion replaces the
   await screen.findByText("Browser disconnected");
   expect(screen.getByRole("presentation")).toHaveAttribute(
     "src",
-    browserDisconnectedImg,
+    productIllustration("browser-disconnected", "light").src,
   );
   expect(screen.getByRole("status")).not.toHaveTextContent(undecodable.message);
   const reconnect = screen.getByText("Reconnect", { selector: "button" });

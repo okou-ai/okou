@@ -18,6 +18,7 @@ fun modelProviderIcon(provider: ModelProvider): Int =
         ModelProvider.CLAUDE -> R.drawable.okou_ic_brand_anthropic
         ModelProvider.CODEX -> R.drawable.okou_ic_brand_openai
         ModelProvider.ANTIGRAVITY -> R.drawable.okou_ic_brand_google
+        ModelProvider.GROK -> R.drawable.okou_ic_brand_grok
     }
 
 @DrawableRes
@@ -37,6 +38,7 @@ internal fun modelAccountProviderIcon(provider: ModelAccountProvider): Int =
         ModelAccountProvider.ChatGPT -> R.drawable.okou_ic_brand_openai
         ModelAccountProvider.Claude -> R.drawable.okou_ic_brand_anthropic
         ModelAccountProvider.GoogleAi -> R.drawable.okou_ic_brand_google
+        ModelAccountProvider.Grok -> R.drawable.okou_ic_brand_grok
     }
 
 /** The provider's mark before its section heading, at iOS's provider-mark size. */

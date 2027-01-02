@@ -75,7 +75,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             install = { entered, release ->
                 api.commandResponse = { request ->
                     if (
-                        request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
+                        request.requestUrl?.encodedPath == "/api/me/model-providers" &&
                             hold.getAndSet(false)
                     ) {
                         entered.signalAndAwait { release.await() }
@@ -86,6 +86,40 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             block = block,
         )
     }
+
+    @Test
+    fun grokLimitUsesTheActiveMonthlyObservationWithoutOfferingACodexReset() {
+        val reset = "2030-02-01T00:00:00Z"
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "grok"
+            remote.subscriptions =
+                subscriptionsBody(
+                    subscriptionJson("codex", true, type = "codex-oauth-token"),
+                    """{"id":"standby","type":"grok","framework":"grok","isActive":false,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}""",
+                    """{"id":"active","type":"grok","framework":"grok","isActive":true,"accountLabel":"Grok member","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionUsage":{"fiveHour":null,"weekly":null,"monthly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$reset","windowSeconds":null}}}""",
+                )
+        }) { f ->
+            val data = f.recoveryData
+            assertEquals(RecoveryFramework.Grok, data.classification.framework)
+            assertTrue(data.classification.canChangeModel)
+            assertEquals("Grok member", data.usage.account?.visibleName)
+            assertEquals(listOf(reset), data.usage.resetTimes)
+            assertFalse(data.usage.canResetAccount)
+            assertNull(data.usage.resetAccount)
+            f.assertNoWrites()
+        }
+    }
+
+    @Test
+    fun removedFailedModelDoesNotAttributeItsLimitToTheCurrentCodexAccount() =
+        recoveryTest({ _, remote, _ ->
+            remote.set(recoveryInput(selectedModel = "grok-4.7"), recoveryFailure())
+        }) { f ->
+            assertTrue(f.recoveryData.classification.canChangeModel)
+            assertNull(f.recoveryData.usage.account)
+            assertNull(f.recoveryData.usage.resetAccount)
+            f.assertNoWrites()
+        }
 
     @Test
     fun googleAiRecoveryMatchesActiveAndNullActiveAccountsAndOutputErrorsWithoutPilot() {

@@ -52,6 +52,7 @@ Building something:
 | Reproducing an exact color or gradient                    | [Literal colors and gradients](#literal-colors-and-gradients)                                                                                                                   |
 | Keeping a color the same in Dark                          | [Colors that stay fixed across themes](#colors-that-stay-fixed-across-themes)                                                                                                   |
 | Spacing a control against the top edge of its surface     | [Top-edge clearance](#top-edge-clearance)                                                                                                                                       |
+| Showing a product illustration                            | [Product illustrations](#product-illustrations)                                                                                                                                 |
 | Drawing artwork rather than chrome                        | [Illustration strokes](#illustration-strokes)                                                                                                                                   |
 | Choosing a page layout or covering the viewport           | [Page layouts](#page-layouts)                                                                                                                                                   |
 | Adding a token or a variant                               | [Token and variant governance](#token-and-variant-governance)                                                                                                                   |
@@ -1563,6 +1564,17 @@ computed `calc()` that still mixes a percentage with a length, once per style
 resolution, and the reveal resolves five of them per title on every frame of
 its transition. `titleRevealSupported$` owns the engine check and records when
 to remove it.
+
+### Product illustrations
+
+Render a picture from the product set with `ProductIllustration`, by name. It
+picks the file drawn for the current theme. A picture without a dark file is
+printed on paper, so place it on `bg-illustration-canvas` or another surface
+that keeps its value in both themes. A dialog that opens with a picture uses
+`DialogIllustrationBand` and `DialogIllustrationClose`, which keep one height
+and a close control that stays readable on the paper. Files live in
+`okou-ai/static-files` under content-hashed names; register a new or redrawn
+one in `src/lib/product-illustrations.ts`.
 
 ### Illustration strokes
 

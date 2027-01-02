@@ -278,7 +278,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
             else -> null
         }
     val restart = failureMessage != null
-    val device = link.provider == ModelAccountProvider.ChatGPT
+    val device = session?.verificationCode != null
     // Do not let a pasted authorization code or redirect URL enter a saved-state bundle.
     val field = remember(session) { TextFieldState() }
     val snackbar = remember(session) { SnackbarHostState() }
@@ -355,7 +355,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                     }
                 session.verificationCode != null -> {
                     Text(
-                        stringResource(R.string.settings_account_device_help),
+                        stringResource(R.string.settings_account_device_help, provider),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     SelectionContainer {

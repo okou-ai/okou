@@ -877,3 +877,16 @@ test("reopening a paused standalone Drive action waits for the member to confirm
     },
   ]);
 });
+
+test("a 404 approval renders as expired without retry while a transient failure keeps Check status", async () => {
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Approval not found" },
+    });
+  });
+  await chat(url);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Expired");
+  expect(card.queryByText("Check status")).toBeNull();
+  expect(card.queryByText("Unable to load this request.")).toBeNull();
+});

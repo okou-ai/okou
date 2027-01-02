@@ -199,7 +199,7 @@ async function fixture(args: {
               keepRecentTokens: 3000,
             },
           }
-        : {},
+        : { retry: { baseDelayMs: 0 } },
       { projectTrusted: true },
     );
     const resourceLoader = new DefaultResourceLoader({

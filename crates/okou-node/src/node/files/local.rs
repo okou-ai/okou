@@ -15,10 +15,95 @@ use std::{
     sync::Mutex,
 };
 
-// Serialize the last version check and publication across competing PUTs.
-// Uploading, syncing, and copying access rules stay outside the critical section.
+// Serialize the last version check and publication across competing writes to
+// the same target without blocking independent files. Uploading, syncing, and
+// copying access rules stay outside the critical section.
+//
+// Lock order is strictly `HARDLINK_PUBLICATION`, then `PUBLICATION[0..N]` in
+// ascending stripe order.
 #[cfg(not(target_os = "android"))]
-static PUBLICATION: Mutex<()> = Mutex::new(());
+const PUBLICATION_STRIPES: usize = 64;
+#[cfg(not(target_os = "android"))]
+static PUBLICATION: [Mutex<()>; PUBLICATION_STRIPES] =
+    [const { Mutex::new(()) }; PUBLICATION_STRIPES];
+#[cfg(not(target_os = "android"))]
+static HARDLINK_PUBLICATION: Mutex<()> = Mutex::new(());
+
+#[cfg(not(target_os = "android"))]
+fn publication_stripe(name: &std::ffi::OsStr) -> usize {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = name.as_bytes();
+    // Route non-ASCII names to one shared stripe so macOS case-folding and
+    // canonically equivalent Unicode spellings always serialize together.
+    if !bytes.is_ascii() {
+        return 0;
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte.to_ascii_lowercase());
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (hash as usize) % PUBLICATION_STRIPES
+}
+
+#[cfg(not(target_os = "android"))]
+fn lock_publication_stripe(idx: usize) -> std::sync::MutexGuard<'static, ()> {
+    let slot = PUBLICATION.get(idx).unwrap_or(&PUBLICATION[0]);
+    slot.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+#[cfg(not(target_os = "android"))]
+struct PublicationGuard {
+    // Declared in reverse acquisition order so Drop releases stripes before HARDLINK_PUBLICATION.
+    _second: Option<std::sync::MutexGuard<'static, ()>>,
+    _first: std::sync::MutexGuard<'static, ()>,
+    _hardlink: Option<std::sync::MutexGuard<'static, ()>>,
+}
+
+#[cfg(not(target_os = "android"))]
+impl PublicationGuard {
+    fn lock_one(path: &Path, multi_link: bool) -> Self {
+        let hardlink = multi_link.then(|| {
+            HARDLINK_PUBLICATION
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+        });
+        let idx = path.file_name().map_or(0, publication_stripe);
+        let first = lock_publication_stripe(idx);
+        Self {
+            _second: None,
+            _first: first,
+            _hardlink: hardlink,
+        }
+    }
+
+    fn lock_pair(first: &Path, second: &Path, multi_link: bool) -> Self {
+        let hardlink = multi_link.then(|| {
+            HARDLINK_PUBLICATION
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+        });
+        let a = first.file_name().map_or(0, publication_stripe);
+        let b = second.file_name().map_or(0, publication_stripe);
+        if a == b {
+            let first = lock_publication_stripe(a);
+            Self {
+                _second: None,
+                _first: first,
+                _hardlink: hardlink,
+            }
+        } else {
+            let (low, high) = if a < b { (a, b) } else { (b, a) };
+            let first = lock_publication_stripe(low);
+            let second = lock_publication_stripe(high);
+            Self {
+                _second: Some(second),
+                _first: first,
+                _hardlink: hardlink,
+            }
+        }
+    }
+}
 
 /// Android supplies the same fields from Os.fstat on its open read descriptor.
 #[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq)]
@@ -205,7 +290,8 @@ pub(super) fn rename(source: &Path, destination: &Path, overwrite: bool) -> Resu
             }
         }
     }
-    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    let _guard =
+        PublicationGuard::lock_pair(source, destination, from.nlink() > 1 || to.nlink() > 1);
     fs::rename(source, destination)?;
     Ok(())
 }
@@ -383,7 +469,7 @@ fn publish_entry(
         _ => {}
     }
     preserve_access(target, file.as_fd(), &meta)?;
-    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    let _guard = PublicationGuard::lock_one(destination, meta.st_nlink > 1);
     match mode {
         PublishTarget::IfToken(expected) => {
             match statat(dir, destination, AtFlags::SYMLINK_NOFOLLOW) {
@@ -460,9 +546,9 @@ pub(super) fn update_tree_mtime(
     modified: std::time::SystemTime,
 ) -> Result<()> {
     use rustix::fs::{OFlags, openat};
-    // Open, verify, and update under PUBLICATION; drop the guard before closing the fd.
+    // Open, verify, and update under the leaf publication stripe; drop the guard before closing the fd.
     let file = {
-        let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+        let _guard = PublicationGuard::lock_one(leaf, false);
         let file = match openat(
             directory,
             leaf,
@@ -542,5 +628,195 @@ fn overwrite_preserves_mode_and_acl_entries() {
         assert_eq!(fs::read(&target).unwrap(), data);
         assert_eq!(target.metadata().unwrap().mode() & 0o777, 0o750);
         assert_eq!(entries(), before);
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod publication_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn publication_stripe_folds_ascii_case_and_groups_non_ascii() {
+        assert_eq!(
+            publication_stripe(OsStr::new("Snapshot_0001.json")),
+            publication_stripe(OsStr::new("snapshot_0001.JSON"))
+        );
+        assert_eq!(publication_stripe(OsStr::new("caf\u{00e9}.txt")), 0);
+        assert_eq!(publication_stripe(OsStr::new("cafe\u{0301}.txt")), 0);
+        let distinct: std::collections::HashSet<_> = (0..64)
+            .map(|i| publication_stripe(OsStr::new(&format!("file-{i:04}.json"))))
+            .collect();
+        assert!(
+            distinct.len() >= 16,
+            "expected leaf names to spread across stripes, got {}",
+            distinct.len()
+        );
+    }
+
+    #[test]
+    fn striped_publication_preserves_concurrent_version_and_hardlink_exclusion() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir_fd = fs::File::open(dir.path()).unwrap();
+
+        // 1. Concurrent overwrites of distinct single-link files all succeed.
+        let count = 8usize;
+        let targets: Vec<_> = (0..count)
+            .map(|i| {
+                let target = dir.path().join(format!("distinct-{i}.txt"));
+                fs::write(&target, format!("old-{i}")).unwrap();
+                let ver = FileVersion::from(&fs::symlink_metadata(&target).unwrap());
+                (i, target, ver)
+            })
+            .collect();
+        let barrier = Arc::new(Barrier::new(count));
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = targets
+                .iter()
+                .map(|(i, target, ver)| {
+                    let barrier = barrier.clone();
+                    let dir_path = dir.path();
+                    let dir_fd = &dir_fd;
+                    scope.spawn(move || {
+                        let stage_name = format!(".stage-distinct-{i}");
+                        let stage_path = dir_path.join(&stage_name);
+                        fs::write(&stage_path, format!("new-{i}")).unwrap();
+                        let file = fs::OpenOptions::new()
+                            .write(true)
+                            .open(&stage_path)
+                            .unwrap();
+                        barrier.wait();
+                        publish_tree(
+                            dir_fd.as_fd(),
+                            Path::new(&stage_name),
+                            &file,
+                            target,
+                            Some(ver),
+                        )
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle.join().unwrap().unwrap();
+            }
+        });
+        for (i, target, _) in &targets {
+            assert_eq!(fs::read_to_string(target).unwrap(), format!("new-{i}"));
+        }
+
+        // 2. Concurrent IfVersion overwrites of the same file admit exactly one winner.
+        let shared = dir.path().join("shared.txt");
+        fs::write(&shared, b"v0").unwrap();
+        let shared_ver = FileVersion::from(&fs::symlink_metadata(&shared).unwrap());
+        let barrier = Arc::new(Barrier::new(2));
+        let results: Vec<_> = std::thread::scope(|scope| {
+            (0..2)
+                .map(|i| {
+                    let barrier = barrier.clone();
+                    let dir_path = dir.path();
+                    let dir_fd = &dir_fd;
+                    let target = &shared;
+                    scope.spawn(move || {
+                        let stage_name = format!(".stage-shared-{i}");
+                        let stage_path = dir_path.join(&stage_name);
+                        fs::write(&stage_path, format!("winner-{i}")).unwrap();
+                        let file = fs::OpenOptions::new()
+                            .write(true)
+                            .open(&stage_path)
+                            .unwrap();
+                        barrier.wait();
+                        publish_tree(
+                            dir_fd.as_fd(),
+                            Path::new(&stage_name),
+                            &file,
+                            target,
+                            Some(&shared_ver),
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .collect()
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|r| matches!(r, Err(Error::PreconditionFailed(Conflict::VersionMismatch))))
+                .count(),
+            1
+        );
+
+        // 3. Concurrent IfVersion overwrites of two hardlinks to one inode admit at most one.
+        let link_a = dir.path().join("hard-a.txt");
+        let link_b = dir.path().join("hard-b.txt");
+        fs::write(&link_a, b"linked").unwrap();
+        fs::hard_link(&link_a, &link_b).unwrap();
+        let ver_a = FileVersion::from(&fs::symlink_metadata(&link_a).unwrap());
+        let ver_b = FileVersion::from(&fs::symlink_metadata(&link_b).unwrap());
+        let barrier = Arc::new(Barrier::new(2));
+        let hard_results: Vec<_> = std::thread::scope(|scope| {
+            [(&link_a, ver_a, "a"), (&link_b, ver_b, "b")]
+                .into_iter()
+                .map(|(target, ver, tag)| {
+                    let barrier = barrier.clone();
+                    let dir_path = dir.path();
+                    let dir_fd = &dir_fd;
+                    scope.spawn(move || {
+                        let stage_name = format!(".stage-hard-{tag}");
+                        let stage_path = dir_path.join(&stage_name);
+                        fs::write(&stage_path, format!("replaced-{tag}")).unwrap();
+                        let file = fs::OpenOptions::new()
+                            .write(true)
+                            .open(&stage_path)
+                            .unwrap();
+                        barrier.wait();
+                        publish_tree(
+                            dir_fd.as_fd(),
+                            Path::new(&stage_name),
+                            &file,
+                            target,
+                            Some(&ver),
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .collect()
+        });
+        assert_eq!(hard_results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert_eq!(
+            hard_results
+                .iter()
+                .filter(|r| matches!(r, Err(Error::PreconditionFailed(Conflict::VersionMismatch))))
+                .count(),
+            1
+        );
+
+        // 4. Reversed lock_pair ordering must not deadlock across threads.
+        let p1 = Path::new("alpha.txt");
+        let p2 = Path::new("omega.txt");
+        let barrier = Arc::new(Barrier::new(2));
+        std::thread::scope(|scope| {
+            let b1 = barrier.clone();
+            let h1 = scope.spawn(move || {
+                b1.wait();
+                for _ in 0..64 {
+                    let _g = PublicationGuard::lock_pair(p1, p2, false);
+                }
+            });
+            let h2 = scope.spawn(move || {
+                barrier.wait();
+                for _ in 0..64 {
+                    let _g = PublicationGuard::lock_pair(p2, p1, false);
+                }
+            });
+            h1.join().unwrap();
+            h2.join().unwrap();
+        });
     }
 }

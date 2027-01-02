@@ -1076,7 +1076,9 @@
     {"method":"GET","path":"/api/me/3rd-party-subscriptions","query":1},
     {"method":"DELETE","path":"/api/me/model-provider-accounts/:id","pathParams":3},
     {"method":"POST","path":"/api/me/model-provider-accounts/:id/activate","pathParams":3,"body":4},
+    {"method":"PUT","path":"/api/me/model-provider-accounts/:id/active","pathParams":3,"body":4},
     {"method":"POST","path":"/api/me/model-provider-accounts/:id/subscription-reset","pathParams":3,"body":5},
+    {"method":"GET","path":"/api/me/model-providers"},
     {"method":"GET","path":"/api/me/subscriptions/:id","pathParams":3}
   ],
   "rules": [
@@ -1103,7 +1105,10 @@
     {"method":"POST","path":"/api/model-providers/claude-code/device-auth/sessions/complete","body":6},
     {"method":"POST","path":"/api/model-providers/codex/device-auth/sessions","body":3},
     {"method":"POST","path":"/api/model-providers/codex/device-auth/sessions/cancel","body":5},
-    {"method":"POST","path":"/api/model-providers/codex/device-auth/sessions/complete","body":5}
+    {"method":"POST","path":"/api/model-providers/codex/device-auth/sessions/complete","body":5},
+    {"method":"POST","path":"/api/model-providers/grok/device-auth/sessions","body":7},
+    {"method":"POST","path":"/api/model-providers/grok/device-auth/sessions/cancel","body":5},
+    {"method":"POST","path":"/api/model-providers/grok/device-auth/sessions/complete","body":5}
   ],
   "rules": [
     {"literals":["personal"],"types":["string"]},
@@ -1112,7 +1117,8 @@
     {"properties":{"scope":0,"mode":1,"modelProviderId":2},"required":["scope"],"types":["object"]},
     {"minLength":1,"types":["string"]},
     {"properties":{"sessionToken":4},"required":["sessionToken"],"types":["object"]},
-    {"properties":{"sessionToken":4,"authorizationCode":4},"required":["sessionToken","authorizationCode"],"types":["object"]}
+    {"properties":{"sessionToken":4,"authorizationCode":4},"required":["sessionToken","authorizationCode"],"types":["object"]},
+    {"properties":{"scope":0,"mode":1,"modelProviderId":2},"required":["scope","mode"],"types":["object"]}
   ]
 },
 {

@@ -15,6 +15,44 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.28.0](https://github.com/okou-ai/okou/compare/app-v1.27.2...app-v1.28.0) (2027-01-02)
+
+
+### Features
+
+* **api:** gate personal grok model routes and bind the active account ([#61908](https://github.com/okou-ai/okou/issues/61908)) ([eb1835a](https://github.com/okou-ai/okou/commit/eb1835a8582f2b570960b626eef4130dd9cab48b))
+* **app:** add connect mcp modal with hero demo video and workspace sidebar entry ([#62176](https://github.com/okou-ai/okou/issues/62176)) ([32f61e9](https://github.com/okou-ai/okou/commit/32f61e9fdf1a8d26b8881c87d7412821b3669d7d))
+* **app:** build composer attachments from shared 80px tiles ([#62157](https://github.com/okou-ai/okou/issues/62157)) ([e1d081d](https://github.com/okou-ai/okou/commit/e1d081ddfc4e5eb8318bb130814e6e0ca877e88a))
+* **app:** follow a new computer until it connects ([#62158](https://github.com/okou-ai/okou/issues/62158)) ([08aaaaf](https://github.com/okou-ai/okou/commit/08aaaaf0ddb4f7f28ee4c3d92aa28d65c2a4ab3d))
+* **app:** redraw the product illustrations as one set ([#62186](https://github.com/okou-ai/okou/issues/62186)) ([f5fc950](https://github.com/okou-ai/okou/commit/f5fc9506e15a8c17c9fe2986bd4be3b9abfbbd31))
+* **markdown:** render rich inline captions in image_list blocks ([#62147](https://github.com/okou-ai/okou/issues/62147)) ([e1785f5](https://github.com/okou-ai/okou/commit/e1785f5a2e99013ef258f34fd0395318e55596f4))
+* **mcp:** add durable remote computer web links ([#62175](https://github.com/okou-ai/okou/issues/62175)) ([763b8ce](https://github.com/okou-ai/okou/commit/763b8cea0dd8eaaef1488a9fad0588ba3f0379cc))
+
+
+### Bug Fixes
+
+* **platform:** simplify the mcp consent examples ([#62183](https://github.com/okou-ai/okou/issues/62183)) ([089ac81](https://github.com/okou-ai/okou/commit/089ac810be04cb1bd1d0ae2ee1815aaf77f98fe4))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#62155](https://github.com/okou-ai/okou/issues/62155)) ([050282e](https://github.com/okou-ai/okou/commit/050282eb6fb7ba92d19276efb9fb6c40ef13f35b))
+
+
+### Performance Improvements
+
+* **app:** split platform type checks at the signals boundary ([#62159](https://github.com/okou-ai/okou/issues/62159)) ([14bab5d](https://github.com/okou-ai/okou/commit/14bab5dfbd34b81804896abfc504d34af096b9ec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.7.0
+    * @okouai/connectors bumped to 3.44.0
+    * @okouai/core bumped to 8.1083.13
+    * @okouai/ui bumped to 1.44.0
+
 ## [1.27.2](https://github.com/okou-ai/okou/compare/app-v1.27.1...app-v1.27.2) (2027-01-01)
 
 

@@ -282,7 +282,7 @@ without replacing the draft.
 | Sandbox DNS unavailable or Codex temporarily unavailable | Explain the temporary problem and offer `Try again` in the same chat with the same model. |
 | Model rate limit, timeout, provider error or interruption | Explain the condition. Offer `Try again` or `Switch model`. |
 | Model restricted or unavailable | Offer `Switch model` and enable `Try again` after saving an eligible replacement. |
-| Model account limit | Show the account, known renewal times and eligible reset count. Offer `Switch model`, an eligible [Codex reset](models.md#usage-resets) or `Continue` for Google AI without a paid reset. |
+| Model account limit | Show the account, known renewal times and eligible reset count. On Android, match the failed model’s provider when known. For Grok, show the active account and exhausted weekly or monthly reset times only while the selected provider still matches. Offer `Switch model`, an eligible [Codex reset](models.md#usage-resets) or `Continue` for Google AI without a paid reset. |
 | Provider quota exhausted or credentials expired | Explain why. Offer `Open Subscriptions` (`Open model settings` on iOS). Back restores chat and draft. |
 | Insufficient Okou credits | Show the known balance and `Open Credit balance`. On iOS use `Out of credits` with `Check credits` to refresh. Follow [billing restrictions](conversation-approvals.md#billing-and-link-wallet-handoffs). |
 | Claude terms required | Offer [`Open Claude`](../shared/layout-and-navigation.md#external-links). |
@@ -290,6 +290,11 @@ without replacing the draft.
 | Oversized input or image, safety refusal | Explain the constraint and keep editing available. |
 | Claude or Google verification | Explain provider verification. For Google open Antigravity with the same account. Avoid automatic retry. |
 | Other failures including internal sign-in errors | `This run couldn’t finish` and `Send “continue” here to ask Okou to pick up where it left off.` Omit recovery buttons. |
+
+On iOS, `Active subscription` identifies the account for the next attempt.
+From model settings, open `Manage subscriptions` to choose an account to
+reconnect or switch. For Grok show known future renewal times and offer
+model switching without a paid reset.
 
 Use the [conversation resource card](conversation-cards.md#conversation-resource-cards)
 surface and header geometry (aligning the muted `16dp` glyph to the title’s
@@ -480,8 +485,8 @@ them cleared on reopening.
 - In a non-English chat, compare the visible and spoken status from queueing
   through the first summary. Follow another instruction through completion,
   failure or pause. Check avatar visibility settings and reduced motion.
-- Compare a historical failure with the latest one. Keep the user's draft when
-  continuing or changing models.
+- Compare a historical failure with the latest one. Check the active account
+  after switching and keep the user's draft when continuing or changing models.
 - Copy a reply with a Markdown link. Compare it with copying, quoting or forking
   a selection. On iOS check what `Share text…` and a share link include. Check
   focus on return from Find, Resources, and reply actions.

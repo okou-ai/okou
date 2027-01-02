@@ -40,13 +40,14 @@ struct AssistantFailureState: Equatable {
   ) -> Self {
     let models = models ?? selection?.presentation
     let chosen = models?.selection ?? ChatModelSelection()
-    let route = models?.configuration?.row(for: chosen)?.providerType
+    let route = models?.configuration?.row(for: chosen)?.subscriptionType
     let framework: ChatFailure.Framework? =
-      switch route.flatMap(PersonalSubscriptionType.init(rawValue:)) {
+      switch route {
       case .codex: .codex
       case .claude: .claude
       case .antigravity where failure.reason == KnownRunFailureReason.usageLimit.rawValue:
         .antigravity
+      case .grok where failure.reason == KnownRunFailureReason.usageLimit.rawValue: .grok
       default: nil
       }
     let recovery = failure.recovery(personalFramework: current ? framework : nil)
@@ -54,31 +55,28 @@ struct AssistantFailureState: Equatable {
     let readsAccount =
       current && recovery.kind == .usage && framework != nil
       && framework == recovery.framework
-    let account =
+    // Run failures carry no account ID. This is the account for an explicit retry.
+    let active =
       readsAccount
       ? accounts?.first {
-        $0.type == route && $0.isActive != false && !$0.needsReconnect
+        $0.type == route?.rawValue && $0.isActive != false
       }
       : nil
-    var windows: [(ChatFailure.Window, PersonalSubscription.Window?)] = []
-    if let account {
-      switch recovery.window {
-      case .fiveHour: windows = [(.fiveHour, account.subscriptionUsage?.fiveHour)]
-      case .weekly: windows = [(.weekly, account.subscriptionUsage?.weekly)]
-      case .unknown:
-        windows = [
-          (.fiveHour, account.subscriptionUsage?.fiveHour),
-          (.weekly, account.subscriptionUsage?.weekly)
-        ]
-        .filter { $0.1?.remainingPercent == 0 || ($0.1?.usedPercent ?? 0) >= 100 }
-      default: break
-      }
+    let account = active?.needsReconnect == false ? active : nil
+    let usage = account?.subscriptionUsage
+    let windows: [(String, PersonalSubscription.Window?)]
+    switch recovery.window {
+    case .fiveHour: windows = [("5h", usage?.fiveHour)]
+    case .weekly: windows = [("Week", usage?.weekly)]
+    case .unknown:
+      windows = [("5h", usage?.fiveHour), ("Week", usage?.weekly), ("Month", usage?.monthly)]
+        .filter { $0.1?.remaining == 0 }
+    default: windows = []
     }
-    let details = windows.compactMap { window, usage -> String? in
-      guard let date = usage?.resetAt else { return nil }
+    let details = windows.compactMap { label, window -> String? in
+      guard let date = window?.resetAt, date > .now else { return nil }
       let time = date.formatted(date: .abbreviated, time: .shortened)
-      return windows.count > 1
-        ? "\(window == .fiveHour ? "5h" : "Week") resets \(time)" : "Resets \(time)"
+      return windows.count > 1 ? "\(label) resets \(time)" : "Resets \(time)"
     }
     let resets = account?.subscriptionResetCredits ?? 0
     let resetAllowed = recovery.framework == .codex && !recovery.modelScoped && resets > 0
@@ -90,8 +88,8 @@ struct AssistantFailureState: Equatable {
       canSend: selection.map {
         (connectors ?? $0.connectors.status).canSend && models?.allowsSending == true
       } ?? true,
-      accountLabel: account?.accountEmail ?? account?.workspaceName,
-      disconnected: readsAccount && accounts != nil && account == nil,
+      accountLabel: active?.accountEmail ?? active?.accountLabel ?? active?.workspaceName,
+      disconnected: readsAccount && accounts != nil && active == nil,
       resetDetails: details.isEmpty ? recovery.resetLabel.map { ["Resets \($0)"] } ?? [] : details,
       resetAccountID: resetAllowed ? account?.id : nil, resetsRemaining: resets,
       accountError: readsAccount && accounts == nil ? accountsError : nil)

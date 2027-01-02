@@ -1225,6 +1225,7 @@
     "close": "Chiudi il browser cloud",
     "documentTitle": "Browser cloud",
     "notFound": "Browser non trovato",
+    "notFoundDescription": "Questa chat potrebbe essere stata eliminata oppure non hai accesso. Controlla il link o torna alla chat e riapri il browser.",
     "open": "Apri il browser {{name}}",
     "openAction": "Aperto",
     "panel": {
@@ -4575,6 +4576,47 @@
       "uploadFailed": "Impossibile caricare la tabella. Riprova.",
       "viewMode": "Vista tabella"
     }
+  },
+  "mcpConnect": {
+    "addToChatGpt": "Aggiungi a ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "Incolla il prompt di configurazione in Antigravity. Collega Okou MCP e ti guida nell’accesso.",
+        "tab": "Antigravity",
+        "title": "Aggiungi Okou ad Antigravity"
+      },
+      "chatgpt": {
+        "description": "Apre il plugin ufficiale di Okou in ChatGPT. Accedi con il tuo account Okou per autorizzare l’accesso.",
+        "tab": "ChatGPT",
+        "title": "Aggiungi Okou a ChatGPT"
+      },
+      "claude": {
+        "description": "Incolla il prompt di configurazione in Claude Code o Claude. Aggiunge Okou MCP e ti guida nell’accesso.",
+        "tab": "Claude",
+        "title": "Aggiungi Okou a Claude"
+      },
+      "codex": {
+        "description": "Incolla il prompt di configurazione in Codex. Aggiunge Okou MCP e ti guida nell’accesso.",
+        "tab": "Codex",
+        "title": "Aggiungi Okou a Codex"
+      },
+      "other": {
+        "description": "Incolla il prompt di configurazione in Cursor o in qualsiasi agente MCP. Configura https://okou.ai/mcp per te.",
+        "tab": "Altri agenti",
+        "title": "Aggiungi Okou a qualsiasi agente IA"
+      }
+    },
+    "clientsLabel": "Agenti IA",
+    "copied": "Copiato",
+    "copyError": "Impossibile copiare negli appunti.",
+    "copyPrompt": "Copia prompt di configurazione",
+    "copyUrl": "Copia URL MCP",
+    "description": "Usa un solo URL MCP per accedere ai tuoi computer, agli agenti locali, a oltre 6.000 app e a Okou Cloud.",
+    "readDocs": "Leggi la documentazione",
+    "title": "Collega qualsiasi agente IA",
+    "trigger": "MCP",
+    "triggerAriaLabel": "Collega MCP",
+    "videoLabel": "Video dimostrativo di Okou MCP"
   },
   "myOkou": {
     "conflict": "Le istruzioni salvate sono state modificate altrove. La bozza è conservata. Rivedila o copiala prima di ricaricare le istruzioni salvate.",

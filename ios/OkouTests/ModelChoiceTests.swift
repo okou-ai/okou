@@ -55,6 +55,43 @@ final class ModelChoiceTests: XCTestCase {
     XCTAssertEqual(picker.effectiveEffort, "low")
   }
 
+  func testGrokSelectionTracksCatalogAccessAfterAccountChanges() async throws {
+    let availability = Mutex("available")
+    let http = ChatHTTPFixture.api { request in
+      guard request.url?.path == "/api/v2/models" else {
+        return try ModelHTTPFixtures.response(request)
+      }
+      let state = availability.withLock { $0 }
+      if state == "removed" { return userModelsResponse() }
+      return userModelsResponse(subscriptions: [
+        .init(model: "grok-4.7", providerType: "grok", availability: state)
+      ])
+    }
+    let models = ChatModelStore(client: http.client, didFail: { XCTFail("\($0)") })
+    let picker = ChatModelSelectionStore(models: models)
+    defer {
+      picker.close()
+      models.close()
+    }
+    await picker.open()
+    let draft = picker.selection.choosing(model: "grok-4.7")
+    let changed = await picker.apply(draft)
+    XCTAssertTrue(changed)
+    XCTAssertTrue(picker.presentation.allowsSending)
+    XCTAssertTrue(picker.canSaveForFutureChats)
+    XCTAssertEqual(picker.captureNewChatSelection().model, "grok-4.7")
+    for state in ["reconnect_required", "plan_restricted", "removed"] {
+      availability.withLock { $0 = state }
+      await models.refresh([.runModels])
+      XCTAssertFalse(picker.presentation.allowsSending, state)
+      XCTAssertFalse(picker.canSaveForFutureChats, state)
+    }
+    picker.resetNewChat()
+    let accepted = await picker.apply(draft)
+    XCTAssertFalse(accepted)
+    XCTAssertNil(picker.selection.model)
+  }
+
   func testExistingChatRestoresItsOwnEffortWithoutChangingFutureDefaults() async {
     let picker = await picker(ModelHTTPFixtures.threadID)
     XCTAssertTrue(picker.hasLoaded)

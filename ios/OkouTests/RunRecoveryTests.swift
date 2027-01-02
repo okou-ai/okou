@@ -132,11 +132,51 @@ final class RunRecoveryTests: XCTestCase {
     let service = FailureRecoveryFixture(reason: "usage_limit")
     let session = await service.open()
     defer { session.close() }
-    service.state.value.withLock { $0.accounts = #"{"subscriptions":[]}"# }
+    service.state.value.withLock { $0.accounts = #"{"modelProviders":[]}"# }
     await session.chat.recoverFailure(id, resetUsage: true)
     XCTAssertTrue(service.state.value.withLock { $0.resetKeys.isEmpty })
     XCTAssertTrue(try service.sent().isEmpty)
     XCTAssertEqual(session.chat.history?.latestFailureID, id)
+  }
+
+  func testGrokLimitShowsTheActiveRetryAccountAndNeverOffersACodexReset() async throws {
+    let service = FailureRecoveryFixture(reason: "usage_limit")
+    service.state.value.withLock {
+      $0.model = "grok-4.7"
+      $0.userModels =
+        userModelsResponse(subscriptions: [
+          .init(model: "grok-4.7", providerType: "grok")
+        ]).body
+      $0.accounts = """
+        {"modelProviders":[
+          {"id":"\(ModelHTTPFixtures.accountID)","type":"grok","accountLabel":"work",
+           "isActive":true,"needsReconnect":false,"subscriptionUsageCachedAt":"2027-01-02T01:00:00Z",
+           "subscriptionUsage":{"weekly":null,"fiveHour":null,
+            "monthly":{"remainingPercent":0,"resetAt":"2099-03-01T12:00:00Z"}}}]}
+        """
+    }
+    let session = await service.open()
+    defer { session.close() }
+    let failure = try XCTUnwrap(session.chat.messages.last?.failure)
+    let review = await session.chat.readFailureState(failure)
+    XCTAssertEqual(review.accountLabel, "work")
+    XCTAssertEqual(review.resetDetails.count, 1)
+    XCTAssertTrue(review.showsModelPicker)
+    XCTAssertNil(review.resetAccountID)
+    service.state.value.withLock {
+      $0.accounts = """
+        {"modelProviders":[{"id":"\(ModelHTTPFixtures.threadID)","type":"grok",
+          "isActive":true,"accountLabel":"home","needsReconnect":false}]}
+        """
+    }
+    await session.chat.refreshFailureAccounts()
+    let switched = await session.chat.readFailureState(failure)
+    XCTAssertEqual(switched.accountLabel, "home")
+    XCTAssertTrue(switched.resetDetails.isEmpty)
+    await session.chat.recoverFailure(id, resetUsage: true)
+    XCTAssertTrue(service.state.value.withLock { $0.resetKeys.isEmpty && $0.sends.isEmpty })
+    await session.chat.recoverFailure(id)
+    XCTAssertEqual(try service.sent().map(\.prompt), ["continue"])
   }
 
   func testRecoveryShowsTheUpdatedWorkspaceCreditBalanceWithoutSendingAnotherPrompt() async throws {

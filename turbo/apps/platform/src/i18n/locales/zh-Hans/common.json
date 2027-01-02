@@ -1219,6 +1219,7 @@
     "close": "关闭云端浏览器",
     "documentTitle": "云端浏览器",
     "notFound": "未找到浏览器",
+    "notFoundDescription": "这个对话可能已被删除，也可能是你没有查看权限。请检查链接，或回到对话里重新打开。",
     "open": "打开 {{name}} 浏览器",
     "openAction": "打开",
     "panel": {
@@ -4514,6 +4515,47 @@
       "uploadFailed": "表格上传失败，请重试。",
       "viewMode": "表格视图"
     }
+  },
+  "mcpConnect": {
+    "addToChatGpt": "添加到 ChatGPT",
+    "clients": {
+      "antigravity": {
+        "description": "将安装提示词粘贴到 Antigravity，它会自动配置 Okou MCP 并引导你完成登录授权。",
+        "tab": "Antigravity",
+        "title": "将 Okou 添加到 Antigravity"
+      },
+      "chatgpt": {
+        "description": "打开 ChatGPT 官方 Okou 插件页，使用 Okou 账号登录并授权即可连接。",
+        "tab": "ChatGPT",
+        "title": "将 Okou 添加到 ChatGPT"
+      },
+      "claude": {
+        "description": "将安装提示词粘贴到 Claude Code 或 Claude，它会自动添加 Okou MCP 并引导你完成登录授权。",
+        "tab": "Claude",
+        "title": "将 Okou 添加到 Claude"
+      },
+      "codex": {
+        "description": "将安装提示词粘贴到 Codex，它会自动添加 Okou MCP 并引导你完成登录授权。",
+        "tab": "Codex",
+        "title": "将 Okou 添加到 Codex"
+      },
+      "other": {
+        "description": "将安装提示词粘贴到 Cursor 或任意 MCP Agent，它会自动为你配置 https://okou.ai/mcp。",
+        "tab": "其他 Agent",
+        "title": "将 Okou 添加到任意 AI Agent"
+      }
+    },
+    "clientsLabel": "AI Agent 列表",
+    "copied": "已复制",
+    "copyError": "无法复制到剪贴板。",
+    "copyPrompt": "复制安装提示词",
+    "copyUrl": "复制 MCP 链接",
+    "description": "通过一个 MCP 地址连接你的电脑、本地 Agent、6,000+ 应用与 Okou 云端。",
+    "readDocs": "查看文档",
+    "title": "连接任意 AI Agent",
+    "trigger": "MCP",
+    "triggerAriaLabel": "连接 MCP",
+    "videoLabel": "Okou MCP 演示视频"
   },
   "myOkou": {
     "conflict": "指令已在其他地方更新。本地草稿已保留，请先查看或复制，再重新加载已保存的内容。",

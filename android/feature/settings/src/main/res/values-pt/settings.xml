@@ -46,7 +46,7 @@
     <string name="settings_account_open">Abrir %1$s</string>
     <string name="settings_account_restart">Reiniciar login</string>
     <string name="settings_account_starting">Preparando o login…</string>
-    <string name="settings_account_device_help">Copie este código, abra o ChatGPT e insira o código para fazer login. Volte aqui após autorizar o acesso.</string>
+    <string name="settings_account_device_help">Copie este código, abra o %1$s e insira o código para fazer login. Volte aqui após autorizar o acesso.</string>
     <string name="settings_account_claude_help">Faça login no Claude e autorize o acesso. Copie o código de autorização e cole aqui.</string>
     <string name="settings_account_google_help">Faça login no Google. Copie o endereço completo da última página e cole aqui, mesmo que a página não carregue.</string>
     <string name="settings_account_code">Código de autorização</string>
@@ -74,6 +74,7 @@
     <string name="settings_minute_quota">Limite de %1$d minutos</string>
     <string name="settings_day_quota">Limite de %1$d dias</string>
     <string name="settings_weekly_quota">Limite semanal</string>
+    <string name="settings_monthly_quota">Limite mensal</string>
     <string name="settings_model_weekly_quota">Limite semanal de %1$s</string>
     <string name="settings_quota_unavailable">Uso indisponível</string>
     <string name="settings_quota_remaining">%1$s restante</string>

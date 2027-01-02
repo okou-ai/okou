@@ -56,6 +56,7 @@ public struct DesktopSessionState: Sendable {
   public var developerToolsAvailable: Bool { enabledFeatures.contains("_debug") }
   public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
   public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
+  public var approvalPopupAvailable: Bool { enabledFeatures.contains("desktopApprovalPopup") }
 
   public enum Destination: Equatable, Sendable {
     case connecting, signIn, workspace, retry, status, chat
@@ -132,6 +133,18 @@ public final class DesktopSessionCoordinator {
   /// A helper event can arrive before Clerk's observation callback.
   public func validateChatSession(_ owner: DesktopSessionIdentity) -> Bool {
     guard !paused, !stopped, state.webChatIdentity == owner else { return false }
+    let snapshot = source.snapshot
+    guard snapshot.active, snapshot.identity == owner else {
+      receiveSnapshot()
+      return false
+    }
+    return true
+  }
+
+  public func validateApprovalSession(_ owner: DesktopSessionIdentity) -> Bool {
+    guard !paused, !stopped, state.canAuthenticateHost, state.approvalPopupAvailable,
+      state.identity == owner
+    else { return false }
     let snapshot = source.snapshot
     guard snapshot.active, snapshot.identity == owner else {
       receiveSnapshot()

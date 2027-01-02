@@ -64,6 +64,7 @@ export const chatActionRequests = pgTable(
         t.createdAt,
       ),
       index("chat_action_requests_thread_idx").on(t.chatThreadId),
+      index("chat_action_requests_created_at_idx").on(t.createdAt),
       check(
         "action_shape",
         sql`${t.actionType} <> '' AND ${t.schemaVersion} > 0 AND jsonb_typeof(${t.arguments})='object' AND jsonb_typeof(${t.dialog})='object'`,

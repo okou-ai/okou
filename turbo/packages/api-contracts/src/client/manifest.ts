@@ -555,6 +555,10 @@ export const clientDescriptorManifest = [
     contracts: ["modelCatalogContract"],
   },
   {
+    module: "model-controls",
+    contracts: ["modelControlsContract"],
+  },
+  {
     module: "models",
     contracts: ["modelsV2Contract"],
   },

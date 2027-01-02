@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.mockwebserver.*
@@ -165,6 +166,26 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         await("2,400")
         text("Open Credit balance").clickAndExpect { await("Credit balance") }
         clickBackAndExpect { assertDisplayed("Out of Okou credits") }
+    }
+
+    @Test
+    fun recoveryOpensSubscriptionsWithoutRestartingThePendingSwitchRead() {
+        val switches = LatchGate()
+        val reads = AtomicInteger()
+        app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+            reads.incrementAndGet()
+            switches.hold(10)
+            """{"enabled":["_grokSubscription"]}""".toJsonResponse()
+        }
+        releaseLatches(switches.release) {
+            openRecoveryFailure("reconnect_required")
+            waitMainIdle("Chat requested feature switches") { switches.started.count == 0L }
+            awaitClick("Open Subscriptions")
+            await("work@example.com")
+            assertMissing("Grok")
+            switches.release.signalAndAwait { await("Grok") }
+            assertEquals(1, reads.get())
+        }
     }
 
     @Test

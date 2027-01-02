@@ -45,6 +45,7 @@ sudo "$BIN_DIR/runner" exec --sandbox "$SANDBOX_ID" -- sh -c '
   cmake --version \
   psql --version \
   redis-server --version \
+  grok --version \
   || fail "runtime inventory probe"
 echo "PASS: runtime inventory"
 
@@ -56,6 +57,7 @@ declare -A EXPECTED_ENV=(
   [LANG]="C.UTF-8"
   [NPM_CONFIG_UPDATE_NOTIFIER]="false"
   [AGY_CLI_DISABLE_AUTO_UPDATE]="true"
+  [GROK_DISABLE_AUTOUPDATER]="1"
   [NODE_EXTRA_CA_CERTS]="/usr/local/share/ca-certificates/vm0-proxy-ca.crt"
   [AGENT_BROWSER_USE_SYSTEM_CA]="1"
   [SSL_CERT_FILE]="/etc/ssl/certs/ca-certificates.crt"

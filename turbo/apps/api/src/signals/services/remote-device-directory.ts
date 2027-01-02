@@ -52,6 +52,32 @@ import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
 
+export interface RemoteDeviceBrowserViewers {
+  readonly desktop: boolean;
+  readonly terminal: boolean;
+}
+
+export interface RemoteDirectoryDeviceEntry {
+  readonly device: RemoteDirectoryDevice;
+  readonly viewers: RemoteDeviceBrowserViewers;
+}
+
+function browserViewerCapabilities(
+  capabilities: readonly string[],
+  hostKind: ComputerUseHostKind,
+): RemoteDeviceBrowserViewers {
+  if (
+    hostKind === "android" ||
+    !supportsV3ServiceSessions(capabilities, hostKind)
+  ) {
+    return { desktop: false, terminal: false };
+  }
+  return {
+    desktop: capabilities.includes(NODE_SCREEN_CAPABILITY),
+    terminal: capabilities.includes(NODE_TERMINAL_CAPABILITY),
+  };
+}
+
 export function remoteDeviceView(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
@@ -135,7 +161,7 @@ const sharedDevices$ = command(
     dialer: boolean,
   ) => {
     const db = get(db$);
-    const devices: RemoteDirectoryDevice[] = [];
+    const devices: RemoteDirectoryDeviceEntry[] = [];
     const shared = await db
       .select({
         id: computerUseHosts.id,
@@ -181,35 +207,38 @@ const sharedDevices$ = command(
           ? await set(inspection$, host.host, signal)
           : {};
         devices.push({
-          ...status,
-          id: host.id,
-          displayName: host.displayName,
-          sharedWithMe: true,
-          lastAccessedAt: host.lastAccessedAt?.toISOString(),
-          ...sessionFeatures(host.capabilities, "standalone"),
-          ...(!agentGuard
-            ? softwareFields(host.appVersion, "standalone", false)
-            : {}),
-          ...(!agentGuard ? browserFeatures(host.capabilities) : {}),
-          managed: true,
-          services,
-          accessAllowed: services.some((policy) => {
-            return policy.action === "allow";
-          }),
-          accessExpiresAt: null,
-          connections: [
-            {
-              id: host.id,
-              displayName: host.displayName,
-              kind: "standalone",
-              lastSeenAt: host.lastSeenAt.toISOString(),
-              supportsRemoteDesktop:
-                !agentGuard &&
-                supportsTunnelV3(host.capabilities) &&
-                host.capabilities.includes(NODE_SCREEN_CAPABILITY),
-              ...terminalFeatures(host.capabilities, agentGuard, dialer),
-            },
-          ],
+          device: {
+            ...status,
+            id: host.id,
+            displayName: host.displayName,
+            sharedWithMe: true,
+            lastAccessedAt: host.lastAccessedAt?.toISOString(),
+            ...sessionFeatures(host.capabilities, "standalone"),
+            ...(!agentGuard
+              ? softwareFields(host.appVersion, "standalone", false)
+              : {}),
+            ...(!agentGuard ? browserFeatures(host.capabilities) : {}),
+            managed: true,
+            services,
+            accessAllowed: services.some((policy) => {
+              return policy.action === "allow";
+            }),
+            accessExpiresAt: null,
+            connections: [
+              {
+                id: host.id,
+                displayName: host.displayName,
+                kind: "standalone",
+                lastSeenAt: host.lastSeenAt.toISOString(),
+                supportsRemoteDesktop:
+                  !agentGuard &&
+                  supportsTunnelV3(host.capabilities) &&
+                  host.capabilities.includes(NODE_SCREEN_CAPABILITY),
+                ...terminalFeatures(host.capabilities, agentGuard, dialer),
+              },
+            ],
+          },
+          viewers: browserViewerCapabilities(host.capabilities, "standalone"),
         });
       }
     }
@@ -476,18 +505,21 @@ export const readSharedDeviceDirectory$ = command(
     owner: RemoteDeviceOwner,
     signal: AbortSignal,
   ): Promise<RemoteDirectoryDevice[]> => {
-    const devices = await set(sharedDevices$, owner, undefined, signal, false);
+    const entries = await set(sharedDevices$, owner, undefined, signal, false);
     signal.throwIfAborted();
-    return devices.sort((a, b) => {
-      return (
-        a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
-      );
-    });
+    return entries
+      .map((entry) => {
+        return entry.device;
+      })
+      .sort((a, b) => {
+        return (
+          a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+        );
+      });
   },
 );
 
-// Keep the installed clients' directory envelope until their compatibility floors advance.
-export const readRemoteDeviceDirectory$ = command(
+export const readRemoteDeviceDirectoryEntries$ = command(
   async (
     { get, set },
     owner: RemoteDeviceOwner,
@@ -504,12 +536,12 @@ export const readRemoteDeviceDirectory$ = command(
       readonly liveOnly?: boolean;
       readonly includeShared?: boolean;
     },
-  ): Promise<RemoteDirectoryDevice[]> => {
+  ): Promise<RemoteDirectoryDeviceEntry[]> => {
     const liveOnly = options?.liveOnly === true;
     const includeShared = options?.includeShared !== false;
     const { active: agentGuard, inspect } = agent ?? {};
     const db = get(db$);
-    const devices: RemoteDirectoryDevice[] = [];
+    const devices: RemoteDirectoryDeviceEntry[] = [];
     signal.throwIfAborted();
     const ownedShares = await db
       .select({ share: remoteShares })
@@ -565,11 +597,15 @@ export const readRemoteDeviceDirectory$ = command(
       if (lastAccessedAt) {
         device.lastAccessedAt = lastAccessedAt.toISOString();
       }
+      const viewers = browserViewerCapabilities(row.capabilities, row.hostKind);
       // Each availability check revalidates host authority through the database.
       if (requested && host) {
-        devices.push({ ...device, ...(await set(inspection$, host, signal)) });
+        devices.push({
+          device: { ...device, ...(await set(inspection$, host, signal)) },
+          viewers,
+        });
       } else {
-        devices.push(device);
+        devices.push({ device, viewers });
       }
     }
     if (includeShared) {
@@ -586,8 +622,42 @@ export const readRemoteDeviceDirectory$ = command(
     }
     return devices.sort((a, b) => {
       return (
-        a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+        a.device.displayName.localeCompare(b.device.displayName) ||
+        a.device.id.localeCompare(b.device.id)
       );
+    });
+  },
+);
+
+// Keep the installed clients' directory envelope until their compatibility floors advance.
+export const readRemoteDeviceDirectory$ = command(
+  async (
+    { set },
+    owner: RemoteDeviceOwner,
+    agent:
+      | {
+          active: SQL;
+          inspect?: string;
+          includeSoftware: boolean;
+          dialer?: boolean;
+        }
+      | undefined,
+    signal: AbortSignal,
+    options?: {
+      readonly liveOnly?: boolean;
+      readonly includeShared?: boolean;
+    },
+  ): Promise<RemoteDirectoryDevice[]> => {
+    const entries = await set(
+      readRemoteDeviceDirectoryEntries$,
+      owner,
+      agent,
+      signal,
+      options,
+    );
+    signal.throwIfAborted();
+    return entries.map((entry) => {
+      return entry.device;
     });
   },
 );

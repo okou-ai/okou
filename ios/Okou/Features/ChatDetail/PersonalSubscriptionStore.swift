@@ -36,6 +36,7 @@ final class PersonalSubscriptionStore {
   static let idleMutation = Computed { _ in Mutation.idle }
   let resources: PersonalSubscriptionResources
   let authorization: PersonalSubscriptionAuthorization
+  let connectionOptions: Computed<[PersonalSubscriptionType]>
   var stateStore: CCState.Store { resources.store }
   private let service: PersonalSubscriptionService
   private let didFail: @MainActor (Error) -> Void
@@ -52,7 +53,8 @@ final class PersonalSubscriptionStore {
   private var closed = false
 
   init(
-    client: APIClient, stateStore: CCState.Store = CCState.Store(),
+    client: APIClient, stateStore: CCState.Store,
+    features: Computed<WorkspaceFeatureSwitches.Confirmed>,
     authNow: @escaping @Sendable () -> Date = { Date() },
     authSleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
@@ -60,6 +62,10 @@ final class PersonalSubscriptionStore {
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     service = PersonalSubscriptionService(client: client)
+    connectionOptions = Computed { get in
+      guard let switches = try get(features).switches else { return [] }
+      return PersonalSubscriptionType.connectionOptions(for: switches)
+    }
     resources = PersonalSubscriptionResources(
       store: stateStore, service: service, now: authNow, didFail: didFail)
     authorization = PersonalSubscriptionAuthorization(
@@ -67,6 +73,15 @@ final class PersonalSubscriptionStore {
     self.didFail = didFail
     let mutationState = mutationState
     mutationValue = Computed { try $0(mutationState) }
+    authorization.didInterruptCompletion = { [weak self] in
+      guard let self, !closed else { return }
+      // Refresh the shared read without acknowledging another account action.
+      do {
+        try resources.invalidate()
+        _ = try stateStore.get(resources.value)
+      } catch { didFail(error) }
+      await didMutate?()
+    }
     authorization.didComplete = { [weak self] in
       guard let self, !closed else { return }
       do { try await refreshAfterMutation() } catch is CancellationError {} catch {

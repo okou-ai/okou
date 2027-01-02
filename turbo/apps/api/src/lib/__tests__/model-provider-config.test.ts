@@ -31,7 +31,7 @@ describe("model provider backend configuration", () => {
     ["claude-code-oauth-token", "claude-code", true],
     ["codex-oauth-token", "codex", true],
     ["antigravity", "antigravity", true],
-    ["grok", "grok", false],
+    ["grok", "grok", true],
   ] as const)("checks %s against its own Runner CLI", (type, cli, runnable) => {
     expect(MODEL_PROVIDER_TYPES[type].framework).toBe(cli);
     expect(isRuntimeModelProviderType(type)).toBe(runnable);
@@ -176,7 +176,11 @@ describe("firewall base URL scoped to /v1/messages (#9560)", () => {
     for (const type of Object.keys(
       MODEL_PROVIDER_FIREWALL_CONFIGS,
     ) as (keyof typeof MODEL_PROVIDER_FIREWALL_CONFIGS)[]) {
-      if (type === "antigravity" || getSecretNameForType(type) === undefined) {
+      if (
+        type === "antigravity" ||
+        type === "grok" ||
+        getSecretNameForType(type) === undefined
+      ) {
         continue;
       }
 
@@ -204,6 +208,11 @@ describe("model provider firewall placeholders", () => {
       MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
     ],
     [
+      "grok",
+      "GROK_ACCESS_TOKEN",
+      MODEL_PROVIDER_ENV_PLACEHOLDERS.GROK_ACCESS_TOKEN,
+    ],
+    [
       "openrouter-codex",
       "OPENROUTER_API_KEY",
       MODEL_PROVIDER_ENV_PLACEHOLDERS.OPENAI_API_KEY,
@@ -223,7 +232,11 @@ describe("model provider firewall placeholders", () => {
       MODEL_PROVIDER_FIREWALL_CONFIGS,
     ) as (keyof typeof MODEL_PROVIDER_FIREWALL_CONFIGS)[]) {
       const secretName = getSecretNameForType(type);
-      if (type === "antigravity" || secretName === undefined) {
+      if (
+        type === "antigravity" ||
+        type === "grok" ||
+        secretName === undefined
+      ) {
         continue;
       }
       expect(MODEL_PROVIDER_FIREWALL_CONFIGS[type].placeholders).toHaveProperty(
@@ -398,6 +411,57 @@ describe("codex-oauth-token codex provider", () => {
       CHATGPT_REFRESH_TOKEN:
         MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_REFRESH_TOKEN,
     });
+  });
+});
+
+describe("Grok Build subscription firewall", () => {
+  const config = MODEL_PROVIDER_FIREWALL_CONFIGS.grok;
+  const projected = projectRunnerRuntimeFirewall(config);
+  const base = "https://cli-chat-proxy.grok.com";
+
+  function decide(method: string, url: string) {
+    return matchFirewallRequestDecision([projected], method, url, {
+      [projected.name]: {
+        allow: ["grok:api"],
+        ask: [],
+        deny: [],
+        unknownPolicy: config.defaultPolicies.unknownPolicy,
+      },
+    });
+  }
+
+  it.each([
+    ["GET", "/v1/user"],
+    ["GET", "/v1/settings"],
+    ["GET", "/v1/models"],
+    ["GET", "/v1/billing"],
+    ["POST", "/v1/chat/completions"],
+    ["POST", "/v1/responses"],
+  ])("injects only the access token for %s %s", (method, path) => {
+    expect(decide(method, base + path)).toMatchObject({
+      kind: "allow",
+      permission: "grok:api",
+      base,
+    });
+    expect(
+      projected.apis.find((api) => {
+        return api.base === base;
+      })?.auth.headers,
+    ).toStrictEqual({
+      Authorization: `Bearer \${{ secrets.GROK_ACCESS_TOKEN }}`,
+    });
+  });
+
+  it.each([
+    ["POST", base + "/v1/user"],
+    ["GET", base + "/v1/chat/completions"],
+    ["POST", base + "/v1/responses/other"],
+    ["GET", base + "/v1/bundle/archive"],
+    ["POST", base + "/v1/telemetry"],
+    ["POST", "https://auth.x.ai/oauth/token"],
+    ["POST", "https://api.x.ai/v1/chat/completions"],
+  ])("blocks %s %s", (method, url) => {
+    expect(decide(method, url)).toMatchObject({ kind: "block" });
   });
 });
 

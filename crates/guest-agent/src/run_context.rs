@@ -55,7 +55,9 @@ impl GuestRuntime {
                 );
             }
         }
-        let config = GuestConfig::from_raw(raw)?;
+        let mut config = GuestConfig::from_raw(raw)?;
+        crate::cli::grok::prepare(&mut config.user_env, paths.runtime_dir())
+            .map_err(|error| format!("prepare Grok CLI: {error}"))?;
         guest_telemetry::telemetry::set_sandbox_ops_log_file_with_startup_path(
             paths.sandbox_ops_file(),
             config.sandbox_startup_path,

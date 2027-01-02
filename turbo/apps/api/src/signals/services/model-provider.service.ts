@@ -85,6 +85,7 @@ export function prepareSubscriptionModelEnvironment(
   if (
     source.identity.kind !== "member" ||
     !isRuntimeSubscriptionProviderType(type) ||
+    (type === "grok" && !source.identity.externalAccountId) ||
     !modelCredentialsAreUsable(source, type)
   ) {
     return null;

@@ -54,12 +54,13 @@ public struct UserModelsResponse: Decodable, Sendable {
 
     public var selectedModel: String? { ChatModelSelection.normalized(id) }
     public var effectiveAvailability: String { availability ?? "available" }
-    public var providerType: String {
+    public var subscriptionType: PersonalSubscriptionType? {
       switch provider {
-      case "claude": "claude-code-oauth-token"
-      case "codex": "codex-oauth-token"
-      case "antigravity": "antigravity"
-      default: "built-in"
+      case "claude": .claude
+      case "codex": .codex
+      case "antigravity": .antigravity
+      case "grok": .grok
+      default: nil
       }
     }
     public var isConfigurable: Bool {
@@ -69,7 +70,8 @@ public struct UserModelsResponse: Decodable, Sendable {
       isConfigurable || effectiveAvailability == "plan_restricted"
     }
     public func supportsServiceTier(_ tier: String) -> Bool {
-      selectedModel != nil && tier == "priority" && (tiers?.contains(tier) == true)
+      subscriptionType == .codex && selectedModel != nil && tier == "priority"
+        && tiers?.contains(tier) == true
     }
   }
 }
@@ -83,7 +85,9 @@ public struct ChatModelConfiguration: Sendable {
 
   public init(userModels: UserModelsResponse, switches: [String: Bool]) {
     self.preference = userModels.preference
-    self.models = userModels.models
+    self.models = userModels.models.filter {
+      ($0.provider == "built-in" || $0.subscriptionType != nil) && $0.hasUsableRoute()
+    }
     self.providerLabels = userModels.providerClis?.mapValues { "\($0.name) \($0.version)" } ?? [:]
     self.switches = switches
   }
@@ -121,7 +125,7 @@ public struct ChatModelConfiguration: Sendable {
   public var defaultSelection: ChatModelSelection {
     let raw = ChatModelSelection.normalized(preference.selectedModel)
     let model = raw.flatMap { id in
-      models.contains { $0.selectedModel == id && $0.hasUsableRoute() } ? id : nil
+      models.contains { $0.selectedModel == id } ? id : nil
     }
     let selection = ChatModelSelection(model: model, modelSettings: preference.modelSettings ?? [:])
     return ChatModelSelection(

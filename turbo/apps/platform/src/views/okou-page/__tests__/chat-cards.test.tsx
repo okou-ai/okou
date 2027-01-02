@@ -194,7 +194,7 @@ test("Escaped and heading-like labels remain literal across valid and mismatched
   );
   await githubCard();
   await waitFor(() => {
-    expect(screen.getAllByText("Unable to load this request.")).toHaveLength(2);
+    expect(screen.getAllByText("Expired")).toHaveLength(2);
   });
   expect(targets(ref)).toHaveLength(0);
   for (const label of [

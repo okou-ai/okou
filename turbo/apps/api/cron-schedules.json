@@ -10,6 +10,7 @@
   "/api/cron/cleanup-x-resource-reads": "0 * * * *",
   "/api/cron/monitor-chat-event-queue": "* * * * *",
   "/api/cron/chat-action-receipts": "* * * * *",
+  "/api/cron/cleanup-chat-actions": "0 * * * *",
   "/api/cron/project-chat-event-search": "* * * * *",
   "/api/cron/snapshot-chat-events": "*/10 * * * *",
   "/api/cron/retain-chat-events": "* * * * *",

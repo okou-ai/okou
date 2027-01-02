@@ -352,6 +352,16 @@ const view$ = computed((get) => {
   };
 });
 
+/** The open launcher has to choose a computer, and there is none to choose. */
+const noComputers$ = computed(async (get) => {
+  const { open, locked } = get(view$);
+  if (!open || locked) {
+    return false;
+  }
+  const devices = await get(ownedComputerCatalog$);
+  return devices.flatMap(catalogHosts).length === 0;
+});
+
 export const agentLauncher = Object.freeze({
   action$,
   show$,
@@ -448,6 +458,7 @@ export const agentLauncher = Object.freeze({
     }
   }),
   view$,
+  noComputers$,
   closeDirectory$: command(({ get, set }) => {
     const target = get(target$);
     if (!target || !("action$" in target)) {

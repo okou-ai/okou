@@ -73,7 +73,7 @@ public actor ChatCommands {
       )
     }
     let models: UserModelsResponse = try await client.request("/api/v2/models")
-    return resolveThreadModelSelection(userModels: models)
+    return try resolveThreadModelSelection(userModels: models)
   }
 
   public func validateAttachment(_ id: String) async throws {

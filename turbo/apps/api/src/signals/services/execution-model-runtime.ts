@@ -104,8 +104,9 @@ export function compileModelEnvironment({
         ANTHROPIC_MODEL: upstreamModel,
       };
     }
+    case "grok":
     case "antigravity": {
-      // Dispatch installs synthetic native login state for agy.
+      // Native login uses a placeholder. Only the host receives the grant.
       return {};
     }
     default: {

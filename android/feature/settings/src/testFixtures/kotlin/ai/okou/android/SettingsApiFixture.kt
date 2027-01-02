@@ -57,7 +57,7 @@ class SettingsApiFixture(val commands: MockApiCommands, private val usageThreadI
     @Volatile var activeGoogleAiAccount = primaryGoogleAiAccount
     @Volatile var googleAiLinked = false
     @Volatile var onlyGoogleAi = false
-    @Volatile var activationStatus = 200
+    @Volatile var activationStatus = 204
     @Volatile var activateBeforeError = false
     @Volatile var resetStatus = 200
     @Volatile var resetOutcome = "reset"
@@ -100,9 +100,9 @@ class SettingsApiFixture(val commands: MockApiCommands, private val usageThreadI
         commands.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
-                path == "/api/me/3rd-party-subscriptions" -> {
+                path == "/api/me/model-providers" -> {
                     accountReads.incrementAndGet()
-                    """{"subscriptions":${accounts()}}""".toJsonResponse()
+                    """{"modelProviders":${accounts()}}""".toJsonResponse()
                 }
                 path == "/api/feature-switches/enabled" -> {
                     featureSwitchReads.incrementAndGet()
@@ -152,15 +152,15 @@ class SettingsApiFixture(val commands: MockApiCommands, private val usageThreadI
                     if (featureWriteStatus != 200) failed(featureWriteStatus)
                     else """{"deleted":true}""".toJsonResponse()
                 }
-                path.endsWith("/activate") && request.method == "POST" -> {
+                path.endsWith("/active") && request.method == "PUT" -> {
                     val id = request.requestUrl!!.pathSegments[3]
                     check(request.body.readUtf8() == "{}")
                     activations += id
-                    if (activationStatus == 200 || activateBeforeError) {
+                    if (activationStatus == 204 || activateBeforeError) {
                         if (id in googleAiAccounts) activeGoogleAiAccount = id
                         else activeAccount = id
                     }
-                    if (activationStatus == 200) account(id).toString().toJsonResponse()
+                    if (activationStatus == 204) MockResponse().setResponseCode(204)
                     else failed(activationStatus)
                 }
                 path.endsWith("/subscription-reset") && request.method == "POST" -> {

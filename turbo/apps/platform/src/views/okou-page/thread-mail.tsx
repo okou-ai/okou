@@ -44,7 +44,6 @@ import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
-import { emptyMailImg } from "./platform-assets.ts";
 
 export function ThreadMailLink({
   thread,
@@ -308,7 +307,7 @@ function ThreadMailRows({ thread }: { readonly thread: MailOwner }) {
         <ThreadMailRowsSkeleton />
       ) : mails.state === "hasData" && mails.data.length === 0 ? (
         <ChatPanelEmptyState
-          image={emptyMailImg}
+          image="empty-mail"
           title={t(($) => {
             return $.chat.mail.manager.emptyTitle;
           })}

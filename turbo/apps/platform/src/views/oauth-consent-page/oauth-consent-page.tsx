@@ -80,18 +80,18 @@ export function OAuthConsentPage({
           <div
             className={
               request
-                ? "grid grid-cols-1 gap-y-5 min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,25.5rem)] min-[52rem]:grid-rows-[1fr_auto_auto_1fr] min-[52rem]:gap-x-10 min-[52rem]:gap-y-0 lg:gap-x-12"
+                ? "grid grid-cols-1 gap-y-5 min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,25.5rem)] min-[52rem]:grid-rows-[auto_1fr] min-[52rem]:gap-x-10 min-[52rem]:gap-y-0 lg:gap-x-12"
                 : undefined
             }
           >
             {request && <McpExamples request={request} />}
             <div
               className={cn(
-                "min-w-0 self-center",
+                "min-w-0 self-start",
                 request &&
                   surfaceVariants({
                     className:
-                      "order-1 overflow-hidden min-[52rem]:order-none min-[52rem]:col-start-2 min-[52rem]:row-span-4 min-[52rem]:row-start-1",
+                      "order-1 overflow-hidden min-[52rem]:order-none min-[52rem]:col-start-2 min-[52rem]:row-span-2 min-[52rem]:row-start-1",
                   }),
               )}
             >
@@ -112,7 +112,7 @@ export function OAuthConsentPage({
               )}
             </div>
             {request && (
-              <div className="order-3 flex min-w-0 justify-center min-[52rem]:order-none min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:justify-start min-[52rem]:pt-4">
+              <div className="order-3 flex min-w-0 justify-center min-[52rem]:order-none min-[52rem]:col-start-1 min-[52rem]:row-start-2 min-[52rem]:items-start min-[52rem]:justify-start min-[52rem]:pt-3">
                 <ContinueOnWeb />
               </div>
             )}

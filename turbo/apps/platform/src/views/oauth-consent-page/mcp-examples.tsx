@@ -161,7 +161,7 @@ export function McpExamples({
   const activeCopy = useExampleCopy(activeTab);
 
   return (
-    <aside className="group/showcase order-2 min-w-0 min-[52rem]:order-none min-[52rem]:col-start-1 min-[52rem]:row-start-2">
+    <aside className="group/showcase order-2 min-w-0 min-[52rem]:order-none min-[52rem]:col-start-1 min-[52rem]:row-start-1">
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
@@ -169,15 +169,14 @@ export function McpExamples({
             selectTab(value);
           }
         }}
-        className="@container flex min-w-0 flex-col gap-4"
+        className="@container flex min-w-0 flex-col gap-5"
       >
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-5">
           <h1 className="text-2xl leading-8 font-semibold tracking-tight text-balance text-foreground">
             {activeCopy.title}
           </h1>
           <TabsList
-            variant="plain"
-            className="inline-flex h-auto w-fit max-w-full flex-wrap justify-start gap-1.5 @max-sm:grid @max-sm:w-full @max-sm:grid-cols-2"
+            className="h-auto w-full flex-wrap @max-sm:grid @max-sm:grid-cols-2"
             aria-label={t(($) => {
               return $.auth.mcp.examples;
             })}
@@ -221,19 +220,19 @@ function ExampleTabTrigger({
   return (
     <TabsTrigger
       value={id}
-      className="relative h-auto min-h-9 min-w-0 overflow-hidden rounded-lg border border-transparent bg-gray-200/45 px-3.5 py-1.5 text-sm font-medium whitespace-normal text-muted-foreground hover:bg-gray-200/75 hover:text-foreground data-active:border-border/60 data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:bg-muted/40 dark:hover:bg-muted/70 dark:data-active:bg-card"
+      className="relative h-auto min-h-8 min-w-0 grow overflow-hidden px-1 sm:px-3"
     >
       {copy.tab}
       {isActive && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary/15"
+          className="pointer-events-none absolute inset-x-3 bottom-1 h-0.5"
         >
           <span
             key={`${id}-${autoPlay ? "auto" : "static"}`}
             onAnimationEnd={onAdvance}
             className={cn(
-              "block h-full w-full origin-left rounded-full bg-primary",
+              "block h-full w-full origin-left rounded-full bg-muted-foreground/40 rtl:origin-right",
               autoPlay &&
                 "motion-safe:animate-mcp-tab-progress group-hover/showcase:[animation-play-state:paused] group-focus-within/showcase:[animation-play-state:paused]",
             )}
@@ -256,7 +255,8 @@ function ExampleTabPanel({
   const copy = useExampleCopy(id);
   return (
     <TabsContent value={id} className="min-w-0">
-      <div className="flex min-w-0 flex-col gap-6 rounded-surface border border-border/60 bg-gray-200/55 p-5 @sm:p-6 dark:bg-muted/60">
+      {/* One card: what the task connects, then the words that start it. */}
+      <div className={surfaceVariants({ className: "min-w-0 p-2" })}>
         <McpIllustration
           client={client}
           logo={logo}
@@ -280,12 +280,7 @@ function ExamplePrompt({
   const stopAutoPlay = useSet(stopMcpExampleAutoPlay$);
 
   return (
-    <div
-      className={cn(
-        surfaceVariants(),
-        "flex min-w-0 flex-col gap-4 rounded-2xl p-5",
-      )}
-    >
+    <div className="flex min-w-0 flex-col gap-4 p-4 @sm:pt-5">
       <p className="text-base leading-relaxed font-normal text-foreground select-text">
         {prompt}
       </p>
@@ -311,7 +306,7 @@ function ExamplePrompt({
             return (
               <Button
                 ref={ref}
-                variant="secondary"
+                variant="neutral"
                 size="sm"
                 className="shrink-0 gap-1.5"
                 onClick={(event) => {
@@ -343,9 +338,9 @@ export function ContinueOnWeb() {
       <DialogTrigger
         render={
           <Button
-            variant="neutral"
+            variant="link"
             size="sm"
-            className="h-auto min-h-9 max-w-full px-3.5 text-sm font-medium whitespace-normal text-muted-foreground hover:text-foreground"
+            className="h-auto min-h-9 max-w-full px-0 whitespace-normal text-muted-foreground hover:text-foreground has-[>svg]:px-0"
           />
         }
       >

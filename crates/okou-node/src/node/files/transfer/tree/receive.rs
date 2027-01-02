@@ -1525,7 +1525,6 @@ struct ReceiveScratch {
     budget: ReuseBudget,
     decoder: block::Decoder,
     sig_encoder: delta::SignatureEncoder,
-    basis_cache: Vec<u8>,
     slabs: Vec<Vec<u8>>,
 }
 
@@ -1536,10 +1535,11 @@ fn take_slab(slabs: &mut Vec<Vec<u8>>) -> Vec<u8> {
 fn recycle_slab(slabs: &mut Vec<Vec<u8>>, slab: Option<Vec<u8>>) {
     // Keep initialized length intact so ensure_scratch_len avoids zero-filling
     // 8 MiB per batch; every consumer writes exact ranges before reading.
+    // Retain up to 3 slabs across windows (commit + receive + prefetched scan).
     if let Some(buf) = slab
         && buf.capacity() > 0
         && buf.capacity() <= block::MAX_BYTES as usize
-        && slabs.len() < 2
+        && slabs.len() < 3
     {
         slabs.push(buf);
     }
@@ -1621,12 +1621,7 @@ where
     Ok((prepared?, None, published))
 }
 
-async fn scan_packed_reuse_sigs(
-    io: &mut (impl AsyncRead + Unpin),
-    batch: &[CopyFile],
-    budget: ReuseBudget,
-    basis_cache: &mut Vec<u8>,
-) -> Result<PreparedReuseSigs, TransferError> {
+fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<(PathBuf, Stat, u64)>> {
     let mut specs = Vec::new();
     for file in batch {
         if file.reuse {
@@ -1636,8 +1631,50 @@ async fn scan_packed_reuse_sigs(
             specs.push((file.path.clone(), old, file.size));
         }
     }
+    Ok(specs)
+}
+
+fn is_packed_reuse(batch: &[CopyFile]) -> bool {
+    let size: u64 = batch.iter().map(|file| file.size).sum();
+    size <= super::MAX_BYTES && batch.iter().any(|file| file.reuse)
+}
+
+struct PrefetchReuseSigs {
+    handle: tokio::task::JoinHandle<files::Result<PreparedReuseSigs>>,
+    _stop: tokio_util::sync::DropGuard,
+}
+
+impl PrefetchReuseSigs {
+    fn spawn(batch: &[CopyFile], budget: ReuseBudget, basis_cache: Vec<u8>) -> files::Result<Self> {
+        let specs = collect_basis_specs(batch)?;
+        let cancelled = CancellationToken::new();
+        let stop = cancelled.clone().drop_guard();
+        let handle = tokio::task::spawn_blocking(move || {
+            native::check_active(&cancelled)?;
+            prepare_packed_reuse_sigs_sync(specs, budget, basis_cache, &cancelled)
+        });
+        Ok(Self {
+            handle,
+            _stop: stop,
+        })
+    }
+
+    async fn wait(self) -> Result<PreparedReuseSigs, TransferError> {
+        let Self { handle, _stop } = self;
+        let prepared = handle.await.map_err(io::Error::from)??;
+        Ok(prepared)
+    }
+}
+
+async fn scan_packed_reuse_sigs(
+    io: &mut (impl AsyncRead + Unpin),
+    batch: &[CopyFile],
+    budget: ReuseBudget,
+    basis_cache: Vec<u8>,
+) -> Result<PreparedReuseSigs, TransferError> {
+    let specs = collect_basis_specs(batch)?;
     stream::scan_while_connected(io, async {
-        prepare_packed_reuse_sigs(specs, budget, std::mem::take(basis_cache))
+        prepare_packed_reuse_sigs(specs, budget, basis_cache)
             .await
             .map_err(TransferError::from)
     })
@@ -1702,77 +1739,86 @@ fn likely_readable(path: &Path, old: &Stat, uid: nix::unistd::Uid) -> bool {
     )
 }
 
-async fn prepare_packed_reuse_sigs(
+fn prepare_packed_reuse_sigs_sync(
     basis_specs: Vec<(PathBuf, Stat, u64)>,
     budget: ReuseBudget,
     mut basis_cache: Vec<u8>,
+    cancelled: &CancellationToken,
+) -> files::Result<PreparedReuseSigs> {
+    // Plan whole files in traversal order before partitioning. A large
+    // basis can use spare space from a smaller neighbor on another worker.
+    let total_basis: u64 = basis_specs
+        .iter()
+        .map(|(_, old, _)| old.st_size as u64)
+        .sum();
+    // Only check readability if reserving space could displace a later file.
+    let check_uid = (total_basis > block::MAX_BYTES).then(nix::unistd::Uid::effective);
+    let mut used = 0;
+    let mut basis_ranges = Vec::with_capacity(basis_specs.len());
+    for (path, old, _) in &basis_specs {
+        native::check_active(cancelled)?;
+        let size = old.st_size as u64;
+        let range = if size > 0
+            && (size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1)
+            && size <= block::MAX_BYTES - used
+            && check_uid.is_none_or(|uid| likely_readable(path, old, uid))
+        {
+            let start = used;
+            used += size;
+            Some(start as usize..used as usize)
+        } else {
+            None
+        };
+        basis_ranges.push(range);
+    }
+    block::ensure_scratch_len(&mut basis_cache, used as usize);
+    let (workers, _lease) =
+        FD_POOL.reuse_workers(budget.cpu_workers(basis_specs.len(), total_basis));
+    let (sigs, raw_sigs) = if workers == 1 {
+        prepare_sig_shard(&basis_specs, &mut basis_ranges, &mut basis_cache, cancelled)?
+    } else {
+        let ranges = partition_by_weight(&basis_specs, workers, |(_, old, _)| {
+            file_weight(old.st_size as u64)
+        });
+        let mut specs = basis_specs.as_slice();
+        let mut slots = basis_ranges.as_mut_slice();
+        let mut cache = basis_cache.as_mut_slice();
+        let mut jobs = Vec::with_capacity(workers);
+        for range in ranges {
+            let (files, tail) = specs.split_at(range.len());
+            specs = tail;
+            let (offsets, tail) = slots.split_at_mut(range.len());
+            slots = tail;
+            let bytes = offsets.iter().flatten().map(Range::len).sum();
+            let (buf, tail) = cache.split_at_mut(bytes);
+            cache = tail;
+            jobs.push((files, offsets, buf));
+        }
+        run_shards(
+            jobs,
+            Some(cancelled),
+            |(files, offsets, buf)| prepare_sig_shard(files, offsets, buf, cancelled),
+            |(sigs, raw), (more_sigs, more_raw)| {
+                sigs.extend(more_sigs);
+                raw.extend(more_raw);
+            },
+        )?
+    };
+    Ok(PreparedReuseSigs {
+        sigs,
+        raw_sigs,
+        basis_cache,
+        basis_ranges,
+    })
+}
+
+async fn prepare_packed_reuse_sigs(
+    basis_specs: Vec<(PathBuf, Stat, u64)>,
+    budget: ReuseBudget,
+    basis_cache: Vec<u8>,
 ) -> files::Result<PreparedReuseSigs> {
     native::run_change(move |cancelled| {
-        // Plan whole files in traversal order before partitioning. A large
-        // basis can use spare space from a smaller neighbor on another worker.
-        let total_basis: u64 = basis_specs
-            .iter()
-            .map(|(_, old, _)| old.st_size as u64)
-            .sum();
-        // Only check readability if reserving space could displace a later file.
-        let check_uid = (total_basis > block::MAX_BYTES).then(nix::unistd::Uid::effective);
-        let mut used = 0;
-        let mut basis_ranges = Vec::with_capacity(basis_specs.len());
-        for (path, old, _) in &basis_specs {
-            native::check_active(cancelled)?;
-            let size = old.st_size as u64;
-            let range = if size > 0
-                && (size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1)
-                && size <= block::MAX_BYTES - used
-                && check_uid.is_none_or(|uid| likely_readable(path, old, uid))
-            {
-                let start = used;
-                used += size;
-                Some(start as usize..used as usize)
-            } else {
-                None
-            };
-            basis_ranges.push(range);
-        }
-        block::ensure_scratch_len(&mut basis_cache, used as usize);
-        let (workers, _lease) =
-            FD_POOL.reuse_workers(budget.cpu_workers(basis_specs.len(), total_basis));
-        let (sigs, raw_sigs) = if workers == 1 {
-            prepare_sig_shard(&basis_specs, &mut basis_ranges, &mut basis_cache, cancelled)?
-        } else {
-            let ranges = partition_by_weight(&basis_specs, workers, |(_, old, _)| {
-                file_weight(old.st_size as u64)
-            });
-            let mut specs = basis_specs.as_slice();
-            let mut slots = basis_ranges.as_mut_slice();
-            let mut cache = basis_cache.as_mut_slice();
-            let mut jobs = Vec::with_capacity(workers);
-            for range in ranges {
-                let (files, tail) = specs.split_at(range.len());
-                specs = tail;
-                let (offsets, tail) = slots.split_at_mut(range.len());
-                slots = tail;
-                let bytes = offsets.iter().flatten().map(Range::len).sum();
-                let (buf, tail) = cache.split_at_mut(bytes);
-                cache = tail;
-                jobs.push((files, offsets, buf));
-            }
-            run_shards(
-                jobs,
-                Some(cancelled),
-                |(files, offsets, buf)| prepare_sig_shard(files, offsets, buf, cancelled),
-                |(sigs, raw), (more_sigs, more_raw)| {
-                    sigs.extend(more_sigs);
-                    raw.extend(more_raw);
-                },
-            )?
-        };
-        Ok(PreparedReuseSigs {
-            sigs,
-            raw_sigs,
-            basis_cache,
-            basis_ranges,
-        })
+        prepare_packed_reuse_sigs_sync(basis_specs, budget, basis_cache, cancelled)
     })
     .await
 }
@@ -1816,119 +1862,233 @@ async fn apply_packed_reuse(
     let PreparedReuseSigs {
         sigs,
         raw_sigs: _,
-        basis_cache,
+        mut basis_cache,
         basis_ranges,
     } = prepared;
 
     let mut scratch = std::mem::take(decoder);
-    let (buffered, scratch, basis_cache) = native::run_change(move |cancelled| {
+    let (buffered, scratch, returned_slab) = native::run_change(move |cancelled| {
         enum ParsedEntry<'a> {
             Touch,
-            HardlinkUnchanged {
-                cached: Option<&'a [u8]>,
-            },
+            HardlinkUnchanged,
             Delta {
                 sig: delta::Signature,
-                cached: Option<&'a [u8]>,
                 ops: &'a [u8],
                 digest: [u8; delta::DIGEST_LEN],
+                in_place: bool,
             },
             Literal(&'a [u8]),
         }
 
-        fn write_bytes((file, entry): &(CopyFile, ParsedEntry<'_>)) -> usize {
-            match entry {
-                ParsedEntry::Touch => 0,
-                _ => file.size as usize,
+        struct ParsedItem<'a> {
+            file: CopyFile,
+            basis_range: Option<Range<usize>>,
+            entry: ParsedEntry<'a>,
+        }
+
+        impl ParsedItem<'_> {
+            fn write_bytes(&self) -> usize {
+                match self.entry {
+                    ParsedEntry::Touch => 0,
+                    _ => self.file.size as usize,
+                }
+            }
+
+            fn is_in_place(&self) -> bool {
+                match &self.entry {
+                    ParsedEntry::HardlinkUnchanged => self
+                        .basis_range
+                        .as_ref()
+                        .is_some_and(|r| r.len() as u64 == self.file.size),
+                    ParsedEntry::Delta { in_place, .. } => *in_place,
+                    ParsedEntry::Touch | ParsedEntry::Literal(_) => false,
+                }
+            }
+
+            fn tail_bytes(&self) -> usize {
+                if self.is_in_place() {
+                    0
+                } else {
+                    self.write_bytes()
+                }
             }
         }
 
-        fn apply_shard(
-            items: Vec<(CopyFile, ParsedEntry<'_>)>,
+        fn apply_to_out(
+            file: CopyFile,
+            entry: ParsedEntry<'_>,
+            cached: Option<&[u8]>,
+            out: &mut &mut [u8],
+            pos: &mut usize,
+        ) -> files::Result<BufferedOp> {
+            match entry {
+                ParsedEntry::Touch => Ok(BufferedOp::Touch(file)),
+                ParsedEntry::HardlinkUnchanged => {
+                    let old = file
+                        .existing
+                        .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                    let len = usize::try_from(file.size)
+                        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                    let (dst, rest) = std::mem::take(out).split_at_mut(len);
+                    *out = rest;
+                    if let Some(cached) = cached {
+                        if cached.len() != len {
+                            return Err(Error::Internal(
+                                "Cached reuse basis length mismatch".into(),
+                            ));
+                        }
+                        dst.copy_from_slice(cached);
+                    } else {
+                        let mut basis = open_basis_sync(&file.path, &old)?
+                            .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
+                        std::io::Read::read_exact(&mut basis, dst)?;
+                        verify_version(&old, &basis.metadata()?)?;
+                    }
+                    let range = *pos..*pos + len;
+                    *pos += len;
+                    Ok(BufferedOp::Write(file, range))
+                }
+                ParsedEntry::Delta {
+                    sig,
+                    ops: delta_ops,
+                    digest: expected_digest,
+                    ..
+                } => {
+                    let len = usize::try_from(file.size)
+                        .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                    let (dst, rest) = std::mem::take(out).split_at_mut(len);
+                    *out = rest;
+                    if let Some(cached) = cached {
+                        delta::apply_buffered_from_slice_into_slice(
+                            delta_ops,
+                            &sig,
+                            cached,
+                            dst,
+                            &expected_digest,
+                        )?;
+                    } else {
+                        let basis = delta::apply_buffered_into_slice(
+                            delta_ops,
+                            &sig,
+                            || {
+                                let old = file
+                                    .existing
+                                    .as_ref()
+                                    .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                                open_basis_sync(&file.path, old)?
+                                    .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
+                            },
+                            dst,
+                            &expected_digest,
+                        )?;
+                        if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
+                            verify_version(old, &basis.metadata()?)?;
+                        }
+                    }
+                    let range = *pos..*pos + len;
+                    *pos += len;
+                    Ok(BufferedOp::Write(file, range))
+                }
+                ParsedEntry::Literal(raw) => {
+                    let len = raw.len();
+                    let (dst, rest) = std::mem::take(out).split_at_mut(len);
+                    *out = rest;
+                    dst.copy_from_slice(raw);
+                    let range = *pos..*pos + len;
+                    *pos += len;
+                    Ok(BufferedOp::Write(file, range))
+                }
+            }
+        }
+
+        fn apply_out_shard(
+            items: Vec<ParsedItem<'_>>,
+            basis_cache: &[u8],
             mut out: &mut [u8],
             mut base_offset: usize,
             cancelled: &CancellationToken,
         ) -> files::Result<Vec<BufferedOp>> {
             let mut ops = Vec::with_capacity(items.len());
-            for (file, entry) in items {
+            for item in items {
                 native::check_active(cancelled)?;
-                let op = match entry {
-                    ParsedEntry::Touch => BufferedOp::Touch(file),
-                    ParsedEntry::HardlinkUnchanged { cached } => {
-                        let old = file
-                            .existing
-                            .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                        let len = usize::try_from(file.size)
+                let cached = item
+                    .basis_range
+                    .map(|range| {
+                        basis_cache.get(range).ok_or_else(|| {
+                            Error::Internal("Cached reuse basis slice unavailable".into())
+                        })
+                    })
+                    .transpose()?;
+                ops.push(apply_to_out(
+                    item.file,
+                    item.entry,
+                    cached,
+                    &mut out,
+                    &mut base_offset,
+                )?);
+            }
+            Ok(ops)
+        }
+
+        fn apply_inplace_shard(
+            items: Vec<ParsedItem<'_>>,
+            mut inplace_buf: &mut [u8],
+            mut inplace_pos: usize,
+            mut tail_buf: &mut [u8],
+            mut tail_pos: usize,
+            cancelled: &CancellationToken,
+        ) -> files::Result<Vec<BufferedOp>> {
+            let mut ops = Vec::with_capacity(items.len());
+            for item in items {
+                native::check_active(cancelled)?;
+                let basis_slice = if let Some(range) = &item.basis_range {
+                    let gap = range.start.checked_sub(inplace_pos).ok_or_else(|| {
+                        Error::Internal("Cached reuse basis range out of order".into())
+                    })?;
+                    let (_, after_gap) =
+                        inplace_buf.split_at_mut_checked(gap).ok_or_else(|| {
+                            Error::Internal("Cached reuse basis slice unavailable".into())
+                        })?;
+                    let (slice, rest) =
+                        after_gap.split_at_mut_checked(range.len()).ok_or_else(|| {
+                            Error::Internal("Cached reuse basis slice unavailable".into())
+                        })?;
+                    inplace_buf = rest;
+                    inplace_pos = range.end;
+                    Some((range.clone(), slice))
+                } else {
+                    None
+                };
+                let op = match (item.entry, basis_slice) {
+                    (ParsedEntry::HardlinkUnchanged, Some((range, _))) => {
+                        let len = usize::try_from(item.file.size)
                             .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        let (dst, rest) = out.split_at_mut(len);
-                        out = rest;
-                        if let Some(cached) = cached {
-                            if cached.len() != len {
-                                return Err(Error::Internal(
-                                    "Cached reuse basis length mismatch".into(),
-                                ));
-                            }
-                            dst.copy_from_slice(cached);
-                        } else {
-                            let mut basis = open_basis_sync(&file.path, &old)?
-                                .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))?;
-                            std::io::Read::read_exact(&mut basis, dst)?;
-                            verify_version(&old, &basis.metadata()?)?;
+                        if range.len() != len {
+                            return Err(Error::Internal(
+                                "Cached reuse basis length mismatch".into(),
+                            ));
                         }
-                        let range = base_offset..base_offset + len;
-                        base_offset += len;
-                        BufferedOp::Write(file, range)
+                        BufferedOp::Write(item.file, range)
                     }
-                    ParsedEntry::Delta {
-                        sig,
-                        cached,
-                        ops: delta_ops,
-                        digest: expected_digest,
-                    } => {
-                        let len = usize::try_from(file.size)
-                            .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        let (dst, rest) = out.split_at_mut(len);
-                        out = rest;
-                        if let Some(cached) = cached {
-                            delta::apply_buffered_from_slice_into_slice(
-                                delta_ops,
-                                &sig,
-                                cached,
-                                dst,
-                                &expected_digest,
-                            )?;
-                        } else {
-                            let basis = delta::apply_buffered_into_slice(
-                                delta_ops,
-                                &sig,
-                                || {
-                                    let old = file
-                                        .existing
-                                        .as_ref()
-                                        .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                                    open_basis_sync(&file.path, old)?
-                                        .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
-                                },
-                                dst,
-                                &expected_digest,
-                            )?;
-                            if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
-                                verify_version(old, &basis.metadata()?)?;
-                            }
-                        }
-                        let range = base_offset..base_offset + len;
-                        base_offset += len;
-                        BufferedOp::Write(file, range)
+                    (
+                        ParsedEntry::Delta {
+                            sig,
+                            ops: delta_ops,
+                            digest: expected_digest,
+                            in_place: true,
+                        },
+                        Some((range, dst)),
+                    ) => {
+                        delta::apply_in_place_slice(delta_ops, &sig, dst, &expected_digest)?;
+                        BufferedOp::Write(item.file, range)
                     }
-                    ParsedEntry::Literal(raw) => {
-                        let len = raw.len();
-                        let (dst, rest) = out.split_at_mut(len);
-                        out = rest;
-                        dst.copy_from_slice(raw);
-                        let range = base_offset..base_offset + len;
-                        base_offset += len;
-                        BufferedOp::Write(file, range)
-                    }
+                    (entry, basis_slice) => apply_to_out(
+                        item.file,
+                        entry,
+                        basis_slice.map(|(_, s)| &*s),
+                        &mut tail_buf,
+                        &mut tail_pos,
+                    )?,
                 };
                 ops.push(op);
             }
@@ -1946,18 +2106,11 @@ async fn apply_packed_reuse(
         let mut parsed = Vec::with_capacity(batch.len());
         for file in batch {
             native::check_active(cancelled)?;
-            let entry = if file.reuse {
+            let (basis_range, entry) = if file.reuse {
                 let (sig, basis_range) = sigs_iter
                     .next()
                     .ok_or_else(|| Error::Internal("Missing batch signature".into()))?;
-                let cached = basis_range
-                    .map(|range| {
-                        basis_cache.get(range).ok_or_else(|| {
-                            Error::Internal("Cached reuse basis slice unavailable".into())
-                        })
-                    })
-                    .transpose()?;
-                match delta::parse_packed(&mut cursor, &sig, file.size)? {
+                let entry = match delta::parse_packed(&mut cursor, &sig, file.size)? {
                     delta::Packed::Unchanged => {
                         let old = file
                             .existing
@@ -1965,61 +2118,171 @@ async fn apply_packed_reuse(
                         if old.st_nlink == 1 {
                             ParsedEntry::Touch
                         } else {
-                            ParsedEntry::HardlinkUnchanged { cached }
+                            ParsedEntry::HardlinkUnchanged
                         }
                     }
-                    delta::Packed::Delta { ops, digest } => ParsedEntry::Delta {
-                        sig,
-                        cached,
-                        ops,
-                        digest,
-                    },
+                    delta::Packed::Delta { ops, digest } => {
+                        let in_place = basis_range
+                            .as_ref()
+                            .is_some_and(|r| r.len() as u64 == file.size)
+                            && usize::try_from(file.size)
+                                .is_ok_and(|len| delta::is_in_place_delta(ops, &sig, len));
+                        ParsedEntry::Delta {
+                            sig,
+                            ops,
+                            digest,
+                            in_place,
+                        }
+                    }
                     delta::Packed::Literal(raw) => ParsedEntry::Literal(raw),
-                }
+                };
+                (basis_range, entry)
             } else {
                 let len = usize::try_from(file.size)
                     .map_err(|_| Error::BadRequest("Invalid target file size"))?;
                 let raw = delta::take_bytes(&mut cursor, len)?;
-                ParsedEntry::Literal(raw)
+                (None, ParsedEntry::Literal(raw))
             };
-            parsed.push((file, entry));
+            parsed.push(ParsedItem {
+                file,
+                basis_range,
+                entry,
+            });
         }
         if !cursor.is_empty() {
             return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
         }
 
-        let total_write_bytes: usize = parsed.iter().map(write_bytes).sum();
+        let total_write_bytes: usize = parsed.iter().map(ParsedItem::write_bytes).sum();
         if total_write_bytes as u64 > block::MAX_BYTES {
             return Err(Error::BadRequest("Packed reuse output exceeds batch limit"));
         }
+
+        let basis_used = parsed
+            .iter()
+            .rev()
+            .find_map(|item| item.basis_range.as_ref().map(|r| r.end))
+            .unwrap_or(0);
+        let tail_bytes: usize = parsed.iter().map(ParsedItem::tail_bytes).sum();
+        let has_inplace = parsed.iter().any(ParsedItem::is_in_place);
+        let requested = budget.payload_workers(parsed.iter().map(ParsedItem::write_bytes));
+        let (workers, _lease) = FD_POOL.reuse_workers(requested);
+
+        if has_inplace
+            && basis_used > 0
+            && basis_used <= basis_cache.len()
+            && basis_used.saturating_add(tail_bytes) <= block::MAX_BYTES as usize
+        {
+            let total_slab = basis_used + tail_bytes;
+            if basis_cache.len() < total_slab {
+                let extra = total_slab - basis_cache.len();
+                block::reserve_bounded(&mut basis_cache, extra, block::MAX_BYTES as usize);
+                basis_cache.resize(total_slab, 0);
+            }
+            let slab_slice = basis_cache.get_mut(..total_slab).ok_or_else(|| {
+                Error::Internal("In-place packed reuse output buffer unavailable".into())
+            })?;
+            let (inplace_slice, tail_slice) = slab_slice.split_at_mut(basis_used);
+            let ops = if workers == 1 {
+                apply_inplace_shard(parsed, inplace_slice, 0, tail_slice, basis_used, cancelled)?
+            } else {
+                let ranges = partition_by_weight(&parsed, workers, |item| {
+                    payload_weight(item.write_bytes())
+                });
+                let mut iter = parsed.into_iter();
+                let mut rem_inplace = inplace_slice;
+                let mut inplace_cursor = 0usize;
+                let mut rem_tail = tail_slice;
+                let mut tail_cursor = basis_used;
+                let mut jobs = Vec::with_capacity(ranges.len());
+                for range in ranges {
+                    let chunk: Vec<_> = iter.by_ref().take(range.len()).collect();
+                    let chunk_inplace_end = chunk
+                        .iter()
+                        .rev()
+                        .find_map(|item| item.basis_range.as_ref().map(|r| r.end))
+                        .unwrap_or(inplace_cursor);
+                    let inplace_len =
+                        chunk_inplace_end
+                            .checked_sub(inplace_cursor)
+                            .ok_or_else(|| {
+                                Error::Internal(
+                                    "Cached reuse basis shard range out of order".into(),
+                                )
+                            })?;
+                    let (chunk_inplace, next_inplace) = rem_inplace
+                        .split_at_mut_checked(inplace_len)
+                        .ok_or_else(|| {
+                            Error::Internal("Cached reuse basis shard slice unavailable".into())
+                        })?;
+                    rem_inplace = next_inplace;
+                    let chunk_tail_len: usize = chunk.iter().map(ParsedItem::tail_bytes).sum();
+                    let (chunk_tail, next_tail) = rem_tail.split_at_mut(chunk_tail_len);
+                    rem_tail = next_tail;
+                    jobs.push((
+                        chunk,
+                        chunk_inplace,
+                        inplace_cursor,
+                        chunk_tail,
+                        tail_cursor,
+                    ));
+                    inplace_cursor = chunk_inplace_end;
+                    tail_cursor += chunk_tail_len;
+                }
+                run_shards(
+                    jobs,
+                    Some(cancelled),
+                    |(chunk, inplace_buf, inplace_pos, tail_buf, tail_pos)| {
+                        apply_inplace_shard(
+                            chunk,
+                            inplace_buf,
+                            inplace_pos,
+                            tail_buf,
+                            tail_pos,
+                            cancelled,
+                        )
+                    },
+                    Vec::extend,
+                )?
+            };
+            return Ok((
+                BufferedBatch {
+                    slab: Arc::new(basis_cache),
+                    ops,
+                },
+                scratch,
+                out_slab,
+            ));
+        }
+
         block::ensure_scratch_len(&mut out_slab, total_write_bytes);
         let out_slice = out_slab
             .get_mut(..total_write_bytes)
             .ok_or_else(|| Error::Internal("Packed reuse output buffer unavailable".into()))?;
-
-        let requested = budget.payload_workers(parsed.iter().map(write_bytes));
-        let (workers, _lease) = FD_POOL.reuse_workers(requested);
         let ops = if workers == 1 {
-            apply_shard(parsed, out_slice, 0, cancelled)?
+            apply_out_shard(parsed, &basis_cache, out_slice, 0, cancelled)?
         } else {
             let ranges =
-                partition_by_weight(&parsed, workers, |item| payload_weight(write_bytes(item)));
+                partition_by_weight(&parsed, workers, |item| payload_weight(item.write_bytes()));
             let mut iter = parsed.into_iter();
             let mut remaining_out = out_slice;
             let mut offset = 0usize;
             let mut jobs = Vec::with_capacity(ranges.len());
             for range in ranges {
                 let chunk: Vec<_> = iter.by_ref().take(range.len()).collect();
-                let bytes: usize = chunk.iter().map(write_bytes).sum();
+                let bytes: usize = chunk.iter().map(ParsedItem::write_bytes).sum();
                 let (dst, tail) = remaining_out.split_at_mut(bytes);
                 remaining_out = tail;
                 jobs.push((chunk, dst, offset));
                 offset += bytes;
             }
+            let basis_ref = basis_cache.as_slice();
             run_shards(
                 jobs,
                 Some(cancelled),
-                |(chunk, dst, base_offset)| apply_shard(chunk, dst, base_offset, cancelled),
+                |(chunk, dst, base_offset)| {
+                    apply_out_shard(chunk, basis_ref, dst, base_offset, cancelled)
+                },
                 Vec::extend,
             )?
         };
@@ -2034,7 +2297,7 @@ async fn apply_packed_reuse(
     })
     .await?;
     *decoder = scratch;
-    Ok((buffered, basis_cache))
+    Ok((buffered, returned_slab))
 }
 
 impl Prepared {
@@ -2215,7 +2478,6 @@ impl Prepared {
             budget,
             decoder,
             sig_encoder,
-            basis_cache,
             slabs,
         } = scratch;
         let budget = *budget;
@@ -2250,8 +2512,11 @@ impl Prepared {
         }
 
         let mut plan = self.build_plan(stack_dirs)?;
-        let mut batches = data_batches(plan.copies, |file| file.size).into_iter();
+        let mut batches = data_batches(plan.copies, |file| file.size)
+            .into_iter()
+            .peekable();
         let mut current = batches.next().map(NextBatch::Pending);
+        let mut prefetched: Option<Result<PrefetchReuseSigs, TransferError>> = None;
         while let Some(step) = current.take() {
             let (pending, count, size) = match step {
                 NextBatch::Buffered {
@@ -2350,7 +2615,8 @@ impl Prepared {
                             }
                         }
                     } else if has_reuse {
-                        let prepared = scan_packed_reuse_sigs(io, &batch, budget, basis_cache)
+                        let basis_slab = take_slab(slabs);
+                        let prepared = scan_packed_reuse_sigs(io, &batch, budget, basis_slab)
                             .await?
                             .send(io, sig_encoder)
                             .await?;
@@ -2362,7 +2628,7 @@ impl Prepared {
                             batch, prepared, raw_len, wire_len, decoder, out_slab, budget,
                         )
                         .await?;
-                        *basis_cache = used_cache;
+                        recycle_slab(slabs, Some(used_cache));
                         Pending::Buffered(buffered)
                     } else if count == 1
                         && !block::packed(size)
@@ -2433,62 +2699,89 @@ impl Prepared {
                 let next_size: u64 = next_batch.iter().map(|file| file.size).sum();
                 let next_has_reuse = next_batch.iter().any(|file| file.reuse);
                 if next_has_reuse && next_size <= super::MAX_BYTES {
-                    // Publishing writes can compete with signature generation,
-                    // but may already be done by the time the delta arrives.
-                    let writing = AtomicBool::new(commit.pending.has_writes());
-                    let reuse_budget = || budget.during_publish(writing.load(Ordering::Relaxed));
-                    let publish = async {
-                        let reclaimed = commit.publish(caches, stats).await?;
-                        writing.store(false, Ordering::Relaxed);
-                        Ok(reclaimed)
-                    };
+                    let publish = commit.publish(caches, stats);
                     tokio::pin!(publish);
+                    let pre = prefetched.take();
+                    let scan_slab = pre.is_none().then(|| take_slab(slabs));
                     let next_slab = take_slab(slabs);
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
-                    let (prepared, pending, early_reclaimed) = start_packed_reuse(
-                        &mut writer,
-                        publish,
-                        scan_packed_reuse_sigs(
-                            &mut reader,
-                            &next_batch,
-                            reuse_budget(),
-                            basis_cache,
-                        ),
-                        sig_encoder,
-                    )
-                    .await?;
+                    let scan = async {
+                        match pre {
+                            Some(Ok(pre)) => {
+                                stream::scan_while_connected(&mut reader, pre.wait()).await
+                            }
+                            Some(Err(err)) => Err(err),
+                            None => {
+                                scan_packed_reuse_sigs(
+                                    &mut reader,
+                                    &next_batch,
+                                    budget,
+                                    scan_slab.unwrap_or_default(),
+                                )
+                                .await
+                            }
+                        }
+                    };
+                    let (prepared, pending, early_reclaimed) =
+                        start_packed_reuse(&mut writer, publish, scan, sig_encoder).await?;
+
+                    // Overlap scanning batch k+2 into whichever 8 MiB slab frees first
+                    // (publish(k) or receive(k+1)) without exceeding 3 slabs in flight.
+                    let prefetch_state = Mutex::new((
+                        batches
+                            .peek()
+                            .filter(|b| is_packed_reuse(b))
+                            .map(Vec::as_slice),
+                        None::<Result<PrefetchReuseSigs, TransferError>>,
+                    ));
+                    let try_prefetch = |slab: Vec<u8>| -> Option<Vec<u8>> {
+                        let target = prefetch_state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0
+                            .take();
+                        if let Some(target) = target {
+                            let spawned = PrefetchReuseSigs::spawn(target, budget, slab)
+                                .map_err(TransferError::from);
+                            prefetch_state.lock().unwrap_or_else(|e| e.into_inner()).1 =
+                                Some(spawned);
+                            None
+                        } else {
+                            Some(slab)
+                        }
+                    };
+                    let early_unused = early_reclaimed.flatten().and_then(try_prefetch);
 
                     // A failed payload must not supersede the earlier receipt.
                     let receive = async {
                         let (raw_len, wire_len) =
                             delta::read_packed_reuse_wire(&mut reader, decoder).await?;
                         let (buffered, used_cache) = apply_packed_reuse(
-                            next_batch,
-                            prepared,
-                            raw_len,
-                            wire_len,
-                            decoder,
-                            next_slab,
-                            reuse_budget(),
+                            next_batch, prepared, raw_len, wire_len, decoder, next_slab, budget,
                         )
                         .await?;
-                        Ok::<_, TransferError>((buffered, wire_len as u64, used_cache))
+                        let unused_cache = try_prefetch(used_cache);
+                        Ok::<_, TransferError>((buffered, wire_len as u64, unused_cache))
                     };
                     let (late_reclaimed, received) = tokio::try_join!(
                         async {
                             if let Some(publish) = pending {
                                 let reclaimed = publish.await?;
                                 frame::write_json(&mut writer, &stream::COMMITTED).await?;
-                                Ok::<_, TransferError>(reclaimed)
+                                Ok::<_, TransferError>(reclaimed.and_then(try_prefetch))
                             } else {
                                 Ok(None)
                             }
                         },
                         async { Ok::<_, TransferError>(receive.await) }
                     )?;
-                    recycle_slab(slabs, early_reclaimed.flatten().or(late_reclaimed));
-                    let (batch, wire_len, used_cache) = received?;
-                    *basis_cache = used_cache;
+                    prefetched = prefetch_state
+                        .into_inner()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .1;
+                    recycle_slab(slabs, early_unused.or(late_reclaimed));
+                    let (batch, wire_len, unused_cache) = received?;
+                    recycle_slab(slabs, unused_cache);
                     current = Some(NextBatch::Buffered {
                         batch,
                         count: next_count,
@@ -2565,17 +2858,6 @@ enum Pending {
 }
 
 impl Pending {
-    fn has_writes(&self) -> bool {
-        match self {
-            Self::Single(..) => true,
-            Self::TouchSingle(..) => false,
-            Self::Buffered(batch) => batch
-                .ops
-                .iter()
-                .any(|op| matches!(op, BufferedOp::Write(..))),
-        }
-    }
-
     fn is_empty(&self) -> bool {
         matches!(self, Self::Buffered(batch) if batch.ops.is_empty())
     }
@@ -3407,5 +3689,308 @@ mod tests {
         assert_eq!(fs::read(&file_a).unwrap(), payload_a);
         assert_eq!(fs::read(&file_empty).unwrap(), b"");
         assert_eq!(fs::read(&file_b).unwrap(), payload_b);
+    }
+
+    #[tokio::test]
+    async fn apply_packed_reuse_in_place_handles_mixed_entries_and_recycles_slab() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_wd = WriteDirectory::pin(&tmp.path().join("placeholder")).unwrap();
+
+        let mk_data = |seed: u8, len: usize| -> Vec<u8> {
+            (0..len)
+                .map(|i| seed.wrapping_add((i.wrapping_mul(31) ^ (i >> 5)) as u8))
+                .collect()
+        };
+
+        // 1. Touch (unchanged >= 4 KiB, single link)
+        let f_touch = tmp.path().join("01-touch.bin");
+        let d_touch = mk_data(1, 16 * 1024);
+        fs::write(&f_touch, &d_touch).unwrap();
+
+        // 2. In-place Delta (>= 4 KiB, 2 bytes flipped)
+        let f_inplace = tmp.path().join("02-inplace.bin");
+        let d_inplace_old = mk_data(2, 64 * 1024);
+        let mut d_inplace_new = d_inplace_old.clone();
+        d_inplace_new[0] ^= 1;
+        d_inplace_new[32 * 1024] ^= 2;
+        fs::write(&f_inplace, &d_inplace_old).unwrap();
+
+        // 3. Small < 4 KiB Literal (not cached in basis_cache)
+        let f_small = tmp.path().join("03-small.bin");
+        let d_small_old = mk_data(3, 512);
+        let mut d_small_new = d_small_old.clone();
+        d_small_new[10] ^= 0xFF;
+        fs::write(&f_small, &d_small_old).unwrap();
+
+        // 4. Hardlink unchanged (st_nlink > 1 -> kept in-place in basis_cache)
+        let f_hard = tmp.path().join("04-hard.bin");
+        let f_hard_alias = tmp.path().join("04-hard-alias.bin");
+        let d_hard = mk_data(4, 12 * 1024);
+        fs::write(&f_hard, &d_hard).unwrap();
+        fs::hard_link(&f_hard, &f_hard_alias).unwrap();
+
+        // 5. Shifted Delta (prefix inserted -> reads basis_cache slice, writes to tail_buf)
+        let f_shifted = tmp.path().join("05-shifted.bin");
+        let d_shifted_old = mk_data(5, 32 * 1024);
+        let mut d_shifted_new = Vec::with_capacity(d_shifted_old.len() + 19);
+        d_shifted_new.extend_from_slice(b"inserted-header-19!");
+        d_shifted_new.extend_from_slice(&d_shifted_old);
+        fs::write(&f_shifted, &d_shifted_old).unwrap();
+
+        for (workers, prealloc) in [(1usize, 0usize), (2, 0), (1, 256 * 1024), (2, 256 * 1024)] {
+            // Restore old files on each iteration.
+            fs::write(&f_touch, &d_touch).unwrap();
+            fs::write(&f_inplace, &d_inplace_old).unwrap();
+            fs::write(&f_small, &d_small_old).unwrap();
+            let _ = fs::remove_file(&f_hard_alias);
+            fs::write(&f_hard, &d_hard).unwrap();
+            fs::hard_link(&f_hard, &f_hard_alias).unwrap();
+            fs::write(&f_shifted, &d_shifted_old).unwrap();
+
+            let files: Vec<(PathBuf, Vec<u8>)> = vec![
+                (f_touch.clone(), d_touch.clone()),
+                (f_inplace.clone(), d_inplace_new.clone()),
+                (f_small.clone(), d_small_new.clone()),
+                (f_hard.clone(), d_hard.clone()),
+                (f_shifted.clone(), d_shifted_new.clone()),
+            ];
+            let mut batch = Vec::new();
+            let mut specs = Vec::new();
+            for (path, src) in &files {
+                let st = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+                specs.push((path.clone(), st, src.len() as u64));
+                batch.push(CopyFile {
+                    path: path.clone(),
+                    parent: FileParent::RootParent(root_wd.clone()),
+                    existing: Some(st),
+                    attrs: attrs(),
+                    size: src.len() as u64,
+                    reuse: true,
+                });
+            }
+
+            let prepared = prepare_packed_reuse_sigs(
+                specs,
+                ReuseBudget(workers),
+                Vec::with_capacity(prealloc),
+            )
+            .await
+            .unwrap();
+            let basis_ptr = prepared.basis_cache.as_ptr();
+            let mut raw = Vec::new();
+            let mut delta_scratch = delta::DeltaScratch::default();
+            for ((_, src), sig) in files.iter().zip(prepared.sigs.clone()) {
+                delta::encode_packed(src, sig, None, &mut delta_scratch, &mut raw).unwrap();
+            }
+
+            let out_slab = Vec::with_capacity(256 * 1024);
+            let out_ptr = out_slab.as_ptr();
+            let mut wire = Vec::new();
+            wire.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+            wire.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+            wire.extend_from_slice(&raw);
+
+            let (mut tx, mut rx) = tokio::io::duplex(wire.len() + 64);
+            let write = async {
+                use tokio::io::AsyncWriteExt;
+                tx.write_all(&wire).await.unwrap();
+            };
+            let mut decoder = block::Decoder::default();
+            let ((), (raw_len, wire_len)) = tokio::join!(write, async {
+                delta::read_packed_reuse_wire(&mut rx, &mut decoder)
+                    .await
+                    .unwrap()
+            });
+            let (buffered, returned_slab) = apply_packed_reuse(
+                batch,
+                prepared,
+                raw_len,
+                wire_len,
+                &mut decoder,
+                out_slab,
+                ReuseBudget(workers),
+            )
+            .await
+            .unwrap();
+
+            // In-place path promotes basis_cache (preserving ptr when pre-sized) and returns out_slab.
+            if prealloc > 0 {
+                assert_eq!(buffered.slab.as_ptr(), basis_ptr);
+            }
+            assert!(buffered.slab.capacity() <= block::MAX_BYTES as usize);
+            assert_eq!(returned_slab.as_ptr(), out_ptr);
+
+            let open_dirs = Arc::new(AtomicUsize::new(0));
+            Pending::Buffered(buffered)
+                .publish(ReuseBudget(workers), 16, &open_dirs)
+                .await
+                .unwrap();
+
+            assert_eq!(fs::read(&f_touch).unwrap(), d_touch);
+            assert_eq!(fs::read(&f_inplace).unwrap(), d_inplace_new);
+            assert_eq!(fs::read(&f_small).unwrap(), d_small_new);
+            assert_eq!(fs::read(&f_hard).unwrap(), d_hard);
+            assert_eq!(fs::read(&f_shifted).unwrap(), d_shifted_new);
+        }
+    }
+
+    #[tokio::test]
+    async fn apply_packed_reuse_falls_back_to_out_slab_when_tail_would_exceed_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_wd = WriteDirectory::pin(&tmp.path().join("placeholder")).unwrap();
+
+        // Two 3.5 MiB files: file 0 is in-place, file 1 is shifted.
+        // basis_used (7 MiB) + tail_bytes (3.5 MiB) > 8 MiB -> must fall back to out_slab.
+        let len = 3 * 1024 * 1024 + 512 * 1024;
+        let f0 = tmp.path().join("f0.bin");
+        let f1 = tmp.path().join("f1.bin");
+        let old0: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        let mut new0 = old0.clone();
+        new0[0] ^= 1;
+        let old1: Vec<u8> = (0..len).map(|i| ((i * 7) % 251) as u8).collect();
+        let mut new1 = Vec::with_capacity(len);
+        new1.extend_from_slice(b"shift!");
+        new1.extend_from_slice(&old1[..len - 6]);
+        fs::write(&f0, &old0).unwrap();
+        fs::write(&f1, &old1).unwrap();
+
+        let st0 = statat(CWD, &f0, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let st1 = statat(CWD, &f1, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let specs = vec![
+            (f0.clone(), st0, new0.len() as u64),
+            (f1.clone(), st1, new1.len() as u64),
+        ];
+        let batch = vec![
+            CopyFile {
+                path: f0.clone(),
+                parent: FileParent::RootParent(root_wd.clone()),
+                existing: Some(st0),
+                attrs: attrs(),
+                size: new0.len() as u64,
+                reuse: true,
+            },
+            CopyFile {
+                path: f1.clone(),
+                parent: FileParent::RootParent(root_wd),
+                existing: Some(st1),
+                attrs: attrs(),
+                size: new1.len() as u64,
+                reuse: true,
+            },
+        ];
+
+        let prepared = prepare_packed_reuse_sigs(specs, ReuseBudget(2), Vec::new())
+            .await
+            .unwrap();
+        let basis_ptr = prepared.basis_cache.as_ptr();
+        let mut raw = Vec::new();
+        let mut delta_scratch = delta::DeltaScratch::default();
+        delta::encode_packed(
+            &new0,
+            prepared.sigs[0].clone(),
+            None,
+            &mut delta_scratch,
+            &mut raw,
+        )
+        .unwrap();
+        delta::encode_packed(
+            &new1,
+            prepared.sigs[1].clone(),
+            None,
+            &mut delta_scratch,
+            &mut raw,
+        )
+        .unwrap();
+
+        let out_slab = Vec::with_capacity(block::MAX_BYTES as usize);
+        let out_ptr = out_slab.as_ptr();
+        let mut wire = Vec::new();
+        wire.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+        wire.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+        wire.extend_from_slice(&raw);
+        let (mut tx, mut rx) = tokio::io::duplex(wire.len() + 64);
+        let write = async {
+            use tokio::io::AsyncWriteExt;
+            tx.write_all(&wire).await.unwrap();
+        };
+        let mut decoder = block::Decoder::default();
+        let ((), (raw_len, wire_len)) = tokio::join!(write, async {
+            delta::read_packed_reuse_wire(&mut rx, &mut decoder)
+                .await
+                .unwrap()
+        });
+        let (buffered, returned_slab) = apply_packed_reuse(
+            batch,
+            prepared,
+            raw_len,
+            wire_len,
+            &mut decoder,
+            out_slab,
+            ReuseBudget(2),
+        )
+        .await
+        .unwrap();
+
+        // Fallback path uses out_slab and returns basis_cache.
+        assert_eq!(buffered.slab.as_ptr(), out_ptr);
+        assert_eq!(returned_slab.as_ptr(), basis_ptr);
+
+        let open_dirs = Arc::new(AtomicUsize::new(0));
+        Pending::Buffered(buffered)
+            .publish(ReuseBudget(2), 16, &open_dirs)
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&f0).unwrap(), new0);
+        assert_eq!(fs::read(&f1).unwrap(), new1);
+    }
+
+    #[tokio::test]
+    async fn prefetched_scan_failure_preserves_prior_commit_receipt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_wd = WriteDirectory::pin(&tmp.path().join("placeholder")).unwrap();
+        let missing = tmp.path().join("vanished.bin");
+        fs::write(&missing, b"initial").unwrap();
+        let old = statat(CWD, &missing, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        // Remove the basis before pre-scanning so PrefetchReuseSigs fails with NotFound.
+        fs::remove_file(&missing).unwrap();
+
+        let batch = vec![CopyFile {
+            path: missing,
+            parent: FileParent::RootParent(root_wd),
+            existing: Some(old),
+            attrs: attrs(),
+            size: 7,
+            reuse: true,
+        }];
+        let pre = PrefetchReuseSigs::spawn(&batch, ReuseBudget(2), Vec::new()).unwrap();
+
+        let (mut peer, mut writer) = tokio::io::duplex(256);
+        let scan_failed = tokio::sync::Notify::new();
+        let published = AtomicBool::new(false);
+        // Gate publication on the prefetched scan failing first so start_packed_reuse
+        // exercises the scan-error-before-publish arm rather than biased publish-first.
+        let publish = async {
+            scan_failed.notified().await;
+            published.store(true, Ordering::Release);
+            Ok(())
+        };
+        tokio::pin!(publish);
+        let scan = async {
+            let res = pre.wait().await;
+            scan_failed.notify_one();
+            res
+        };
+        let mut encoder = delta::SignatureEncoder::default();
+
+        let (res, receipt) = tokio::join!(
+            start_packed_reuse(&mut writer, publish, scan, &mut encoder),
+            frame::read_json::<String>(&mut peer),
+        );
+        assert!(published.load(Ordering::Acquire));
+        assert_eq!(receipt.unwrap(), stream::COMMITTED);
+        assert!(matches!(
+            res,
+            Err(TransferError::Rejected(ref msg)) if msg.contains("not_found")
+        ));
     }
 }

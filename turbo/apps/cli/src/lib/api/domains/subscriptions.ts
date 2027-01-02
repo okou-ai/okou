@@ -1,11 +1,8 @@
 import type { UsageRecordRange } from "@okouai/api-contracts/contracts/usage-record";
 import { usageSubscriptionTokensContract } from "@okouai/api-contracts/contracts/usage-subscription-tokens";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import {
-  personalModelProvidersMainContract,
-  personalModelProviderAccountsByIdContract,
-  personalSubscriptionsContract,
-} from "@okouai/api-contracts/contracts/personal-model-providers";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
+import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { getClientConfig, handleError } from "../core/client-factory";
 
 export async function listSubscriptions() {
@@ -21,10 +18,7 @@ export async function listSubscriptions() {
 }
 
 export async function getSubscription(id: string) {
-  const client = initClient(
-    personalSubscriptionsContract,
-    await getClientConfig(),
-  );
+  const client = initClient(modelControlsContract, await getClientConfig());
   const result = await client.get({ params: { id }, headers: {} });
   if (result.status === 200) {
     return result.body;
@@ -33,10 +27,7 @@ export async function getSubscription(id: string) {
 }
 
 export async function switchSubscription(id: string) {
-  const client = initClient(
-    personalModelProviderAccountsByIdContract,
-    await getClientConfig(),
-  );
+  const client = initClient(modelControlsContract, await getClientConfig());
   const result = await client.activate({
     params: { id },
     body: {},

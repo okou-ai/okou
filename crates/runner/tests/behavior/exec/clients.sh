@@ -30,3 +30,9 @@ sudo "$BIN_DIR/runner" exec --timeout 75 \
   --sandbox "$SANDBOX_ID" -- python3 -c "$(<"$SCENARIO_DIR/antigravity-models.py")" \
   || fail "Antigravity model selection and ACP"
 echo "PASS: Antigravity model selection and ACP"
+
+echo "--- Test: Grok subscription login and model selection ---"
+sudo "$BIN_DIR/runner" exec --timeout 75 \
+  --sandbox "$SANDBOX_ID" -- python3 -c "$(<"$SCENARIO_DIR/grok-login.py")" \
+  || fail "Grok subscription login and model selection"
+echo "PASS: Grok subscription login and model selection"

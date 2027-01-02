@@ -197,6 +197,7 @@ export async function readBuildTemplateCliVersions() {
     claudeCodeVersion: extract("CLAUDE_CODE_VERSION"),
     codexCliVersion: extract("CODEX_CLI_VERSION"),
     agyVersion: extract("AGY_VERSION"),
+    grokVersion: extract("GROK_VERSION"),
   };
 }
 
