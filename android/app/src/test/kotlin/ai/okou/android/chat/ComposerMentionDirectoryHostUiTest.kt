@@ -197,6 +197,48 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         }
     }
 
+    private fun ChatListApiFixture.artifactMentions(chats: MutableStateFlow<ChatListUiState>) =
+        composerMentions(
+            chats = chats,
+            computers = null,
+            artifacts = service.artifacts,
+            switches = WorkspaceFeatureSwitches({ emptySet() }),
+            invalidations = emptyFlow(),
+            authorized = { true },
+            sessionFailure = { throw it },
+        )
+
+    @Test
+    fun artifactsUseChatsConfirmedWhileWaitingForTheFirstDirectorySync() {
+        ChatListApiFixture().use { api ->
+            val files = ArtifactApiFixture(api)
+            files.install()
+            val source = testConfirmedChat(CHAT_PERSONAL, title = null)
+            val chats = MutableStateFlow(ChatListUiState(confirmedThreads = listOf(source)))
+            val target = ComposerTarget()
+            withDraftComposer(mentionSource = api.artifactMentions(chats)) { model ->
+                openComposerField(model, target)
+                waitMainIdle { model.uiState.value.journal != null }
+                val input = tag("message_input")
+                input.performClick().performTextInput("@Product")
+                waitExists(hasText("Loading references…"))
+                advance(300)
+
+                chats.value =
+                    ChatListUiState(confirmedThreads = listOf(source.copy(title = "Source")))
+                assertTrue(runBlocking { api.refreshArtifactDirectory() })
+                val summary = "${files.summary.title}, Artifact · Source"
+                waitDesc(summary)
+                input.assertIsFocused().assertTextContains("@Product")
+                desc(summary).performClick()
+                assertEquals(
+                    ComposerMentionTarget.Artifact(files.summary.id, files.summary.title),
+                    model.uiState.value.mentions(target).single().target,
+                )
+            }
+        }
+    }
+
     @Test
     fun artifactsFollowSourceVisibilityAndDirectoryRemovalWithoutAnotherEdit() {
         ChatListApiFixture().use { api ->
@@ -206,23 +248,15 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             val source = testConfirmedChat(CHAT_PERSONAL, "Source")
             val local = testConfirmedChat(CHAT_IN_PROJECT, "Product chat")
             val visible = ChatListUiState(confirmedThreads = listOf(source, local))
-            val chats = MutableStateFlow(visible)
-            val mentions =
-                composerMentions(
-                    chats = chats,
-                    computers = null,
-                    artifacts = api.service.artifacts,
-                    switches = WorkspaceFeatureSwitches({ emptySet() }),
-                    invalidations = emptyFlow(),
-                    authorized = { true },
-                    sessionFailure = { throw it },
-                )
+            val chats = MutableStateFlow(ChatListUiState())
             val target = ComposerTarget()
-            withDraftComposer(mentionSource = mentions) { model ->
+            withDraftComposer(mentionSource = api.artifactMentions(chats)) { model ->
                 openComposerField(model, target)
                 waitMainIdle { model.uiState.value.journal != null }
                 val input = tag("message_input")
                 input.performClick().performTextInput("@Product")
+                waitExists(hasText("No references available"))
+                chats.value = visible
                 val summary = "${files.summary.title}, Artifact · Source"
                 val site = "${files.site.title}, Artifact · Source"
                 waitDesc(summary)

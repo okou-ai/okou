@@ -54,6 +54,7 @@ internal fun activeMentionToken(
 
 interface ComposerMentionLocalCatalog {
     val isEmpty: Boolean
+    val canSearchArtifacts: Boolean
 
     fun rankChats(needle: String, limit: Int): List<MentionCandidate>
 }
@@ -63,6 +64,9 @@ data class ListComposerMentionLocalCatalog(
 ) : ComposerMentionLocalCatalog {
     override val isEmpty: Boolean
         get() = chats.isEmpty()
+
+    override val canSearchArtifacts: Boolean
+        get() = chats.isNotEmpty()
 
     override fun rankChats(needle: String, limit: Int): List<MentionCandidate> =
         chats.rankMentions(needle, limit)

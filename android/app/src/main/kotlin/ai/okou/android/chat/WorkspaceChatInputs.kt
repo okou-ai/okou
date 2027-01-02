@@ -150,6 +150,9 @@ private fun ConfirmedChat.toMentionTarget(title: String): ComposerMentionTarget.
 private class WorkspaceMentionLocalCatalog(
     private val confirmedThreads: List<ConfirmedChat>,
 ) : ComposerMentionLocalCatalog {
+    // A chat without a title can still own artifacts.
+    override val canSearchArtifacts = confirmedThreads.isNotEmpty()
+
     // One immutable directory per open picker. Bare @ needs no search text.
     private val searchTitles by
         lazy(LazyThreadSafetyMode.NONE) {
@@ -264,7 +267,8 @@ internal fun composerMentions(
         loadArtifacts =
             artifacts?.let { service ->
                 { keyword, destination, ranked ->
-                    val threads = chats.value.confirmedThreads
+                    // First sync can suspend. Capture the chats when the directory is ready.
+                    val threads by lazy { chats.value.confirmedThreads }
                     service
                         .mentionCandidates(keyword, localOnly) {
                             threads.artifactMentionContext(destination, ranked)

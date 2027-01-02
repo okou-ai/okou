@@ -166,7 +166,7 @@ internal fun currentComposerMentionSource(
             }
         val results =
             inputs.loadArtifacts
-                ?.takeIf { query.length <= 500 }
+                ?.takeIf { local.canSearchArtifacts && query.length <= 500 }
                 ?.let { search ->
                     val ranked by
                         inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
