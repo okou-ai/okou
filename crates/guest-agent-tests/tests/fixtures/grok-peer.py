@@ -1,0 +1,151 @@
+#!/usr/bin/python3
+"""Pinned Grok ACP envelopes with deterministic prompt and cancellation barriers."""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+home = Path(os.environ["GROK_HOME"])
+mode = os.environ["GROK_TEST_MODE"]
+session = "01a2d534-a687-7371-b877-0c26c709fb84"
+
+
+def send(**message):
+    print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+def update(index, kind, **fields):
+    send(
+        method="session/update",
+        params={
+            "sessionId": session,
+            "update": {"sessionUpdate": kind, **fields},
+            "_meta": {"eventId": f"{session}-{index}"},
+        },
+    )
+
+
+def text(index, value):
+    update(index, "agent_message_chunk", content={"type": "text", "text": value})
+
+
+def complete(request):
+    send(id=request, result={"stopReason": "end_turn", "_meta": {"modelId": "grok-4.7"}})
+
+
+assert sys.argv[1] == "agent" and sys.argv[-1] == "stdio"
+assert "--no-leader" in sys.argv and "--model=grok-4.7" in sys.argv
+assert "--reasoning-effort=high" in sys.argv
+policy = json.loads((home / "hooks/okou.json").read_text())
+rule = policy["hooks"]["PreToolUse"][0]
+assert rule["hooks"][0]["failClosed"]
+for tool in (
+    "search_replace", "scheduler_create", "ask_user_question", "image_gen",
+    "web_search", "monitor", "workflow",
+):
+    assert re.fullmatch(rule["matcher"], tool)
+context_hook = policy["hooks"]["PostToolUse"][0]["hooks"][0]
+assert context_hook["command"] == "/usr/local/bin/guest-tool-exec inner-voice"
+assert os.environ["OKOU_INNER_VOICE_SOCKET"]
+assert not re.fullmatch(rule["matcher"], "run_terminal_command")
+assert bool(re.fullmatch(rule["matcher"], "demo__echo")) == (mode == "denied")
+first = None
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, params = msg["method"], msg["params"]
+    if method == "initialize":
+        assert params["protocolVersion"] == 1
+        send(
+            id=msg["id"],
+            result={
+                "protocolVersion": 1,
+                "authMethods": [{"id": "cached_token"}],
+                "_meta": {"agentVersion": "old" if mode == "old" else "1.0.122"},
+            },
+        )
+    elif method == "authenticate":
+        assert params["methodId"] == "cached_token" and params["_meta"]["headless"]
+        send(id=msg["id"], result={})
+    elif method == "session/new":
+        assert params["cwd"] == os.getcwd()
+        assert "managed rule" in params["_meta"]["rules"]
+        assert "current run" in params["_meta"]["rules"]
+        model = "other" if mode == "model" else "grok-4.7"
+        send(id=msg["id"], result={"sessionId": session, "models": {"currentModelId": model}})
+    elif method == "session/close":
+        assert params["sessionId"] == session
+        send(id=msg["id"], result={})
+    elif method == "session/cancel":
+        assert params["sessionId"] == session
+        (home / "cancelled").touch()
+        send(id=first, result={"stopReason": "cancelled", "_meta": {"cancellationCategory": "MidTurnAbort"}})
+    elif method == "session/prompt":
+        assert params["sessionId"] == session
+        if first is not None:
+            assert params["prompt"][0]["text"] == "Follow up"
+            if mode == "cancel-steer":
+                (home / "queued").touch()
+                continue
+            assert mode == "steer"
+            text(11, "First")
+            complete(first)
+            text(11, "First")
+            text(12, "Second")
+            complete(msg["id"])
+            continue
+        first = msg["id"]
+        assert params["prompt"] == [{"type": "text", "text": "Hello"}]
+        if mode in ("steer", "cancel", "cancel-steer"):
+            (home / "ready").touch()
+        elif mode == "eof":
+            sys.exit(0)
+        elif mode == "event-id":
+            text("invalid", "unsequenced")
+            complete(first)
+        elif mode == "denied":
+            update(1, "tool_call", toolCallId="edit", title="search_replace")
+            update(2, "tool_call_update", toolCallId="edit", status="failed", _meta={"toolNotRun": "rejected"})
+            send(id=first, result={"stopReason": "cancelled", "_meta": {"cancellationCategory": "PermissionRejected"}})
+        elif mode == "success":
+            send(method="session/update", params={"sessionId": "unrelated", "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "foreign"}}})
+            update(1, "tool_call", toolCallId="cmd", title="run_terminal_command", rawInput={"command": "pwd"})
+            update(2, "tool_call_update", toolCallId="cmd", status="completed", rawOutput={"exit_code": 0})
+            update(3, "tool_call_update", toolCallId="cmd", status="completed")
+            update(4, "tool_call", toolCallId="mcp", title="use_tool", rawInput={"tool_name": "demo__echo"})
+            update(5, "tool_call_update", toolCallId="mcp", status="completed",
+                   rawOutput={"type": "MCP", "output": {"OkayOutput": "echoed"}})
+            text(6, "ha")
+            text(6, "ha")
+            text(7, "ha")
+            send(method="_x.ai/session/prompt_complete", params={"sessionId": session, "stopReason": "end_turn"})
+            complete(first)
+        elif mode == "retry":
+            text(7, "partial")
+            retry = {
+                "sessionId": session,
+                "update": {"sessionUpdate": "retry_state", "type": "retrying"},
+                "_meta": {"eventId": f"{session}-9"},
+            }
+            send(method="_x.ai/session_notification", params=retry)
+            # Grok can send the retry before the last delta of the failed stream.
+            text(8, " stale")
+            text(10, "partial answer")
+            send(method="_x.ai/session_notification", params=retry)
+            complete(first)
+        else:
+            code, data = {
+                "auth": (-32603, {"http_status": 401}),
+                "credits": (-32603, {"http_status": 402}),
+                "quota": (-32003, {"code": "insufficient_quota", "http_status": 429}),
+                "throttle": (-32003, "HTTP 429"),
+                "server": (-32603, {"http_status": 503}),
+                "unknown": (-32603, {"message": "quoted 401 and 429"}),
+            }[mode]
+            print("private stderr", file=sys.stderr)
+            send(id=first, error={"code": code, "message": "private error", "data": data})
+    else:
+        raise AssertionError(method)
+(home / "closed").touch()

@@ -16,6 +16,7 @@ pub(crate) fn apply_agent_instructions(
         "claude-code" => (".claude", InstructionFilename::Claude),
         "codex" => (".codex", InstructionFilename::Agents),
         "pi" => (".pi/agent", InstructionFilename::Agents),
+        "grok" => (".grok", InstructionFilename::Agents),
         "antigravity" => (".gemini", InstructionFilename::Gemini),
         _ => return Err(io::Error::other("Unsupported instruction framework")),
     };

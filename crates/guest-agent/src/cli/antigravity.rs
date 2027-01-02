@@ -1,13 +1,12 @@
 //! Launch the official Antigravity CLI in ACP (`agy acp`) mode.
 
-mod acp;
 mod backend;
 mod config;
 mod events;
 #[cfg(target_os = "linux")]
 mod memory;
 
-pub(super) use backend::execute_antigravity_acp_for_runtime;
+pub(super) use backend::execute;
 #[cfg(target_os = "linux")]
 pub(super) use memory::recall_prompt;
 
@@ -109,7 +108,7 @@ impl Launch {
         let agents_dir = prepare_runtime_agents_dir(&runtime_dir)?;
         let binary = "/usr/local/bin/agy";
         #[cfg(feature = "test-support")]
-        let binary = runtime.test_antigravity_cli_path.unwrap_or(binary);
+        let binary = runtime.test_acp_cli_path.unwrap_or(binary);
 
         let enable_web_search = !runtime.disable_builtin_web_search
             && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");
@@ -283,11 +282,7 @@ fn write_tool_policy(
     if passive_voice {
         policy.insert(
             "okou-inner-voice".into(),
-            json!({"PreInvocation": [{
-                "type": "command",
-                "command": format!("{} inner-voice", guest_contracts::guest_binary::TOOL_EXEC_PATH),
-                "timeout": 1,
-            }]}),
+            json!({"PreInvocation": [super::passive_voice::command_hook()]}),
         );
     }
     fs::write(agents_dir.join("hooks.json"), serde_json::to_vec(&policy)?)?;

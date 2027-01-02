@@ -6,6 +6,7 @@ pub(crate) enum EffectiveCliFramework {
     Codex,
     Pi,
     Antigravity,
+    Grok,
 }
 
 impl From<CliFramework> for EffectiveCliFramework {
@@ -15,6 +16,7 @@ impl From<CliFramework> for EffectiveCliFramework {
             CliFramework::Codex => Self::Codex,
             CliFramework::Pi => Self::Pi,
             CliFramework::Antigravity => Self::Antigravity,
+            CliFramework::Grok => Self::Grok,
         }
     }
 }
@@ -26,6 +28,7 @@ impl From<EffectiveCliFramework> for CliFramework {
             EffectiveCliFramework::Codex => Self::Codex,
             EffectiveCliFramework::Pi => Self::Pi,
             EffectiveCliFramework::Antigravity => Self::Antigravity,
+            EffectiveCliFramework::Grok => Self::Grok,
         }
     }
 }

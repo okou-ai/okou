@@ -1,9 +1,9 @@
-use super::acp::{AcpNotification, JsonRpcError};
 use super::backend::{
     build_child_env_values, sanitize_operator_stderr_lines, session_id_from_response,
 };
 use super::events::{EventProjector, TurnActivity, UsageTotals};
 use super::*;
+use crate::cli::acp::{self, AcpNotification, JsonRpcError};
 use guest_contracts::antigravity_failure::{
     AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
     AntigravityRpcMethod,
@@ -918,7 +918,7 @@ fn rpc_unknown_model_and_wrapped_http_error_classification_respects_boundaries()
             }),
             "{label}"
         );
-        let mut converted = crate::error::AgentError::from(super::acp::AntigravityAcpError::Rpc {
+        let mut converted = super::backend::cancel_error(acp::AcpError::Rpc {
             method: "session/prompt".into(),
             error: Box::new(rpc_error),
         });
@@ -1858,7 +1858,7 @@ fn quota_notice_only_counts_as_the_complete_final_output() {
 
 #[tokio::test]
 async fn stdout_eof_before_process_exit_preserves_nonzero_exit_code() {
-    let mut client = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {
+    let mut client = acp::AcpClient::spawn(acp::AcpConfig {
         binary: std::path::PathBuf::from("/bin/sh"),
         args: vec![
             "-c".into(),
@@ -1878,7 +1878,7 @@ async fn stdout_eof_before_process_exit_preserves_nonzero_exit_code() {
         .expect_err("expected child exit error");
     let first_failure = err.to_string();
     match err {
-        super::acp::AntigravityAcpError::ChildExited { status, .. } => {
+        acp::AcpError::ChildExited { status, .. } => {
             assert_eq!(status.code(), Some(23));
         }
         other => panic!("expected ChildExited(23), got {other:?}"),
@@ -1888,7 +1888,7 @@ async fn stdout_eof_before_process_exit_preserves_nonzero_exit_code() {
         .await
         .expect_err("expected the first failure on stream reuse");
     match err {
-        super::acp::AntigravityAcpError::Protocol(message) => {
+        acp::AcpError::Protocol(message) => {
             assert_eq!(message, first_failure);
         }
         other => panic!("expected retained protocol error, got {other:?}"),
@@ -3345,7 +3345,7 @@ async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
     );
 
     // 1. Early crash captures stderr into client.stderr_tail().
-    let mut crashed = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {
+    let mut crashed = acp::AcpClient::spawn(acp::AcpConfig {
         binary: std::path::PathBuf::from("/bin/sh"),
         args: vec![
             "-c".into(),
@@ -3360,10 +3360,7 @@ async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
         .next_incoming("early crash stderr test")
         .await
         .expect_err("expected child exit");
-    assert!(matches!(
-        err,
-        super::acp::AntigravityAcpError::ChildExited { .. }
-    ));
+    assert!(matches!(err, acp::AcpError::ChildExited { .. }));
     crashed.terminate().await.expect("terminate after crash");
     assert_eq!(
         crashed.drain_stderr_tail().await,
@@ -3371,7 +3368,7 @@ async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
     );
 
     // 2. Ignoring stdin EOF past eof_grace logs a warning before forced termination.
-    let mut stuck = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {
+    let mut stuck = acp::AcpClient::spawn(acp::AcpConfig {
         binary: std::path::PathBuf::from("/bin/sh"),
         args: vec!["-c".into(), "sleep 30".into()],
         child_env_values: Vec::new(),
@@ -3839,7 +3836,7 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         assert!(!disk_full, "{label}");
         assert_eq!(diagnostic.failure_reason, expected_reason, "{label}");
 
-        let mut converted = crate::error::AgentError::from(super::acp::AntigravityAcpError::Rpc {
+        let mut converted = super::backend::cancel_error(acp::AcpError::Rpc {
             method: method.into(),
             error: Box::new(rpc_error),
         });

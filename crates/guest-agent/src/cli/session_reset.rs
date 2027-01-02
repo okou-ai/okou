@@ -41,6 +41,8 @@ pub(super) fn clear_framework_session_state(
         Framework::Antigravity => {
             clear_antigravity_sessions(&paths::antigravity_config_dir(runtime.home_dir.as_ref()))
         }
+        // The Grok home is already private to this Run.
+        Framework::Grok => return Ok(()),
         Framework::Pi => clear_pi_sessions(&Path::new(runtime.home_dir.as_ref()).join(".pi/agent")),
     }
     .map_err(|error| {
@@ -233,7 +235,7 @@ mod tests {
             #[cfg(debug_assertions)]
             test_pi_cli_path: None,
             #[cfg(feature = "test-support")]
-            test_antigravity_cli_path: None,
+            test_acp_cli_path: None,
             user_env,
         }
     }

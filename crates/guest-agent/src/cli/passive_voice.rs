@@ -8,6 +8,14 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::UnixListener;
 use tokio_util::task::AbortOnDropHandle;
 
+pub(super) fn command_hook() -> serde_json::Value {
+    serde_json::json!({
+        "type": "command",
+        "command": format!("{} inner-voice", guest_contracts::guest_binary::TOOL_EXEC_PATH),
+        "timeout": 1,
+    })
+}
+
 // Never truncate a reminder. If two ready hints exceed the hook budget,
 // leave the second for the next natural invocation.
 #[derive(Default)]
@@ -93,8 +101,8 @@ impl PassiveVoice {
         &self.socket
     }
 
-    // Codex can take an already published hint directly at turn/start. Its
-    // PostToolUse hook competes for the same slot on subsequent steps.
+    // Codex and Grok can take a ready hint at startup. Their PostToolUse
+    // hooks compete for the same slot on subsequent steps.
     pub(super) fn take(&self) -> Option<String> {
         self.pending.take()
     }

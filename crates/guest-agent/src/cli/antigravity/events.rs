@@ -1,8 +1,6 @@
 //! Translate Antigravity ACP notifications and prompt results into the Guest
 //! message/event contract.
 
-use std::collections::HashMap;
-
 use guest_contracts::antigravity_failure::{
     AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
     AntigravityRpcMethod,
@@ -16,9 +14,8 @@ use crate::cli::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::error::AgentError;
 use crate::failure_diagnostics::{is_explicit_disk_full_message, stderr_reports_disk_full};
 
-use super::acp::{AcpNotification, JsonRpcError};
+use crate::cli::acp::{AcpNotification, JsonRpcError, ToolCalls, extract_text_chunk};
 
-const MAX_TOOL_CALLS: usize = 65_536;
 const QUOTA_NOTICE_PREFIX: &str = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
 const MODEL_QUOTA_EXHAUSTED_PREFIX: &str = "You have exhausted your quota on this model.";
 const FIVE_HOUR_LIMIT_PREFIX: &str = "5-hour usage limit reached";
@@ -257,16 +254,6 @@ pub(super) enum TurnActivity {
     TerminalNotice,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ToolState {
-    /// Observed via non-terminal `tool_call_update` before `tool_use` emission.
-    PendingUse,
-    /// `tool_use` emitted; awaiting a terminal status to emit `tool_result`.
-    Active,
-    /// Both `tool_use` and `tool_result` emitted.
-    Completed,
-}
-
 struct ActiveText {
     text: String,
     preview: Option<AssistantTextStream>,
@@ -282,7 +269,7 @@ pub(super) struct EventProjector<'a> {
     text_boundary_pending: bool,
     active_text: Option<ActiveText>,
     next_message_seq: u64,
-    tools: HashMap<String, ToolState>,
+    tools: ToolCalls,
     last_text: String,
     /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
     /// and durable text while waiting to see whether it ends the turn.
@@ -307,7 +294,7 @@ impl<'a> EventProjector<'a> {
             text_boundary_pending: false,
             active_text: None,
             next_message_seq: 0,
-            tools: HashMap::new(),
+            tools: ToolCalls::default(),
             last_text: String::new(),
             pending_notice: PendingNotice::default(),
             settled_prompt_failure: None,
@@ -637,90 +624,22 @@ impl<'a> EventProjector<'a> {
         update: &Map<String, Value>,
         is_update: bool,
     ) -> Result<ProjectedNotification, AgentError> {
-        let tool_call_id = update
-            .get("toolCallId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| AgentError::Execution("Missing Antigravity toolCallId".into()))?;
-        let status = update.get("status").and_then(Value::as_str);
-        let terminal = is_terminal_tool_status(status);
-        let existing = self.tools.get(tool_call_id).copied();
-        let active = existing == Some(ToolState::Active);
+        let tool = self.tools.project(
+            update,
+            is_update,
+            update.get("name").and_then(Value::as_str),
+        )?;
         let mut projected = ProjectedNotification::default();
-        if existing == Some(ToolState::Completed) {
-            return Ok(projected);
-        }
-        // A tool can finish while the model is reporting an error. Only its
-        // first notification starts work, even when the update arrives first.
-        if existing.is_none() {
+        if tool.started {
             self.record_execution();
             projected.activity = TurnActivity::Execution;
             projected.events.extend(self.flush_active_text());
         }
-        if !terminal && (is_update || active) {
-            if existing.is_none() {
-                self.set_tool_state(tool_call_id, ToolState::PendingUse)?;
-            }
-            return Ok(projected);
+        if let Some(call) = tool.call {
+            projected.events.push(self.assistant_event(call));
         }
-        // Fast tools can report completion before a tool_use was observed.
-        if !active {
-            projected.events.push(self.project_new_tool_use(
-                tool_call_id,
-                existing.is_some(),
-                update,
-            )?);
-        }
-        if terminal {
-            self.set_tool_state(tool_call_id, ToolState::Completed)?;
-            projected
-                .events
-                .push(project_tool_result(tool_call_id, status, update));
-        } else {
-            self.set_tool_state(tool_call_id, ToolState::Active)?;
-        }
+        projected.events.extend(tool.result);
         Ok(projected)
-    }
-
-    fn set_tool_state(&mut self, tool_call_id: &str, state: ToolState) -> Result<(), AgentError> {
-        if let Some(existing) = self.tools.get_mut(tool_call_id) {
-            *existing = state;
-            return Ok(());
-        }
-        if self.tools.len() >= MAX_TOOL_CALLS {
-            return Err(AgentError::Execution(
-                "Antigravity tool call count exceeded the guest limit".into(),
-            ));
-        }
-        self.tools.insert(tool_call_id.to_owned(), state);
-        Ok(())
-    }
-
-    fn project_new_tool_use(
-        &mut self,
-        tool_call_id: &str,
-        already_tracked: bool,
-        update: &Map<String, Value>,
-    ) -> Result<Value, AgentError> {
-        if !already_tracked && self.tools.len() >= MAX_TOOL_CALLS {
-            return Err(AgentError::Execution(
-                "Antigravity tool call count exceeded the guest limit".into(),
-            ));
-        }
-        let name = update
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| AgentError::Execution("Missing Antigravity tool name".into()))?;
-        let input = update
-            .get("rawInput")
-            .or_else(|| update.get("args"))
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        Ok(self.assistant_event(json!({
-            "type": "tool_use",
-            "id": tool_call_id,
-            "name": name,
-            "input": input,
-        })))
     }
 
     fn assistant_event(&mut self, content: Value) -> Value {
@@ -735,75 +654,6 @@ impl<'a> EventProjector<'a> {
                 "content": [content],
             }
         })
-    }
-}
-
-fn extract_text_chunk(update: &Map<String, Value>) -> Option<&str> {
-    let content = update.get("content")?.as_object()?;
-    if content.get("type").and_then(Value::as_str) != Some("text") {
-        return None;
-    }
-    content.get("text").and_then(Value::as_str)
-}
-
-fn is_terminal_tool_status(status: Option<&str>) -> bool {
-    matches!(status, Some("completed" | "failed"))
-}
-
-fn project_tool_result(
-    tool_call_id: &str,
-    status: Option<&str>,
-    update: &Map<String, Value>,
-) -> Value {
-    let is_error = status == Some("failed")
-        || update
-            .get("rawOutput")
-            .and_then(|raw| raw.get("exit_code"))
-            .and_then(Value::as_i64)
-            .is_some_and(|code| code != 0);
-    let content = extract_tool_output(update, is_error);
-    json!({
-        "type": "user",
-        "message": {
-            "role": "user",
-            "content": [{
-                "type": "tool_result",
-                "tool_use_id": tool_call_id,
-                "content": content,
-                "is_error": is_error,
-            }]
-        }
-    })
-}
-
-fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
-    if let Some(raw) = update.get("rawOutput") {
-        if let Some(output) = raw.get("output").and_then(Value::as_str) {
-            return output.to_owned();
-        }
-        if let Some(error_msg) = raw.get("error").and_then(Value::as_str) {
-            return error_msg.to_owned();
-        }
-    }
-    if let Some(items) = update.get("content").and_then(Value::as_array) {
-        let mut combined = String::new();
-        for item in items {
-            if let Some(text) = item
-                .pointer("/content/text")
-                .and_then(Value::as_str)
-                .or_else(|| item.get("text").and_then(Value::as_str))
-            {
-                combined.push_str(text);
-            }
-        }
-        if !combined.is_empty() {
-            return combined;
-        }
-    }
-    if is_error {
-        "Tool failed".to_owned()
-    } else {
-        String::new()
     }
 }
 

@@ -965,8 +965,8 @@ The image pins the stable Linux binary and locks its version through
 `/etc/grok/requirements.toml`. To upgrade it, compare the installer artifacts for
 both architectures with the versioned downloads, update the digests and
 `GROK_VERSION` in `build-template.sh` together with `SANDBOX_CLI_VERSIONS.grok`,
-then run the image's direct CLI test. Guest Agent checks the API's requested
-version against its build pin before creating a login.
+then run the image's direct and primary CLI tests. Guest Agent checks the
+API's requested version against its build pin before creating a login.
 
 Guest Agent gives each Grok Run a private `GROK_HOME` under its runtime directory.
 It atomically writes a placeholder to `auth.json` before launch. The CLI writes
@@ -982,6 +982,17 @@ admitted account's bearer token only on `https://cli-chat-proxy.grok.com` for
 the listed profile, settings, model, billing and inference requests. A 401
 invalidates the cached grant. The next request asks the API for a refresh.
 The addon forwards the original failure and never replays inference.
+
+When upgrading Grok, verify that ACP still advertises the pinned version,
+accepts the cached login and reports the admitted model. Exercise a disabled
+edit with automatic approval enabled. The PreToolUse hook must reject the
+edit before the file changes. Check the terminal prompt reply on failures
+because the CLI can exit successfully after an upstream error.
+
+Interrupt a text stream and confirm that text chunks and retry notices still
+carry `_meta.eventId` in the form `<sessionId>-<sequence>`. The sequence must
+increase across prompts. A retry notice can arrive before the last chunk of
+the failed attempt. Only the replacement text should be saved.
 
 Keep model routes disabled until the matching Runner, primary agent driver
 and client readers are deployed. For rollback, stop new admissions and let

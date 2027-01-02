@@ -60,6 +60,7 @@ pub(super) enum NativeRunOutcome {
 pub(super) enum NativeRunOutput {
     CodexAppServer { stderr: Vec<String> },
     AntigravityAcp,
+    GrokAcp,
 }
 
 impl NativeRunOutcome {
@@ -117,6 +118,7 @@ impl NativeRunOutcome {
             NativeRunOutput::CodexAppServer { stderr } => {
                 (CODEX_APP_SERVER_LABEL, "Codex", Some(stderr))
             }
+            NativeRunOutput::GrokAcp => ("grok acp", "Grok", None),
             NativeRunOutput::AntigravityAcp => (ANTIGRAVITY_ACP_LABEL, "Antigravity", None),
         };
         if let Err(active_input_error) = active_input_result {
