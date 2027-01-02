@@ -45,7 +45,7 @@ import {
   artifactCatalogContract,
   type ArtifactDetail,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import {
   hostContract,
   type HostedSiteCompleteResponse,
@@ -277,10 +277,6 @@ export function createChatFilesBddApi(context: TestContext) {
     return chatFilesApp(context)(chatThreadsContract);
   }
 
-  function runModelsClient() {
-    return chatFilesApp(context)(runModelsMainContract);
-  }
-
   /** The member preference, else Auto (null), as a client sends it. */
   async function defaultCreateThreadModel(
     actor: ApiTestUser | null,
@@ -289,7 +285,9 @@ export function createChatFilesBddApi(context: TestContext) {
       return null;
     }
     const available = await accept(
-      runModelsClient().list({ headers: authenticate(context, actor) }),
+      chatFilesApp(context)(modelControlsContract).runModels({
+        headers: authenticate(context, actor),
+      }),
       [200],
     );
     const preference = await accept(
