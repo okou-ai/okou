@@ -5404,6 +5404,13 @@
         "promptLabel": "Tugas pertama Anda",
         "start": "Mulai tugas pertama saya",
         "title": "Mari mulai tugas pertama Anda"
+      },
+      "work": {
+        "copy": "Ceritakan pekerjaan Anda, lalu hubungkan satu alat untuk tugas pertama yang sesuai. Anda juga dapat melewati langkah ini dan menghubungkannya nanti.",
+        "empty": "Pilih bidang kerja untuk melihat alat yang sesuai",
+        "mobileCopy": "Kami akan menampilkan alat yang sesuai. Hubungkan satu, atau lewati.",
+        "question": "Apa pekerjaan utama Anda?",
+        "tools": "Hubungkan alat"
       }
     }
   },

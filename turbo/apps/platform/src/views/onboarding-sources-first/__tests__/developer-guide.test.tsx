@@ -151,8 +151,112 @@ test("the web role choice distinguishes coding vs non-coding and keeps Work on s
   );
   click(await findAction("button", "Continue"));
   await expect(
-    screen.findByRole("heading", { name: "What kind of work do you do?" }),
+    screen.findByRole("heading", { name: "What do you mainly do?" }),
   ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/onboarding/sources");
+});
+
+function mockWorkTools() {
+  mockOnboardingConnectorCatalog(
+    context,
+    (
+      [
+        ["notion", "Notion", true],
+        ["google-drive", "Google Drive", false],
+        ["hubspot", "HubSpot", false],
+      ] as const
+    ).map(([slug, label, hasAccount]) => {
+      return onboardingSourceItem({
+        slug,
+        label,
+        description: label,
+        hasAccount,
+      });
+    }),
+  );
+}
+
+test("Work picks an industry and its tools on one page, and Back returns to the role choice", async () => {
+  mockWorkTools();
+  await start("/onboarding?flow=source_first");
+  await screen.findByText("Choose your work to see the tools that fit");
+  await expect(findAction("button", "Skip")).resolves.toBeDisabled();
+  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  expect(queryAction("button", "Software & apps")).toBeNull();
+
+  click(await findPick("Design & creative"));
+  await expect(
+    findAction("button", "Connect Google Drive"),
+  ).resolves.toBeInTheDocument();
+  expect(queryAction("button", "Connect HubSpot")).toBeNull();
+  await expect(findAction("button", "Skip")).resolves.toBeEnabled();
+  await waitFor(async () => {
+    await expect(findAction("button", "Continue")).resolves.toBeEnabled();
+  });
+
+  // Another industry brings its own tools and keeps the connected one.
+  click(await findPick("Sales & customer development"));
+  await expect(
+    findAction("button", "Connect HubSpot"),
+  ).resolves.toBeInTheDocument();
+  expect(queryAction("button", "Connect Google Drive")).toBeNull();
+  await expect(
+    findAction("button", "Manage Notion access"),
+  ).resolves.toBeInTheDocument();
+
+  click(await findAction("button", "Back"));
+  await expect(
+    screen.findByRole("heading", { name: "How will you use Okou?" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("progress saved on the earlier industry step resumes on the combined page", async () => {
+  mockWorkTools();
+  mockOnboardingDraft(context, {
+    step: "industry",
+    answers: {
+      flow: "source_first",
+      industry: "design",
+      experienced: null,
+      provider: null,
+      startingPromptDraft: "",
+      startingPromptKey: "",
+      startingPromptOutput: null,
+      recommendationJobId: null,
+      recommendationStartedAt: null,
+    },
+  });
+  await start("/onboarding");
+  await expect(
+    findAction("button", "Connect Google Drive"),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/onboarding/sources");
+  await expect(findPick("Design & creative")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("reloading the role choice after Back from Work keeps the choice open", async () => {
+  mockOnboardingDraft(context, {
+    step: "sources",
+    answers: {
+      flow: "source_first",
+      industry: "design",
+      experienced: null,
+      provider: null,
+      startingPromptDraft: "",
+      startingPromptKey: "",
+      startingPromptOutput: null,
+      recommendationJobId: null,
+      recommendationStartedAt: null,
+    },
+  });
+  await start("/onboarding?flow=choose");
+  await expect(
+    screen.findByRole("heading", { name: "How will you use Okou?" }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/onboarding");
 });
 
 test("Builder opens the theme step first for paid workspaces and Back returns to the role choice", async () => {

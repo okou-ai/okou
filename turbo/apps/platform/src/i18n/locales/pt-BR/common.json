@@ -5465,6 +5465,13 @@
         "promptLabel": "Sua primeira tarefa",
         "start": "Começar minha primeira tarefa",
         "title": "Vamos começar sua primeira tarefa"
+      },
+      "work": {
+        "copy": "Conte o que você faz e conecte uma ferramenta para receber uma primeira tarefa que combine com você. Você também pode pular e conectar depois.",
+        "empty": "Escolha sua área para ver as ferramentas que combinam",
+        "mobileCopy": "Vamos mostrar as ferramentas que combinam com você. Conecte uma ou pule.",
+        "question": "O que você faz principalmente?",
+        "tools": "Conecte uma ferramenta"
       }
     }
   },

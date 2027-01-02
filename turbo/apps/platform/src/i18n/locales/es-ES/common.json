@@ -5465,6 +5465,13 @@
         "promptLabel": "Tu primera tarea",
         "start": "Empezar mi primera tarea",
         "title": "Empecemos tu primera tarea"
+      },
+      "work": {
+        "copy": "Cuéntanos a qué te dedicas y conecta una herramienta para empezar con una tarea a tu medida. También puedes saltar este paso y conectarla más adelante.",
+        "empty": "Elige tu área de trabajo para ver las herramientas adecuadas",
+        "mobileCopy": "Te mostraremos las herramientas adecuadas. Conecta una o salta este paso.",
+        "question": "¿A qué te dedicas principalmente?",
+        "tools": "Conecta una herramienta"
       }
     }
   },

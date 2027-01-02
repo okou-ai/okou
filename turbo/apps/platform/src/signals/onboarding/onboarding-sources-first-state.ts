@@ -316,8 +316,13 @@ export const selectStartingPromptOutput$ = command(
 /** Navigation, progress and telemetry all follow the selected plan. */
 export const sourcesFirstSteps$ = computed(
   (get): readonly SourcesFirstStep[] => {
-    if (get(sourcesFirstFlow$).developer) {
+    const { developer, roleFirst } = get(sourcesFirstFlow$);
+    if (developer) {
       return ["experience", "ready"];
+    }
+    if (roleFirst) {
+      // The industry question opens the sources step, above the tools it picks.
+      return ["sources", "experience", "slack", "ready"];
     }
     return ["industry", "sources", "experience", "slack", "ready"];
   },
