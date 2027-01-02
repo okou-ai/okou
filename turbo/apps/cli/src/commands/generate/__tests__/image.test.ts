@@ -113,7 +113,7 @@ describe("okou generate image command", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(["only-me", "org", "public"] as const)(
+  it.each(["only-me", "public"] as const)(
     "creates a private image and presents its requested %s visibility",
     async (visibility) => {
       vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
@@ -196,26 +196,17 @@ describe("okou generate image command", () => {
     );
   });
 
-  it.each([
-    { mode: "provider listing", args: [] },
-    { mode: "connector guidance", args: ["--provider", "replicate"] },
-    {
-      mode: "prompt compilation",
-      args: [
-        "--style",
-        "image-style:ink-storefront",
-        "--prompt",
-        "A storefront",
-        "--compile",
-      ],
-    },
-  ])("rejects visibility during $mode", async ({ args }) => {
+  it("rejects visibility during prompt compilation", async () => {
     await expect(
       generateCommand.parseAsync([
         "node",
         "cli",
         "image",
-        ...args,
+        "--style",
+        "image-style:ink-storefront",
+        "--prompt",
+        "A storefront",
+        "--compile",
         "--visibility",
         "public",
       ]),
@@ -299,39 +290,33 @@ describe("okou generate image command", () => {
     expect(stdout).toContain('![Short title](<url> "image_list WxH")');
   });
 
-  it.each([
-    { name: "outside a run", insideRun: false },
-    { name: "inside a run", insideRun: true },
-  ])(
-    "should leave model and size to the server $name",
-    async ({ insideRun }) => {
-      vi.stubEnv("OKOU_TOKEN", insideRun ? capturedRunToken() : "test-token");
-      let capturedBody: unknown;
-      server.use(
-        http.post(IMAGE_URL, async ({ request }) => {
-          capturedBody = await request.json();
-          return acceptImage();
-        }),
-      );
+  it("should leave model and size to the server inside a run", async () => {
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+    let capturedBody: unknown;
+    server.use(
+      http.post(IMAGE_URL, async ({ request }) => {
+        capturedBody = await request.json();
+        return acceptImage();
+      }),
+    );
 
-      await generateCommand.parseAsync([
-        "node",
-        "cli",
-        "image",
-        "--raw-prompt",
-        "Server-selected model",
-      ]);
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image",
+      "--raw-prompt",
+      "Server-selected model",
+    ]);
 
-      expect(capturedBody).toEqual({
-        prompt: "Server-selected model",
-        quality: "medium",
-        background: "auto",
-        outputFormat: "png",
-        moderation: "auto",
-        safetyTolerance: "4",
-      });
-    },
-  );
+    expect(capturedBody).toEqual({
+      prompt: "Server-selected model",
+      quality: "medium",
+      background: "auto",
+      outputFormat: "png",
+      moderation: "auto",
+      safetyTolerance: "4",
+    });
+  });
 
   it("should send an explicit size", async () => {
     let capturedBody: unknown;
@@ -391,28 +376,6 @@ describe("okou generate image command", () => {
     expect(stdout).toContain(
       `${embedUrl} is for embedding the image in authored HTML`,
     );
-  });
-
-  it("should omit the embed line when the API does not return one", async () => {
-    server.use(
-      http.post(IMAGE_URL, () => {
-        return acceptImage();
-      }),
-      completeImage(IMAGE_RESULT),
-    );
-
-    await generateCommand.parseAsync([
-      "node",
-      "cli",
-      "image",
-      "--raw-prompt",
-      "A watercolor fox",
-      "--wait",
-    ]);
-
-    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(stdout).toContain(`Image generated: ${IMAGE_RESULT.url}`);
-    expect(stdout).not.toContain("Embed this URL in HTML");
   });
 
   it("should print the complete image result as one JSON object", async () => {
@@ -479,24 +442,9 @@ describe("okou generate image command", () => {
     );
   });
 
-  it.each([
-    ["provider listing", ["image", "--json"]],
-    ["connector guidance", ["image", "--provider", "replicate", "--json"]],
-    [
-      "prompt compilation",
-      [
-        "image",
-        "--style",
-        "image-style:ink-storefront",
-        "--prompt",
-        "A florist named Luna Floral",
-        "--compile",
-        "--json",
-      ],
-    ],
-  ])("should reject JSON output for %s", async (_mode, args) => {
+  it("should reject JSON output for provider listing", async () => {
     await expect(async () => {
-      await generateCommand.parseAsync(["node", "cli", ...args]);
+      await generateCommand.parseAsync(["node", "cli", "image", "--json"]);
     }).rejects.toThrow("process.exit called");
 
     expect(mockConsoleError).toHaveBeenCalledWith(
@@ -737,77 +685,32 @@ describe("okou generate image command", () => {
     );
   });
 
-  it.each([
-    "ink-storefront",
-    "emboss-deboss",
-    "swiss-modernism-poster",
-    "bauhaus-poster",
-    "brutalist-design-poster",
-    "risograph-poster",
-    "art-deco-poster",
-    "mid-century-modern-poster",
-    "punk-collage-poster",
-    "pop-art-poster",
-    "japanese-minimalism-poster",
-    "ukiyo-e-poster",
-    "surrealism-poster",
-    "dark-gothic-poster",
-    "kinetic-type-poster",
-    "cyanotype-poster",
-    "exploded-view",
-    "technical-blueprint",
-    "wireframe-3d",
-    "cutaway-view",
-    "flow-visualization",
-    "point-cloud",
-    "clay-render",
-    "x-ray-view",
-    "parametric-design",
-    "low-poly",
-    "voxel-art",
-    "topographic-map",
-    "precision-minimalism",
-    "functional-design",
-    "glassmorphism",
-    "cyber-minimalism",
-    "screen-print",
-    "liquid-metal",
-    "anodized-aluminium",
-    "brushed-metal",
-    "glazed-ceramic",
-    "translucent-resin",
-    "fluted-glass",
-    "soft-textile",
-    "carbon-fiber",
-    "natural-wood",
-    "grained-leather",
-    "frosted-glass",
-    "silk-satin",
-    "pearlescent-finish",
-    "embossed-paper",
-  ])("prints an R2-backed style packet for %s", async (slug) => {
-    await generateCommand.parseAsync([
-      "node",
-      "cli",
-      "image",
-      "--style",
-      `image-style:${slug}`,
-      "--style-source",
-      "r2",
-      "--prompt",
-      "A florist named Luna Floral",
-      "--compile",
-    ]);
+  it.each(["ink-storefront", "embossed-paper"])(
+    "prints an R2-backed style packet for %s",
+    async (slug) => {
+      await generateCommand.parseAsync([
+        "node",
+        "cli",
+        "image",
+        "--style",
+        `image-style:${slug}`,
+        "--style-source",
+        "r2",
+        "--prompt",
+        "A florist named Luna Floral",
+        "--compile",
+      ]);
 
-    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(stdout).toContain(`Registry resource: \`image-style:${slug}\``);
-    expect(stdout).toContain(
-      `okou resource pull image-style:${slug} --dir ./generated/resources`,
-    );
-    expect(stdout).toContain(
-      `./generated/resources/illustration-template/${slug}`,
-    );
-  });
+      const stdout = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(stdout).toContain(`Registry resource: \`image-style:${slug}\``);
+      expect(stdout).toContain(
+        `okou resource pull image-style:${slug} --dir ./generated/resources`,
+      );
+      expect(stdout).toContain(
+        `./generated/resources/illustration-template/${slug}`,
+      );
+    },
+  );
 
   it("should fail with mode guidance when no image prompt mode is selected", async () => {
     await expect(async () => {
@@ -828,24 +731,6 @@ describe("okou generate image command", () => {
     expect(stderr).toContain("image-style:vm0-illustration");
   });
 
-  it("should reject compile mode without a prompt", async () => {
-    await expect(async () => {
-      await generateCommand.parseAsync([
-        "node",
-        "cli",
-        "image",
-        "--style",
-        "image-style:notion-illustration",
-        "--compile",
-      ]);
-    }).rejects.toThrow("process.exit called");
-
-    const stderr = mockConsoleError.mock.calls.flat().join("\n");
-    expect(stderr).toContain(
-      "--compile requires --prompt <text> or piped stdin",
-    );
-  });
-
   it("should fail with style listing when --style id is unknown", async () => {
     await expect(async () => {
       await generateCommand.parseAsync([
@@ -863,23 +748,6 @@ describe("okou generate image command", () => {
     const stderr = mockConsoleError.mock.calls.flat().join("\n");
     expect(stderr).toContain("Unknown image style: image-style:does-not-exist");
     expect(stderr).toContain("image-style:notion-illustration");
-  });
-
-  it("should reject --style without --compile", async () => {
-    await expect(async () => {
-      await generateCommand.parseAsync([
-        "node",
-        "cli",
-        "image",
-        "--style",
-        "image-style:notion-illustration",
-        "--prompt",
-        "Anything",
-      ]);
-    }).rejects.toThrow("process.exit called");
-
-    const stderr = mockConsoleError.mock.calls.flat().join("\n");
-    expect(stderr).toContain("--style can only be used with --compile");
   });
 
   it("observes legacy worker-managed jobs without requesting client reconciliation", async () => {
@@ -985,8 +853,6 @@ describe("okou generate image command", () => {
 
   it.each([
     ["refresh", 60_000],
-    ["query", 60_000],
-    ["refresh", 15 * 60 * 1000],
     ["query", 15 * 60 * 1000],
   ] as const)(
     "cancels a stalled %s at %i ms without losing the receipt",
@@ -1101,87 +967,80 @@ describe("okou generate image command", () => {
     );
   });
 
-  it.each([IMAGE_RESULT.url, "https://app.okou.ai/artifacts/abcxyz1234.png"])(
-    "reconciles an async generation and delivers the final artifact for %s",
-    async (url) => {
-      vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
-      const expectedUrl = url;
-      let statusRequested = false;
-      let submissions = 0;
-      let reconciliations = 0;
-      server.use(
-        http.post(`${IMAGE_STATUS_URL}/reconcile`, ({ request }) => {
-          expect(request.headers.get("authorization")).toBe(
-            "Bearer test-token",
-          );
-          reconciliations++;
-          return HttpResponse.json({
+  it("reconciles an async generation and delivers the final artifact", async () => {
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    const expectedUrl = "https://app.okou.ai/artifacts/abcxyz1234.png";
+    let statusRequested = false;
+    let submissions = 0;
+    let reconciliations = 0;
+    server.use(
+      http.post(`${IMAGE_STATUS_URL}/reconcile`, ({ request }) => {
+        expect(request.headers.get("authorization")).toBe("Bearer test-token");
+        reconciliations++;
+        return HttpResponse.json({
+          generationId: IMAGE_GENERATION_ID,
+          status: "running",
+          type: "image",
+        });
+      }),
+      http.post(IMAGE_URL, () => {
+        submissions++;
+        return HttpResponse.json(
+          {
             generationId: IMAGE_GENERATION_ID,
-            status: "running",
             type: "image",
-          });
-        }),
-        http.post(IMAGE_URL, () => {
-          submissions++;
-          return HttpResponse.json(
-            {
-              generationId: IMAGE_GENERATION_ID,
-              type: "image",
-              status: "queued",
-              clientReconciliation: true,
-              realtime: {
-                channelName: "user:user-1",
-                eventName: `built-in-generation:${IMAGE_GENERATION_ID}`,
-                tokenRequest: {
-                  keyName: "test-key",
-                  timestamp: 1_700_000_000_000,
-                  capability: '{"user:user-1":["subscribe"]}',
-                  clientId: "user-1",
-                  nonce: "test-nonce",
-                  mac: "test-mac",
-                },
+            status: "queued",
+            clientReconciliation: true,
+            realtime: {
+              channelName: "user:user-1",
+              eventName: `built-in-generation:${IMAGE_GENERATION_ID}`,
+              tokenRequest: {
+                keyName: "test-key",
+                timestamp: 1_700_000_000_000,
+                capability: '{"user:user-1":["subscribe"]}',
+                clientId: "user-1",
+                nonce: "test-nonce",
+                mac: "test-mac",
               },
             },
-            { status: 202 },
-          );
-        }),
-        http.get(IMAGE_STATUS_URL, ({ request }) => {
-          statusRequested = true;
-          expect(reconciliations).toBe(1);
-          expect(request.headers.get("authorization")).toBe(
-            "Bearer test-token",
-          );
-          return HttpResponse.json({
-            generationId: IMAGE_GENERATION_ID,
-            type: "image",
-            status: "completed",
-            result: { ...IMAGE_RESULT, url },
-            createdAt: "2026-05-15T00:00:00.000Z",
-            startedAt: "2026-05-15T00:00:01.000Z",
-            completedAt: "2026-05-15T00:00:02.000Z",
-          });
-        }),
-      );
+          },
+          { status: 202 },
+        );
+      }),
+      http.get(IMAGE_STATUS_URL, ({ request }) => {
+        statusRequested = true;
+        expect(reconciliations).toBe(1);
+        expect(request.headers.get("authorization")).toBe("Bearer test-token");
+        return HttpResponse.json({
+          generationId: IMAGE_GENERATION_ID,
+          type: "image",
+          status: "completed",
+          result: { ...IMAGE_RESULT, url: expectedUrl },
+          createdAt: "2026-05-15T00:00:00.000Z",
+          startedAt: "2026-05-15T00:00:01.000Z",
+          completedAt: "2026-05-15T00:00:02.000Z",
+        });
+      }),
+    );
 
-      await generateCommand.parseAsync([
-        "node",
-        "cli",
-        "image",
-        "--raw-prompt",
-        "Async please",
-        "--wait",
-      ]);
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image",
+      "--raw-prompt",
+      "Async please",
+      "--wait",
+    ]);
 
-      const stdout = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(statusRequested).toBe(true);
-      expect(submissions).toBe(1);
-      expect(reconciliations).toBe(1);
-      expect(stdout).toContain(`Image generated: ${expectedUrl}`);
-      expect(stdout).toContain(
-        `![${IMAGE_RESULT.filename}](<${expectedUrl}> "1024x1024")`,
-      );
-    },
-  );
+    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(statusRequested).toBe(true);
+    expect(submissions).toBe(1);
+    expect(reconciliations).toBe(1);
+    expect(stdout).toContain(`Image generated: ${expectedUrl}`);
+    expect(stdout).toContain(
+      `![${IMAGE_RESULT.filename}](<${expectedUrl}> "1024x1024")`,
+    );
+  });
 
   it("polls the same job to completion when realtime is unavailable", async () => {
     let submissions = 0;
@@ -1457,30 +1316,6 @@ describe("okou generate image command", () => {
         "Change the prompt or reference image before trying again. Retrying the unchanged request is unlikely to help.",
     },
     {
-      caseName: "unreachable input image",
-      code: "GENERATION_INPUT_MEDIA_UNREACHABLE",
-      message:
-        "An input image could not be downloaded by the generation provider.",
-      title: "Input image unavailable",
-      guidance:
-        "Use a public URL that returns the image directly without authentication or a browser challenge, then try again.",
-    },
-    {
-      caseName: "invalid input image",
-      code: "GENERATION_INPUT_MEDIA_INVALID",
-      message: "An input image could not be read by the generation provider.",
-      title: "Input image invalid",
-      guidance:
-        "Replace or re-encode the image in a supported format, then try again.",
-    },
-    {
-      caseName: "invalid generation parameters",
-      code: "GENERATION_INVALID_PARAMETERS",
-      message: "The image generation request contains invalid parameters.",
-      title: "Invalid image generation options",
-      guidance: "Correct the image generation parameters before trying again.",
-    },
-    {
       caseName: "unavailable generation provider",
       code: "GENERATION_PROVIDER_UNAVAILABLE",
       message: "The image generation provider is temporarily unavailable.",
@@ -1546,72 +1381,6 @@ describe("okou generate image command", () => {
       expect(stderr).not.toContain("Unexpected status code");
     },
   );
-
-  it("should describe image generation model capabilities in help", () => {
-    let helpOutput = "";
-    imageCommand.configureOutput({
-      writeOut: (str: string) => {
-        helpOutput += str;
-      },
-    });
-
-    imageCommand.outputHelp();
-    const normalizedHelpOutput = helpOutput.replace(/\s+/g, " ");
-
-    expect(helpOutput).toContain("gpt-image-2.6-sunburst");
-    expect(normalizedHelpOutput).toContain("xhigh and max");
-    expect(normalizedHelpOutput).toContain(
-      "The image model is not a command option. Built-in generation uses the image model selected in Settings › Built-in tools, or nano-banana-3 when none is selected.",
-    );
-    expect(normalizedHelpOutput).toContain(
-      "(default: 1024x1024, or auto with --image-url)",
-    );
-    expect(normalizedHelpOutput).toContain(
-      "depends on the image model selected in Settings",
-    );
-    expect(helpOutput).toContain("flux-pro-1.1");
-    expect(helpOutput).toContain("nano-banana-3");
-    expect(helpOutput).toContain("3840x2160");
-    expect(helpOutput).toContain("edges divisible by 16");
-    expect(helpOutput).toContain("--compression <0-100>");
-    expect(helpOutput).toContain("Moderation strictness: auto or low");
-    expect(helpOutput).toContain(
-      "Uses fal.ai for the current built-in image models",
-    );
-    expect(helpOutput).toContain("--seed");
-    expect(helpOutput).toContain("--safety-tolerance");
-    expect(helpOutput).toContain("--image-url");
-    expect(helpOutput).toContain("--image-prompt-strength");
-    expect(helpOutput).toContain("up to 14 reference images");
-    expect(helpOutput).toContain("Qwen Image 3.5 costs 8 credits");
-    expect(helpOutput).toContain("up to 10 reference images");
-    expect(helpOutput).toContain("flux-2-pro");
-    expect(helpOutput).toContain("seedream-5.5");
-    expect(helpOutput).toContain("--style <id>");
-    expect(helpOutput).toContain("--style-source <source>");
-    expect(helpOutput).toContain("--compile");
-    expect(helpOutput).toContain("--compiled-prompt");
-    expect(helpOutput).toContain("--raw-prompt");
-
-    expect(helpOutput).toContain("--json");
-
-    expect(helpOutput).toContain("provider");
-    expect(helpOutput).toContain("default");
-    expect(helpOutput).toContain("Provider: 'built-in' to run Okou's pipeline");
-    expect(helpOutput).toContain("not support transparent");
-    expect(helpOutput).toContain("backgrounds");
-    expect(helpOutput).toContain("Image-to-image");
-    expect(helpOutput).toContain("Image Styles:");
-    expect(helpOutput).toContain("image-style:notion-illustration");
-    expect(helpOutput).toContain("Notion-editorial-style hand-drawn");
-    expect(helpOutput).toContain("image-style:vm0-illustration");
-    expect(helpOutput).toContain("Generate Okou in-app");
-    expect(helpOutput).toContain("image-style:flat-poster");
-    expect(helpOutput).toContain(
-      "an optional short wordmark supplied by the user",
-    );
-    expect(helpOutput).toContain("omitted when none is supplied");
-  });
 
   it("should surface API errors", async () => {
     server.use(

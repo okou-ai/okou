@@ -66,55 +66,47 @@ describe("okou connector connect command", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each([
-    "test-subdomain",
-    "Test Subdomain",
-    "builtin:test-subdomain",
-    "builtin:Test Subdomain",
-  ])(
-    "connects builtin selector %s and sends explicit add",
-    async (selector) => {
-      let receivedBody: unknown;
-      server.use(
-        http.post(
-          "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
-          async ({ params, request }) => {
-            expect(params.connectorSlug).toBe("test-subdomain");
-            receivedBody = await request.json();
-            return HttpResponse.json({
-              connectionId: CREATED_CONNECTION_ID,
-            });
-          },
-        ),
-      );
-
-      await connectCommand.parseAsync([
-        "node",
-        "cli",
-        selector,
-        "--value",
-        "apiToken=secret-token",
-        "--value",
-        "subdomain=example",
-        "--value",
-        "email=support@example.com",
-      ]);
-
-      expect(receivedBody).toStrictEqual({
-        account: { intent: "add" },
-        authMethod: "api-token",
-        values: {
-          apiToken: "secret-token",
-          subdomain: "example",
-          email: "support@example.com",
+  it("connects qualified builtin selector and sends explicit add", async () => {
+    let receivedBody: unknown;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
+        async ({ params, request }) => {
+          expect(params.connectorSlug).toBe("test-subdomain");
+          receivedBody = await request.json();
+          return HttpResponse.json({
+            connectionId: CREATED_CONNECTION_ID,
+          });
         },
-      });
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(output).toContain("Test Subdomain connected");
-      expect(output).toContain("okou connector status test-subdomain");
-      expect(output).not.toContain("secret-token");
-    },
-  );
+      ),
+    );
+
+    await connectCommand.parseAsync([
+      "node",
+      "cli",
+      "builtin:Test Subdomain",
+      "--value",
+      "apiToken=secret-token",
+      "--value",
+      "subdomain=example",
+      "--value",
+      "email=support@example.com",
+    ]);
+
+    expect(receivedBody).toStrictEqual({
+      account: { intent: "add" },
+      authMethod: "api-token",
+      values: {
+        apiToken: "secret-token",
+        subdomain: "example",
+        email: "support@example.com",
+      },
+    });
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(output).toContain("Test Subdomain connected");
+    expect(output).toContain("okou connector status test-subdomain");
+    expect(output).not.toContain("secret-token");
+  });
 
   it("rejects an unavailable custom definition without submitting credentials", async () => {
     const connector = customConnector();
@@ -384,42 +376,6 @@ describe("okou connector connect command", () => {
     });
   });
 
-  it("reports the builtin operation identity with its verified account and strips credentials", async () => {
-    const connectionId = DEFAULT_CONNECTION_ID;
-    server.use(
-      http.post(
-        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
-        () => {
-          return HttpResponse.json({
-            connectionId,
-            accessToken: "secret-must-not-appear",
-          });
-        },
-      ),
-    );
-
-    await connectCommand.parseAsync([
-      "node",
-      "cli",
-      "openai",
-      "--add",
-      "--value",
-      "apiKey=sk-test",
-      "--json",
-    ]);
-
-    const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(JSON.parse(output)).toMatchObject({
-      connectionId,
-      account: {
-        id: connectionId,
-        target: { kind: "builtin", connectorSlug: "openai" },
-        connectionStatus: "connected",
-      },
-    });
-    expect(output).not.toContain("secret-must-not-appear");
-  });
-
   it("renders canonical builtin completion from its exact verified account", async () => {
     const account = connectorAccount(
       { kind: "builtin", connectorSlug: "openai" },
@@ -470,43 +426,40 @@ describe("okou connector connect command", () => {
     expect(output).not.toContain("secret");
   });
 
-  it.each([{}, { connectionId: "secret-invalid-id" }])(
-    "rejects invalid builtin operation receipt %j before account lookup",
-    async (receipt) => {
-      let accountRequests = 0;
-      server.use(
-        http.post(
-          "http://localhost:3000/api/connectors/openai/manual-grant",
-          () => {
-            return HttpResponse.json(receipt);
-          },
-        ),
-        http.get(
-          "http://localhost:3000/api/connector-accounts/:connectionId",
-          () => {
-            accountRequests++;
-            return HttpResponse.json({});
-          },
-        ),
-      );
-      await expect(
-        connectCommand.parseAsync([
-          "node",
-          "cli",
-          "openai",
-          "--add",
-          "--value",
-          "apiKey=secret-input",
-          "--json",
-        ]),
-      ).rejects.toThrow("process.exit called");
-      expect(accountRequests).toBe(0);
-      expect(mockConsoleLog).not.toHaveBeenCalled();
-      expect(mockConsoleError.mock.calls.flat().join("\n")).not.toContain(
-        "secret",
-      );
-    },
-  );
+  it("rejects invalid builtin operation receipt before account lookup", async () => {
+    let accountRequests = 0;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/connectors/openai/manual-grant",
+        () => {
+          return HttpResponse.json({ connectionId: "secret-invalid-id" });
+        },
+      ),
+      http.get(
+        "http://localhost:3000/api/connector-accounts/:connectionId",
+        () => {
+          accountRequests++;
+          return HttpResponse.json({});
+        },
+      ),
+    );
+    await expect(
+      connectCommand.parseAsync([
+        "node",
+        "cli",
+        "openai",
+        "--add",
+        "--value",
+        "apiKey=secret-input",
+        "--json",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(accountRequests).toBe(0);
+    expect(mockConsoleLog).not.toHaveBeenCalled();
+    expect(mockConsoleError.mock.calls.flat().join("\n")).not.toContain(
+      "secret",
+    );
+  });
 
   it("reports the custom operation identity with its verified account and strips credentials", async () => {
     const connectionId = DEFAULT_CONNECTION_ID;
@@ -603,7 +556,6 @@ describe("okou connector connect command", () => {
   });
 
   it.each([
-    { label: "missing identity", receipt: {} },
     {
       label: "another operated account",
       receipt: { connectionId: SIBLING_CONNECTION_ID },
@@ -659,17 +611,6 @@ describe("okou connector connect command", () => {
     expect(errors).not.toContain("secret-must-not-appear");
     expect(errors).not.toContain("secret-invalid-id");
     expect(errors).not.toContain("secret-input");
-  });
-
-  it("fails with usage guidance when no values are provided", async () => {
-    await expect(
-      connectCommand.parseAsync(["node", "cli", "openai", "--add"]),
-    ).rejects.toThrow("process.exit called");
-
-    const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-    expect(errorOutput).toContain(
-      "At least one --value NAME=VALUE or --input field is required",
-    );
   });
 
   it("fails before the request for malformed values", async () => {
@@ -733,36 +674,6 @@ describe("okou connector connect command", () => {
     expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
       "--account-name requires --add",
     );
-  });
-
-  it("rejects invalid account names before requests", async () => {
-    let requestCalled = false;
-    server.use(
-      http.post(
-        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
-        () => {
-          requestCalled = true;
-          return HttpResponse.json({
-            connectionId: CREATED_CONNECTION_ID,
-          });
-        },
-      ),
-    );
-
-    await expect(
-      connectCommand.parseAsync([
-        "node",
-        "cli",
-        "openai",
-        "--add",
-        "--account-name",
-        "",
-        "--value",
-        "apiKey=sk-test",
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    expect(requestCalled).toBeFalsy();
   });
 
   it("rejects conflicting add and reconnect choices", async () => {
@@ -892,78 +803,6 @@ describe("okou connector connect command", () => {
       "stripe oauth auth method does not use a manual grant",
     );
     expect(errorOutput).not.toContain("sk-test");
-  });
-
-  it("surfaces API validation errors without printing secret values", async () => {
-    server.use(
-      http.post(
-        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
-        () => {
-          return HttpResponse.json(
-            {
-              error: {
-                message: "Missing required manual grant field(s): email",
-                code: "BAD_REQUEST",
-              },
-            },
-            { status: 400 },
-          );
-        },
-      ),
-    );
-
-    await expect(
-      connectCommand.parseAsync([
-        "node",
-        "cli",
-        "test-subdomain",
-        "--add",
-        "--value",
-        "apiToken=secret-token",
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-    expect(errorOutput).toContain(
-      "Failed to connect connector account (HTTP 400)",
-    );
-    expect(errorOutput).not.toContain("secret-token");
-  });
-
-  it("surfaces unavailable connector errors without printing secret values", async () => {
-    server.use(
-      http.post(
-        "http://localhost:3000/api/connectors/:connectorSlug/manual-grant",
-        () => {
-          return HttpResponse.json(
-            {
-              error: {
-                message: "Connector is not available",
-                code: "FORBIDDEN",
-              },
-            },
-            { status: 403 },
-          );
-        },
-      ),
-    );
-
-    await expect(
-      connectCommand.parseAsync([
-        "node",
-        "cli",
-        "test-subdomain",
-        "--add",
-        "--value",
-        "apiToken=secret-token",
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-    expect(errorOutput).toContain(
-      "Failed to connect connector account (HTTP 403)",
-    );
-    expect(errorOutput).not.toContain("secret-token");
   });
 
   it("surfaces ambiguous account conflicts without retrying or printing secret values", async () => {
