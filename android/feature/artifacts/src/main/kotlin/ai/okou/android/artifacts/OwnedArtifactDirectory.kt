@@ -10,6 +10,8 @@ import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsI
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -98,6 +100,14 @@ internal class ArtifactDirectorySource {
 
     private val state = MutableStateFlow<State>(State.Loading)
     val available = state.map { it is State.Ready }.distinctUntilChanged()
+    // The first read waits for initial sync. Favorites alone do not affect mentions.
+    val mentionInvalidations =
+        state
+            .filter { it != State.Loading }
+            .map { (it as? State.Ready)?.directory?.snapshot?.throughSeq }
+            .distinctUntilChanged()
+            .drop(1)
+            .map {}
     val current
         get() = (state.value as? State.Ready)?.directory
 
@@ -211,7 +221,12 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 break
         }
         return best.map {
-            ArtifactMentionItem(it.item.id, it.item.title, visibleThreads[it.thread])
+            ArtifactMentionItem(
+                it.item.id,
+                it.item.title,
+                checkNotNull(it.thread),
+                snapshot.throughSeq,
+            )
         }
     }
 

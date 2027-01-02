@@ -15,6 +15,20 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.nio.file.Files
 import kotlinx.coroutines.*
 
+internal class CountingMentionChats(private val rows: List<ConfirmedChat>) :
+    AbstractList<ConfirmedChat>() {
+    var reads = 0
+        private set
+
+    override val size: Int
+        get() = rows.size
+
+    override fun get(index: Int): ConfirmedChat {
+        reads++
+        return rows[index]
+    }
+}
+
 internal fun ViewModelStore.openChatCache(
     store: ChatCacheStore,
     identity: WorkspaceIdentity,

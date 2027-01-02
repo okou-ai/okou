@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTypography
+import ai.okou.android.committedSearchText
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -91,12 +92,12 @@ internal fun ComposerMentionPickerContent(
         )
     val choices = currentComposerMentionSource(editor, destination, query, paths)
     val source = choices.source
-    val current = remember(source, query) { source.candidates(query) }
+    val current = choices.candidates
     val candidates =
         key(editor, destination, picker, query) {
-            retainSearchResultsWhileComposing(current, picker.hasPendingInput).filter {
-                it in current
-            }
+            val retained = retainSearchResultsWhileComposing(current, picker.hasPendingInput)
+            if (retained === current) current
+            else retained.mapNotNull { row -> current.firstOrNull { it == row } }
         }
     ComposerSuggestionPickerLayout(
         picker,
@@ -113,11 +114,14 @@ internal fun ComposerMentionPickerContent(
             picker.position,
             null,
             focusableRows = true,
-            select = { item ->
+            select = { candidate ->
+                // A committed edit can reach the field before its snapshotFlow collector runs.
+                val latest = picker.input.committedSearchText() ?: picker.committedQuery
                 val queryReady =
-                    item !is ComposerMentionTarget.WorkspaceFile ||
-                        (!picker.hasPendingInput && picker.committedQuery.trim() == query)
-                if (queryReady && choices.accepts(item)) select(item)
+                    latest.trim() == query &&
+                        (candidate.target !is ComposerMentionTarget.WorkspaceFile ||
+                            !picker.hasPendingInput)
+                if (queryReady && choices.accepts(candidate)) select(candidate.target)
             },
         )
     }
@@ -131,7 +135,7 @@ fun ComposerMentionRows(
     highlighted: ComposerMentionTarget?,
     focusableRows: Boolean,
     interactive: Boolean = true,
-    select: (ComposerMentionTarget) -> Unit,
+    select: (MentionCandidate) -> Unit,
 ) {
     val status =
         when {
@@ -177,7 +181,7 @@ private fun MentionRow(
     highlighted: Boolean,
     focusable: Boolean,
     interactive: Boolean,
-    select: (ComposerMentionTarget) -> Unit,
+    select: (MentionCandidate) -> Unit,
 ) {
     val target = candidate.target
     val path = target is ComposerMentionTarget.WorkspaceFile
@@ -230,7 +234,7 @@ private fun MentionRow(
                         indication = settingsRowRipple,
                         role = Role.Button,
                     ) {
-                        select(target)
+                        select(candidate)
                     }
                 } else Modifier,
             )

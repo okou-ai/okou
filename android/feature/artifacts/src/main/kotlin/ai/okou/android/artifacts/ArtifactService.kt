@@ -99,10 +99,15 @@ data class ArtifactItem(
 
 data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
-data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
+data class ArtifactMentionItem(
+    val id: String,
+    val title: String,
+    val sourceThreadId: String,
+    internal val throughSeq: Long,
+)
 
 data class ArtifactMentionContext(
-    val visibleThreads: Map<String, String?>,
+    val visibleThreads: Set<String>,
     val ranked: Boolean = false,
     val threadId: String? = null,
     val projectThreads: Set<String> = emptySet(),
@@ -401,6 +406,11 @@ class ArtifactService(
     private val directorySource = ArtifactDirectorySource()
 
     val directoryAvailable = directorySource.available
+    val mentionInvalidations = directorySource.mentionInvalidations
+
+    fun isCurrentMention(item: ArtifactMentionItem) =
+        directorySource.current?.snapshot?.throughSeq == item.throughSeq
+
     private val directoryWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val localFavorites
         get() = directorySource.current?.favoriteTimes

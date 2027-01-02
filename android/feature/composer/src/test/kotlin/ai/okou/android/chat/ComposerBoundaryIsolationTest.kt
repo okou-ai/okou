@@ -373,7 +373,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 private val snapshot =
                     ComposerMentionCatalog(ListComposerMentionLocalCatalog(listOf(chat)))
 
-                override fun observe() =
+                override fun observe(destination: MentionDestination) =
                     ComposerMentionCatalogObservation(
                         initial = snapshot,
                         updates = emptyFlow(),

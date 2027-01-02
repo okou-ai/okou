@@ -144,7 +144,7 @@ internal fun ComposerSuggestionsHost(
     latestActiveFocus: State<FocusRequester>,
     activeMentions: List<ComposerInlineMention>,
     activeEditorReady: Boolean,
-    anyEditorFocused: Boolean,
+    editorHasFocus: () -> Boolean,
     editingEnabled: Boolean,
     dismissChatOptions: Boolean,
     imeVisible: Boolean,
@@ -168,7 +168,7 @@ internal fun ComposerSuggestionsHost(
     val canSuggest =
         editingEnabled &&
             activeEditorReady &&
-            (anyEditorFocused || visit != null) &&
+            (editorHasFocus() || visit != null) &&
             !dismissChatOptions
     val activeInput = activeController.editor
     val hasMentionSource = model.mentionSource != null
@@ -345,6 +345,13 @@ internal fun ComposerSuggestionsHost(
         }
     }
     fun chooseMention(item: ComposerMentionTarget, token: MentionToken) {
+        // Focus or dismissal can change before the next frame. A compact sheet owns focus itself.
+        if (
+            suggestions.compactMention !== mentionVisit ||
+                (mentionVisit == null && !editorHasFocus()) ||
+                suggestions.dismissedInput == activeInput.draftPosition()
+        )
+            return
         suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) { current ->
             if (current.mentionToken() != token) null
             else current.content.insertMention(token, item)
@@ -374,10 +381,7 @@ internal fun ComposerSuggestionsHost(
             currentComposerMentionSource(activeController, mentionDestination, mentionQuery, paths)
         } else null
     val mentionSource = mentionChoices?.source
-    val mentionCandidates =
-        remember(mentionSource, mentionQuery) {
-            mentionSource?.candidates(mentionQuery).orEmpty()
-        }
+    val mentionCandidates = mentionChoices?.candidates.orEmpty()
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
         remember(activeController, mentionToken, workspaceProject, mentionDestination) {
@@ -512,7 +516,7 @@ private fun handleSuggestionKeyEvent(
             Key.Enter,
             Key.NumPadEnter -> {
                 val item = mentionCandidates.getOrNull(index) ?: return false
-                if (mentionChoices.accepts(item.target)) onChooseMention(item.target, mentionToken)
+                if (mentionChoices.accepts(item)) onChooseMention(item.target, mentionToken)
             }
             Key.DirectionDown,
             Key.DirectionUp -> {
@@ -558,6 +562,7 @@ private fun ComposerSuggestionPopupOverlay(
     onChooseSlash: (SlashMatch, WorkflowToken) -> Unit,
     onChooseMention: (ComposerMentionTarget, MentionToken) -> Unit,
 ) {
+    val currentMentions by rememberUpdatedState(mentionChoices)
     key(activeController) {
         ComposerSuggestionPopup(
             state = activeSuggestion,
@@ -588,8 +593,8 @@ private fun ComposerSuggestionPopupOverlay(
                         focusableRows = false,
                         interactive = interactive,
                     ) {
-                        if (mentionChoices != null && mentionChoices.accepts(it)) {
-                            onChooseMention(it, suggestion.token)
+                        if (currentMentions?.accepts(it) == true) {
+                            onChooseMention(it.target, suggestion.token)
                         }
                     }
             }

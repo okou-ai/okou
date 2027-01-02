@@ -12,14 +12,17 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workflows.WorkflowRepository
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 internal fun composerChromeProfiles(
     switches: WorkspaceFeatureSwitches,
@@ -149,8 +152,16 @@ private fun ConfirmedChat.toMentionTarget(title: String): ComposerMentionTarget.
 private class WorkspaceMentionLocalCatalog(
     private val confirmedThreads: List<ConfirmedChat>,
 ) : ComposerMentionLocalCatalog {
-    override val isEmpty: Boolean
-        get() = confirmedThreads.none(ConfirmedChat::isValidMentionChat)
+    // One immutable directory per open picker. Bare @ needs no search text.
+    private val searchTitles by
+        lazy(LazyThreadSafetyMode.NONE) {
+            arrayOfNulls<String>(confirmedThreads.size)
+        }
+
+    override val isEmpty by
+        lazy(LazyThreadSafetyMode.NONE) {
+            confirmedThreads.none(ConfirmedChat::isValidMentionChat)
+        }
 
     override fun rankChats(needle: String, limit: Int): List<MentionCandidate> =
         confirmedThreads.rankMentionItems(
@@ -158,41 +169,53 @@ private class WorkspaceMentionLocalCatalog(
             limit = limit,
             titleOf = { if (it.hidden == true) null else it.title?.takeIf(String::isNotEmpty) },
             buildTarget = { item, title -> item.toMentionTarget(title) },
+            searchTitle = { index, title ->
+                val titles = searchTitles
+                titles[index] ?: title.lowercase().also { titles[index] = it }
+            },
         )
 }
 
 internal fun composerMentionSource(chats: List<ConfirmedChat>): ComposerMentionSource =
     ComposerMentionSource(WorkspaceMentionLocalCatalog(chats))
 
-internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
+private fun List<ConfirmedChat>.visibleChat(id: String) = firstOrNull {
+    it.id == id && it.hidden != true
+}
+
+internal fun StateFlow<ChatListUiState>.composerMentionDirectory(
+    artifacts: ArtifactService? = null,
+    localOnly: Boolean = false,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun observe(): ComposerMentionCatalogObservation {
+        override fun observe(destination: MentionDestination): ComposerMentionCatalogObservation {
             val initial = value.confirmedThreads
-            val delivered = AtomicReference(initial)
+            val sources = MutableStateFlow(ArtifactSources(initial, destination))
+            val search = artifacts?.let {
+                artifactSearch(sources, it, localOnly, dispatcher)
+            }
+            fun catalog(threads: List<ConfirmedChat>) =
+                ComposerMentionCatalog(
+                    WorkspaceMentionLocalCatalog(threads),
+                    // A chat without a title can still own artifacts.
+                    search?.takeIf { threads.isNotEmpty() },
+                )
+
             val updates = flow {
                 this@composerMentionDirectory.collect { state ->
                     val threads = state.confirmedThreads
-                    val previous = delivered.get()
-                    if (threads === previous) return@collect
-                    if (threads != previous) {
-                        emit(ComposerMentionCatalog(WorkspaceMentionLocalCatalog(threads)))
-                    }
-                    delivered.set(threads)
+                    if (sources.value.reuseFor(threads)) return@collect
+                    sources.value = ArtifactSources(threads, destination)
+                    emit(catalog(threads))
                 }
             }
-            return ComposerMentionCatalogObservation(
-                initial = ComposerMentionCatalog(WorkspaceMentionLocalCatalog(initial)),
-                updates = updates,
-            )
+            return ComposerMentionCatalogObservation(catalog(initial), updates)
         }
 
         override fun containsChat(target: ComposerMentionTarget.Chat): Boolean =
             target.isValidMention() &&
-                value.confirmedThreads.any {
-                    it.hidden != true &&
-                        it.id == target.threadId &&
-                        it.title == target.titleSnapshot
-                }
+                value.confirmedThreads.visibleChat(target.threadId)?.title == target.titleSnapshot
     }
 
 internal fun ConfirmedProject.skillProject() = SkillProject(id, deviceId, path)
@@ -235,7 +258,7 @@ internal fun composerMentions(
     localOnly: Boolean = false,
 ): ComposerMentions =
     ComposerMentions(
-        directory = chats.composerMentionDirectory(),
+        directory = chats.composerMentionDirectory(artifacts, localOnly),
         loadComputers =
             computers?.let { model ->
                 {
@@ -247,46 +270,99 @@ internal fun composerMentions(
             },
         rankArtifacts =
             switches.snapshot.map { it["artifactMentionRanking"] == true }.distinctUntilChanged(),
-        loadArtifacts =
-            artifacts?.let { service ->
-                { keyword, destination, ranked ->
-                    service
-                        .mentionCandidates(keyword, localOnly) {
-                            chats.value.confirmedThreads.artifactMentionContext(destination, ranked)
-                        }
-                        .mapNotNull {
-                            val target = ComposerMentionTarget.Artifact(it.id, it.title)
-                            if (target.isValidMention())
-                                ComposerArtifactMention(target, it.sourceChatTitle)
-                            else null
-                        }
-                }
-            },
         invalidations = invalidations.composerDeviceInvalidations(),
         authorized = authorized,
         sessionFailure = sessionFailure,
         chromeProfiles = chromeProfiles,
     )
 
-private fun List<ConfirmedChat>.artifactMentionContext(
-    destination: MentionDestination,
-    ranked: Boolean,
-): ArtifactMentionContext {
-    val visible = asSequence().filter { it.hidden != true }.associate { it.id to it.title }
-    if (!ranked) return ArtifactMentionContext(visible)
-    val threadId = destination.threadId
-    val project =
-        if (threadId == null) destination.destination.projectId
-        else firstOrNull { it.id == threadId && it.hidden != true }?.projectId
-    val related =
-        if (project == null) emptySet()
-        else asSequence().filter { it.projectId == project }.map { it.id }.toSet()
-    return ArtifactMentionContext(
-        visible,
-        ranked = true,
-        threadId = threadId,
-        projectThreads = related,
-    )
+// Shared across edits in one picker, built only for a local artifact lookup.
+private class ArtifactSources(threads: List<ConfirmedChat>, destination: MentionDestination) {
+    // Track equal replays by identity on the UI thread. The worker indexes the original rows.
+    private var confirmed = threads
+
+    fun reuseFor(latest: List<ConfirmedChat>): Boolean {
+        if (latest === confirmed) return true
+        if (latest != confirmed) return false
+        confirmed = latest
+        return true
+    }
+
+    private val visible = lazy {
+        val byId = HashMap<String, ConfirmedChat>(threads.size)
+        for (chat in threads) if (chat.hidden != true) byId[chat.id] = chat
+        byId
+    }
+    private val unranked by lazy { ArtifactMentionContext(visible.value.keys) }
+    private val ranked by lazy {
+        val threadId = destination.threadId
+        val project =
+            if (threadId == null) destination.destination.projectId
+            else visible.value[threadId]?.projectId
+        val related =
+            if (project == null) emptySet()
+            else
+                visible.value.values.mapNotNullTo(hashSetOf()) {
+                    if (it.projectId == project) it.id else null
+                }
+        ArtifactMentionContext(
+            visible.value.keys,
+            ranked = true,
+            threadId = threadId,
+            projectThreads = related,
+        )
+    }
+
+    fun context(rank: Boolean) = if (rank) ranked else unranked
+
+    fun source(id: String, latest: List<ConfirmedChat>): ComposerArtifactSource? {
+        // A tap may arrive before the collector or the background projection catches up.
+        val chat =
+            if (latest === confirmed && visible.isInitialized()) visible.value[id]
+            else latest.visibleChat(id)
+        return chat?.let { ComposerArtifactSource(it.title) }
+    }
+}
+
+private fun StateFlow<ChatListUiState>.artifactSearch(
+    sources: StateFlow<ArtifactSources>,
+    service: ArtifactService,
+    localOnly: Boolean,
+    dispatcher: CoroutineDispatcher,
+): ComposerArtifactSearch {
+    fun read(keyword: String, ranked: Boolean, source: ArtifactSources) = MentionRead {
+        service
+            .mentionCandidates(keyword, localOnly) { source.context(ranked) }
+            .mapNotNull { match ->
+                val target = ComposerMentionTarget.Artifact(match.id, match.title)
+                if (!target.isValidMention()) return@mapNotNull null
+                ComposerArtifactMention(target) {
+                    if (service.isCurrentMention(match))
+                        sources.value.source(match.sourceThreadId, value.confirmedThreads)
+                    else null
+                }
+            }
+    }
+
+    return ComposerArtifactSearch(service.mentionInvalidations) { keyword, ranked ->
+        flow {
+            // The first read builds its index on the directory's worker. Only a replacement
+            // needs a background comparison before deciding whether to search again.
+            var active: ArtifactSources? = null
+            sources.collect { source ->
+                val current = active
+                if (
+                    current == null ||
+                        withContext(dispatcher) {
+                            current.context(ranked) != source.context(ranked)
+                        }
+                ) {
+                    active = source
+                    emit(read(keyword, ranked, source))
+                }
+            }
+        }
+    }
 }
 
 internal fun composerWorkspaceFiles(
