@@ -1320,13 +1320,11 @@ fun ConversationRoute(
                             LocalMarkdownTableWidthCache provides tableWidthCache,
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
-                            val dayLabels =
-                                rememberConversationDayLabels(
-                                    content,
-                                    incomingTimeline,
-                                    visibleTimeline,
-                                    rememberLocalActivityDates(),
-                                )
+                            val dates = rememberLocalActivityDates()
+                            val days =
+                                remember(structuralTimeline, dates) {
+                                    ConversationDays(structuralTimeline, dates)
+                                }
                             val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
@@ -1470,6 +1468,8 @@ fun ConversationRoute(
                                         }
                                         is ConversationMessage -> {
                                             val entryKey = entry.key
+                                            val dayLabel =
+                                                remember(days, index) { days.labelAt(index) }
                                             val awaitingFind by
                                                 rememberUpdatedState(awaitingFindPosition)
                                             val beforeEarlierRepliesResize =
@@ -1504,7 +1504,7 @@ fun ConversationRoute(
                                                         beforeRichContentResize,
                                                 ) {
                                                     Column {
-                                                        dayLabels[entry.key]?.let {
+                                                        dayLabel?.let {
                                                             ConversationDayDivider(
                                                                 it,
                                                                 Modifier.dayTop(
@@ -1529,8 +1529,7 @@ fun ConversationRoute(
                                                                         messageTop(
                                                                             timeline,
                                                                             index,
-                                                                            dayLabels[entry.key] !=
-                                                                                null,
+                                                                            dayLabel != null,
                                                                         ),
                                                                 ),
                                                         )
@@ -1551,7 +1550,6 @@ fun ConversationRoute(
                                                             checkNotNull(targetMessageId),
                                                         )
                                                     }
-                                            val dayLabel = dayLabels[entry.key]
                                             val followedByFinish =
                                                 (timeline.getOrNull(index - 1)
                                                         as? ConversationCompletion)

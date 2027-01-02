@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalActivityDates
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -97,21 +96,6 @@ internal fun rememberRunUsageAnchors(
     if (saved != null && visibleTimeline === saved.timeline) return saved.usageAnchors
     val rows = visibleTimeline.structuralTimeline()
     return remember(rows, terminatedRuns) { runUsageAnchors(rows, terminatedRuns) }
-}
-
-@Composable
-fun rememberConversationDayLabels(
-    messages: List<ConversationMessage>,
-    incomingTimeline: List<ConversationTimelineRow>,
-    visibleTimeline: List<ConversationTimelineRow>,
-    dates: LocalActivityDates,
-): Map<String, String> {
-    // Text overlays leave day boundaries intact. A shared or held timeline has its own rows.
-    val rows =
-        if (visibleTimeline === incomingTimeline && messages is StreamingRows) {
-            remember(messages.base) { messages.base.asReversed() }
-        } else visibleTimeline
-    return remember(rows, dates) { conversationDayLabels(rows, dates) }
 }
 
 // RunOutputModel publishes ordered assistant text blocks. The first nonblank chunk changes
