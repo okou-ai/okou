@@ -34,8 +34,16 @@ class MailRetryPauseTest {
     }
 
     @Test
-    fun returningDuringEitherRetryWaitKeepsTheDeadlineAndRemainingAttempts() {
-        for (pauseAt in listOf(1_000L, 10_000L)) {
+    fun returningBeforeOrAfterEitherDeadlineKeepsTheRemainingAttempts() {
+        val onTime = listOf(0L, 9_000L, 18_000L)
+        val cases =
+            listOf(
+                Triple(1_000L, 2_000L, onTime),
+                Triple(10_000L, 11_000L, onTime),
+                Triple(1_000L, 11_000L, listOf(0L, 11_000L, 20_000L)),
+                Triple(10_000L, 20_000L, listOf(0L, 9_000L, 20_000L)),
+            )
+        for ((pauseAt, resumeAt, expected) in cases) {
             mailTest {
                 val draftTimes = mutableListOf<Long>()
                 val batchTimes = mutableListOf<Long>()
@@ -48,18 +56,37 @@ class MailRetryPauseTest {
                 observeReads()
                 advanceTimeBy(pauseAt)
                 pauseReads()
-                advanceTimeBy(1_000)
+                advanceTimeBy(resumeAt - pauseAt)
                 resumeReads(refresh = true)
-                resync()
                 advanceUntilIdle()
 
-                val expected = listOf(0L, 9_000L, 18_000L)
-                assertEquals("draft paused at $pauseAt", expected, draftTimes)
-                assertEquals("batch paused at $pauseAt", expected, batchTimes)
+                val timing = "paused at $pauseAt, resumed at $resumeAt"
+                assertEquals("draft $timing", expected, draftTimes)
+                assertEquals("batch $timing", expected, batchTimes)
                 assertEquals(MailDraftModel.Error.RateLimited, errorOf(firstMailId))
                 assertTrue(model.batches.value.getValue(mailBatchId).failed)
             }
         }
+    }
+
+    @Test
+    fun resyncOnReturnUsesTheLastAttemptAndKeepsKnownMailOnFailure() = mailTest {
+        observeReads()
+        beforeEachRead { throw httpError(429, retryAfter = 9) }
+        resync()
+        advanceTimeBy(10_000)
+        pauseReads()
+        advanceTimeBy(10_000)
+        resumeReads(refresh = true)
+        model.onChatChanges(ChatChanges(resync = true))
+        advanceUntilIdle()
+
+        assertEquals(4 to 4, readCounts())
+        assertEquals(MailDraftModel.Error.RateLimited, errorOf(firstMailId))
+        assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
+        val batch = model.batches.value.getValue(mailBatchId)
+        assertTrue(batch.failed)
+        assertEquals(mailBatch(fixture.drafts), batch.batch)
     }
 
     @Test
@@ -91,7 +118,11 @@ class MailRetryPauseTest {
 
     @Test
     fun anotherResumedObserverCanUseTheScheduledRetry() = mailTest {
-        beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
+        val release = CompletableDeferred<Unit>()
+        beforeEachRead {
+            if (it == 1) throw httpError(429, retryAfter = 9)
+            release.await()
+        }
         observeReads()
         observeReads()
         advanceTimeBy(1_000)
@@ -100,35 +131,43 @@ class MailRetryPauseTest {
         assertEquals(1 to 1, readCounts())
         runCurrent()
         assertEquals(2 to 2, readCounts())
+        resumeReads(refresh = true)
+        idle { release.complete(Unit) }
+        assertEquals(2 to 2, readCounts())
         assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
         assertEquals(mailBatch(fixture.drafts), model.batches.value[mailBatchId]?.batch)
     }
 
     @Test
-    fun retryDueWhilePausedWaitsForANewForegroundRead() = mailTest {
-        beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
+    fun overdueFinalAttemptCanSucceedWithoutAnotherRefresh() = mailTest {
+        beforeEachRead { if (it < 3) throw httpError(429, retryAfter = 9) }
         observeReads()
-        advanceTimeBy(1_000)
+        advanceTimeBy(10_000)
         pauseReads()
         resync()
-        advanceTimeBy(9_000)
-        assertEquals(1 to 1, readCounts())
-        step { resumeReads(refresh = true) }
+        advanceTimeBy(10_000)
         assertEquals(2 to 2, readCounts())
+        idle { resumeReads(refresh = false) }
+        assertEquals(3 to 3, readCounts())
+        assertEditable(firstMailId, fixture[firstMailId])
+        val batch = model.batches.value.getValue(mailBatchId)
+        assertFalse(batch.failed)
+        assertEquals(mailBatch(fixture.drafts), batch.batch)
     }
 
     @Test
     fun unmountRetiresThePausedWaitBeforeReopeningTheSameMail() = mailTest {
-        beforeEachRead { if (it == 1) throw httpError(429, retryAfter = 9) }
+        beforeEachRead { throw httpError(429, retryAfter = 9) }
         observeReads()
         advanceTimeBy(1_000)
         pauseReads()
+        advanceTimeBy(10_000)
         deactivate(firstMailId)
         model.deactivateBatch(mailBatchId)
         observeReads()
         assertEquals(2 to 2, readCounts())
         advanceUntilIdle()
-        assertEquals(2 to 2, readCounts())
+        assertEquals(4 to 4, readCounts())
     }
 
     @Test
@@ -136,8 +175,9 @@ class MailRetryPauseTest {
         beforeEachRead { throw httpError(429, retryAfter = 9) }
         observeReads()
         pauseReads()
-        resumeReads(refresh = true)
+        advanceTimeBy(10_000)
         fixture.close()
+        resumeReads(refresh = true)
         advanceUntilIdle()
         assertEquals(1 to 1, readCounts())
     }
