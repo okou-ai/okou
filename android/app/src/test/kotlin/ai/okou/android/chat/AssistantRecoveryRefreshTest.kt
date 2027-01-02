@@ -441,6 +441,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 if (attempts.size == 1) throw httpError(429, retryAfter = 9)
             }
         runCurrent()
+        runStep { recovery.onChatChanges(ChatChanges(resync = true)) }
         runStep { foreground.value = false }
         advanceAndRun(10_000)
         assertEquals(listOf(0L), attempts)

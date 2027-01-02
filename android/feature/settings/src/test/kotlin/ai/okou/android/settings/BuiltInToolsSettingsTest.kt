@@ -211,7 +211,9 @@ internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
                 assertSame(started, ui.catalog.initialReadStartedAt)
 
                 showAndRun()
-                advance(case.expectedAttemptsMillis.last() - case.resumeAtMillis)
+                val untilFailure = case.expectedAttemptsMillis.last() - case.resumeAtMillis
+                if (untilFailure > 0) assertSame(started, ui.catalog.initialReadStartedAt)
+                advance(untilFailure)
                 assertTrue(ui.catalog.initialFailure)
                 assertTrue(ui.preferencesUnavailable)
                 assertTrue(ui.imageUnavailable)
@@ -223,15 +225,31 @@ internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
     }
 
     @Test
-    fun retriesDueWhilePausedWaitForForegroundRecovery() =
+    fun overdueRetriesServeABillingChangeOnceOnForegroundReturn() =
         toolsTest(open = false) {
             val attempts = showThrottled()
-            advance(500)
+            advance(1_000)
             settings.setForeground(false)
             advance(10_000)
             settings.invalidateBilling()
+            runCurrent()
             assertEquals(List(4) { listOf(0L) }, attempts)
-            showAfterRecovery()
+
+            fixture.catalogOverride = null
+            fixture.disabledToolsOverride = null
+            fixture.imageModelOverride = null
+            val planReads = mutableListOf<Long>()
+            fixture.paidModelsOverride = {
+                planReads += testScheduler.currentTime
+                false
+            }
+            showAndRun()
+            assertEquals(fixture.families, ui.catalog.value)
+            assertEquals(true, ui.enabled(webSearchTool))
+            assertEquals(initialImage, ui.confirmedImage)
+            assertEquals(false, ui.paidImageModelsAvailable)
+            advance(20_000)
+            assertEquals(listOf(11_000L), planReads)
         }
 
     @Test
@@ -266,18 +284,6 @@ internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
         fixture.paidModelsOverride = { reject(plan) }
         showAndRun()
         return listOf(catalog, disabled, image, plan)
-    }
-
-    private fun ToolsEnv.showAfterRecovery() {
-        fixture.catalogOverride = null
-        fixture.disabledToolsOverride = null
-        fixture.imageModelOverride = null
-        fixture.paidModelsOverride = null
-        showAndRun()
-        assertEquals(fixture.families, ui.catalog.value)
-        assertEquals(true, ui.enabled(webSearchTool))
-        assertEquals(initialImage, ui.confirmedImage)
-        assertEquals(true, ui.paidImageModelsAvailable)
     }
 }
 
