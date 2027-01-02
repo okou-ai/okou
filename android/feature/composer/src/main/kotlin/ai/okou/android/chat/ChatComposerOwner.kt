@@ -1056,6 +1056,9 @@ internal class ChatComposerOwner(
             restoreJournal()
             restoring?.join()
             if (!preparingLocal && !connection.current()) return@launchAttachmentRead
+            // The original row may have been replaced while the system picker was open.
+            if (replacing != null && attachmentDraft(replacing)?.key != selection.key)
+                return@launchAttachmentRead
             val selected = store.readAttachmentMetadataSources(incoming)
             if (selected.isEmpty()) return@launchAttachmentRead
             awaitSelectionTurn(read)

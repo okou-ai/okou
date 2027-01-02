@@ -11,6 +11,7 @@ import android.net.Uri
 import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.*
 import org.junit.Test
@@ -525,20 +526,25 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
         }
     }
 
+    private fun TestScope.addUnreadableFile(composer: ChatComposerModel): DraftChatAttachment {
+        val authority = "com.external.receive.reselect"
+        val provider = AttachmentMetadataProvider("text/plain", null, null)
+        provider.failure = SecurityException("Permission revoked")
+        registerStubProvider(authority, provider)
+        val uri = Uri.parse("content://$authority/old.txt")
+        settleAfter { composer.addAttachments(existing.key, existing.key, listOf(uri)) }
+        val row = composer.attachments().single()
+        assertEquals(AttachmentFailure.SourceUnavailable, row.failure)
+        return row
+    }
+
     @Test
     fun replacingAFileReleasesOtherPicksForThatRowButKeepsTheNextFile() {
         val gate = StorageGate()
         check(storageDispatcher = gate::wrap) { service, store, create ->
             service.enableAttachments()
             val composer = openIdle(create)
-            val authority = "com.external.receive.reselect"
-            val old = Uri.parse("content://$authority/old.txt")
-            val provider = AttachmentMetadataProvider("text/plain", null, null)
-            registerStubProvider(authority, provider)
-            provider.failure = SecurityException("Permission revoked")
-            settleAfter { composer.addAttachments(existing.key, existing.key, listOf(old)) }
-            val row = composer.attachments(existing).single()
-            assertEquals(AttachmentFailure.SourceUnavailable, row.failure)
+            val row = addUnreadableFile(composer)
 
             fun pick(name: String, replacing: String?) =
                 composer.addAttachments(
@@ -560,6 +566,30 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
             assertTrue(ready.attachments(existing).all { it.reference != null })
         }
     }
+
+    @Test
+    fun aPickerResultForAnAlreadyReplacedFileDoesNotBlockTheDraftOrReadTheSource() =
+        check { service, store, create ->
+            service.enableAttachments()
+            val composer = openIdle(create)
+            val row = addUnreadableFile(composer)
+
+            val first = store.registerAttachment("first.txt")
+            composer.addAttachments(existing.key, existing.key, listOf(first), row.key)
+            val picker = composer.draftInput(existing.key, existing.key)
+            val ready = composer.uiState.first { it.canSend(existing) }
+            assertEquals("first.txt", ready.attachments(existing).single().filename)
+
+            val authority = "com.external.receive.expired"
+            val provider = AttachmentMetadataProvider("text/plain", "late.txt", 4L)
+            registerStubProvider(authority, provider)
+            val late = store.registerAttachment("late.txt", authority = authority)
+            composer.addAttachments(picker, listOf(late), row.key)
+            assertTrue(composer.canSend())
+            advanceUntilIdle()
+            assertEquals(ready.attachments(existing), composer.attachments())
+            assertEquals(0, provider.getTypeCalls.get())
+        }
 
     @Test
     fun retryAfterUploadFailureUsesTheStagedCopyWithoutReopeningTheProvider() =
