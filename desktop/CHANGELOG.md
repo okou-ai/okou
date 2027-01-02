@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.73.0](https://github.com/okou-ai/okou/compare/desktop-v1.72.9...desktop-v1.73.0) (2027-01-02)
+
+
+### Features
+
+* **app:** redraw the product illustrations as one set ([#62186](https://github.com/okou-ai/okou/issues/62186)) ([f5fc950](https://github.com/okou-ai/okou/commit/f5fc9506e15a8c17c9fe2986bd4be3b9abfbbd31))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.72.9](https://github.com/okou-ai/okou/compare/desktop-v1.72.8...desktop-v1.72.9) (2027-01-01)
 
 ### Release Dependencies

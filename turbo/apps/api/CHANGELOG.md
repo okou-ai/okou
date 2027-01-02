@@ -12,6 +12,32 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.8.0](https://github.com/okou-ai/okou/compare/api-v4.7.3...api-v4.8.0) (2027-01-02)
+
+
+### Features
+
+* **api:** gate personal grok model routes and bind the active account ([#61908](https://github.com/okou-ai/okou/issues/61908)) ([eb1835a](https://github.com/okou-ai/okou/commit/eb1835a8582f2b570960b626eef4130dd9cab48b))
+* **connectors:** add X Ads MCP OAuth auth provider ([#62187](https://github.com/okou-ai/okou/issues/62187)) ([9c563d9](https://github.com/okou-ai/okou/commit/9c563d94c7d7dad521f7956909641639acb745aa))
+* **mcp:** add durable remote computer web links ([#62175](https://github.com/okou-ai/okou/issues/62175)) ([763b8ce](https://github.com/okou-ai/okou/commit/763b8cea0dd8eaaef1488a9fad0588ba3f0379cc))
+
+
+### Refactoring
+
+* **db:** drop retired workflow import columns after api promotion ([#62149](https://github.com/okou-ai/okou/issues/62149)) ([a1da2ba](https://github.com/okou-ai/okou/commit/a1da2ba679c44b9a925551a132f36291488fc7c1))
+* remove expired deployment compatibility ([#62155](https://github.com/okou-ai/okou/issues/62155)) ([050282e](https://github.com/okou-ai/okou/commit/050282eb6fb7ba92d19276efb9fb6c40ef13f35b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.7.0
+    * @okouai/connectors bumped to 3.44.0
+    * @okouai/core bumped to 8.1083.13
+    * @okouai/db bumped to 3.67.0
+    * @okouai/pi-agent-runtime bumped to 1.59.142
+
 ## [4.7.3](https://github.com/okou-ai/okou/compare/api-v4.7.2...api-v4.7.3) (2027-01-01)
 
 
