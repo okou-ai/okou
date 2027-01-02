@@ -283,6 +283,11 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
         assertNull(ui.detailFailure)
     }
 
+    private fun WorkflowTestScope.rateLimit(times: MutableList<Long>): Nothing {
+        times += currentTime
+        throw httpError(429, retryAfter = 9)
+    }
+
     @Test
     fun workflowRetriesWaitForBothTheServerDeadlineAndTheToggleReceipt() {
         for (receiptAt in listOf(1_000L, 12_000L)) {
@@ -294,14 +299,10 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
                 val rules = mutableListOf<Long>()
                 val detail = mutableListOf<Long>()
                 val connections = mutableListOf<Long>()
-                fun fail(times: MutableList<Long>): Nothing {
-                    times += currentTime
-                    throw httpError(429, retryAfter = 9)
-                }
-                service.catalogRead = { fail(catalog) }
-                service.rulesRead = { fail(rules) }
-                service.detailRead = { fail(detail) }
-                service.connectionsRead = { fail(connections) }
+                service.catalogRead = { rateLimit(catalog) }
+                service.rulesRead = { rateLimit(rules) }
+                service.detailRead = { rateLimit(detail) }
+                service.connectionsRead = { rateLimit(connections) }
 
                 act { model.realtimeChanged(resync = true) }
                 advance(1_000)
@@ -323,6 +324,74 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
                 assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
             }
         }
+    }
+
+    @Test
+    fun overdueReadsWaitForForegroundAndSaveButConnectionsOnlyWaitForForeground() {
+        for (saveFirst in listOf(true, false)) workflowTest(immediate = true) {
+            openWorkflow()
+            val receipt = service.holdSave()
+            val catalog = mutableListOf<Long>()
+            val rules = mutableListOf<Long>()
+            val detail = mutableListOf<Long>()
+            val chat = mutableListOf<Long>()
+            val connections = mutableListOf<Long>()
+            service.catalogRead = { rateLimit(catalog) }
+            service.rulesRead = { rateLimit(rules) }
+            service.detailRead = { rateLimit(detail) }
+            service.chatRead = { rateLimit(chat) }
+            service.connectionsRead = { rateLimit(connections) }
+            act { model.realtimeChanged(resync = true) }
+            showChat("one")
+
+            advance(1_000)
+            editAndSave(editableInstructions().withInstruction("Saved"))
+            act { model.foregroundChanged(false) }
+            advance(10_000)
+            val saved = service.detail.copy(instruction = "Saved")
+            if (saveFirst) completeAndRun(receipt, saved) else act { model.foregroundChanged(true) }
+            advance(2_000)
+            if (saveFirst) act { model.foregroundChanged(true) } else completeAndRun(receipt, saved)
+            advance(30_000)
+
+            val expected = listOf(0L, 13_000L, 22_000L)
+            assertEquals(expected, catalog)
+            assertEquals(expected, rules)
+            assertEquals(expected, detail)
+            assertEquals(expected, chat)
+            assertEquals(if (saveFirst) expected else listOf(0L, 11_000L, 20_000L), connections)
+            assertEquals("Saved", ui.detail?.instruction)
+            assertEquals(1, service.workflowUpdates.size)
+            assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+            assertTrue(chatState.failure is WorkflowReadFailure.Failed)
+        }
+    }
+
+    @Test
+    fun aPreSaveResponseCannotReplaceTheReceiptOrANewerDraft() = workflowTest {
+        openWorkflow()
+        val stale = CompletableDeferred<WorkflowDetail>()
+        service.detailRead = { withContext(NonCancellable) { stale.await() } }
+        val draft: WorkflowEdit.Instructions
+        try {
+            act { model.realtimeChanged(automationThreads = setOf("one")) }
+            val receipt = service.holdSave()
+            editAndSave(editableInstructions().withInstruction("Saved"))
+            act { model.foregroundChanged(false) }
+            val saved = service.detail.copy(instruction = "Saved")
+            completeAndRun(receipt, saved)
+            service.detailRead = { saved }
+            act { model.foregroundChanged(true) }
+            draft = editableInstructions().withInstruction("New edit")
+            model.edit(draft)
+        } finally {
+            completeAndRun(stale, service.detail)
+        }
+
+        assertEquals(3, service.detailReads)
+        assertEquals("Saved", ui.detail?.instruction)
+        assertEquals(draft, ui.editor)
+        assertEquals(1, service.workflowUpdates.size)
     }
 
     @Test
@@ -520,79 +589,77 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun pausedRetryWaitsDoNotDispatchWhileBackgrounded() {
-        workflowTest {
-            val catalog = mutableListOf<Long>()
-            val rules = mutableListOf<Long>()
-            val connections = mutableListOf<Long>()
-            val detail = mutableListOf<Long>()
-            service.catalogRead = {
-                catalog += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.rulesRead = {
-                rules += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.connectionsRead = {
-                connections += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.detailRead = {
-                detail += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-
-            openWorkflow()
-            advance(1_000)
-            act { model.foregroundChanged(false) }
-            advance(11_000)
-
-            assertEquals(listOf(0L), catalog)
-            assertEquals(listOf(0L), rules)
-            assertEquals(listOf(0L), connections)
-            assertEquals(listOf(0L), detail)
-            assertNull(ui.catalogStartedAt)
-            assertNull(ui.detailReadStart)
-            assertNull(ui.catalogFailure)
-            assertNull(ui.rulesFailure)
-            assertNull(ui.connectionsFailure)
-            assertNull(ui.detailFailure)
-
-            act { model.foregroundChanged(true) }
-            assertEquals(listOf(0L, 12_000L), catalog)
-            assertEquals(listOf(0L, 12_000L), rules)
-            assertEquals(listOf(0L, 12_000L), connections)
-            assertEquals(listOf(0L, 12_000L), detail)
-        }
-        workflowTest {
-            val search = mutableListOf<Long>()
-            val chat = mutableListOf<Long>()
-            service.catalogRead = {
-                search += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.chatRead = {
-                chat += currentTime
-                throw httpError(429, retryAfter = 9)
+    fun pausedReadsKeepTheirRemainingAttemptsThroughFailure() {
+        val cases =
+            listOf(
+                Triple(1_000L, 2_000L, listOf(0L, 9_000L, 18_000L)),
+                Triple(1_000L, 11_000L, listOf(0L, 11_000L, 20_000L)),
+                Triple(10_000L, 20_000L, listOf(0L, 9_000L, 20_000L)),
+            )
+        for ((pauseAt, resumeAt, expected) in cases) {
+            fun WorkflowTestScope.exhaust(vararg reads: List<Long>) {
+                val catalogStart = ui.catalogStartedAt
+                val detailStart = ui.detailReadStart
+                val chatStart = chatState.startedAt
+                advance(pauseAt)
+                act { model.foregroundChanged(false) }
+                advance(resumeAt - pauseAt)
+                assertSame(catalogStart, ui.catalogStartedAt)
+                assertSame(detailStart, ui.detailReadStart)
+                assertSame(chatStart, chatState.startedAt)
+                for (read in reads) assertEquals(expected.filter { it < pauseAt }, read)
+                act { model.foregroundChanged(true) }
+                advance(30_000)
+                for (read in reads) assertEquals(expected, read)
             }
 
-            openSearch()
-            showChat("one")
-            advance(1_000)
-            act { model.foregroundChanged(false) }
-            advance(11_000)
+            workflowTest {
+                val catalog = mutableListOf<Long>()
+                val rules = mutableListOf<Long>()
+                val connections = mutableListOf<Long>()
+                val detail = mutableListOf<Long>()
+                service.catalogRead = { rateLimit(catalog) }
+                service.rulesRead = { rateLimit(rules) }
+                service.connectionsRead = { rateLimit(connections) }
+                service.detailRead = { rateLimit(detail) }
 
-            assertEquals(listOf(0L), search)
-            assertEquals(listOf(0L), chat)
-            assertNull(ui.catalogStartedAt)
-            assertNull(chatState.startedAt)
-            assertNull(ui.catalogFailure)
-            assertNull(chatState.failure)
+                openWorkflow()
+                exhaust(catalog, rules, connections, detail)
+                assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
+                assertTrue(ui.rulesFailure is WorkflowReadFailure.Failed)
+                assertTrue(ui.connectionsFailure is WorkflowReadFailure.Failed)
+                assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+                assertNull(ui.catalogStartedAt)
+                assertNull(ui.detailReadStart)
+            }
+            workflowTest {
+                val search = mutableListOf<Long>()
+                val chat = mutableListOf<Long>()
+                service.catalogRead = { rateLimit(search) }
+                service.chatRead = { rateLimit(chat) }
 
-            act { model.foregroundChanged(true) }
-            assertEquals(listOf(0L, 12_000L), search)
-            assertEquals(listOf(0L, 12_000L), chat)
+                openSearch()
+                showChat("one")
+                exhaust(search, chat)
+                assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
+                assertTrue(chatState.failure is WorkflowReadFailure.Failed)
+                assertNull(ui.catalogStartedAt)
+                assertNull(chatState.startedAt)
+            }
+            workflowTest(immediate = true) {
+                val access = mutableListOf<Long>()
+                service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+                service.catalogRead = {
+                    listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC))
+                }
+                service.access = { rateLimit(access) }
+
+                openWorkflow()
+                exhaust(access)
+                assertEquals(1, service.detailReads)
+                assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+                assertNull(ui.detailReadStart)
+            }
         }
     }
 
@@ -831,55 +898,42 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
 
     @Test
     fun leavingScopeWhilePausedRetiresRetryWaitsBeforeReentry() {
+        val expected = listOf(0L, 12_000L, 21_000L, 30_000L)
         workflowTest {
             val catalog = mutableListOf<Long>()
             val rules = mutableListOf<Long>()
             val connections = mutableListOf<Long>()
             val detail = mutableListOf<Long>()
-            service.catalogRead = {
-                catalog += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.rulesRead = {
-                rules += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.connectionsRead = {
-                connections += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.detailRead = {
-                detail += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
+            service.catalogRead = { rateLimit(catalog) }
+            service.rulesRead = { rateLimit(rules) }
+            service.connectionsRead = { rateLimit(connections) }
+            service.detailRead = { rateLimit(detail) }
             openWorkflow()
             advance(1_000)
             act { model.foregroundChanged(false) }
+            advance(10_000)
             act { model.visibilityChanged(false) }
             advance(1_000)
             act { model.foregroundChanged(true) }
             act { model.visibilityChanged(true) }
 
-            assertEquals(listOf(0L, 2_000L), catalog)
-            assertEquals(listOf(0L, 2_000L), rules)
-            assertEquals(listOf(0L, 2_000L), connections)
-            assertEquals(listOf(0L, 2_000L), detail)
+            advance(30_000)
+            assertEquals(expected, catalog)
+            assertEquals(expected, rules)
+            assertEquals(expected, connections)
+            assertEquals(expected, detail)
+            assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
         }
         workflowTest {
             val search = mutableListOf<Long>()
             val chat = mutableListOf<Long>()
-            service.catalogRead = {
-                search += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
-            service.chatRead = {
-                chat += currentTime
-                throw httpError(429, retryAfter = 9)
-            }
+            service.catalogRead = { rateLimit(search) }
+            service.chatRead = { rateLimit(chat) }
             openSearch()
             showChat("one")
             advance(1_000)
             act { model.foregroundChanged(false) }
+            advance(10_000)
             act { model.searchVisibilityChanged(false) }
             showChat(null)
             advance(1_000)
@@ -887,8 +941,10 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
             openSearch()
             showChat("one")
 
-            assertEquals(listOf(0L, 2_000L), search)
-            assertEquals(listOf(0L, 2_000L), chat)
+            advance(30_000)
+            assertEquals(expected, search)
+            assertEquals(expected, chat)
+            assertTrue(chatState.failure is WorkflowReadFailure.Failed)
         }
     }
 
