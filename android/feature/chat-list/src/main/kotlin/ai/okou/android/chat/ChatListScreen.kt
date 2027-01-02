@@ -1585,13 +1585,16 @@ private fun List<ChatListSection>.itemKeyAt(index: Int): String? {
 }
 
 private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
-    if (isScrollInProgress || (canScrollBackward && !canScrollForward)) return null
+    // Restoring expansion above the viewport can move even the last screen of chats.
+    // The viewport follows the end on content refresh, but not on disclosure alone.
+    if (isScrollInProgress) return null
     val index = firstVisibleItemIndex
     if (index == 0) return null // The list header never moves.
     return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
 }
 
 private fun LazyListState.keepInterruptedSwipeAnchor(sections: List<ChatListSection>) {
+    if (canScrollBackward && !canScrollForward) return
     val first = firstAnchorItem() ?: return
     if (sections.findScrollAnchor(first.key, 0) != null) return
     // Sync can remove a clipped child and its divider together. Anchor the next

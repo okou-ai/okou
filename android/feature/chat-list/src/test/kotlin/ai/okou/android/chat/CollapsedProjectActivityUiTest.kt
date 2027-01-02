@@ -283,6 +283,44 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     }
 
     @Test
+    fun lastProjectHeaderStaysInPlaceWhenProjectsAboveItOrItselfExpand() {
+        val first = confirmedProject()
+        val middle = confirmedProject("Design", "design")
+        val last = confirmedProject("Writing", "writing")
+        fun rows(project: ConfirmedProject, count: Int) =
+            List(count) { testConfirmedChat("${project.id}-$it", projectId = project.id) }
+        val state =
+            ChatListUiState(
+                threads = rows(first, 200) + rows(middle, 80) + rows(last, 30),
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+                projectList =
+                    ProjectListUiState(
+                        rows = listOf(first, middle, last),
+                        source = ChatListSource.Network,
+                    ),
+            )
+        var expanded by mutableStateOf(setOf(middle.id))
+        val list = LazyListState(firstVisibleItemIndex = 83) // Three headers and 80 visible chats.
+        compose.setOkouContent { TestChatListScreen(state, expanded, list) }
+        val heading = text("Writing")
+        val bounds = heading.displayedBounds()
+        val index = onIdle { list.firstVisibleItemIndex }
+        assertFalse(onIdle { list.canScrollForward })
+
+        // A saved expansion arrives for an offscreen project above the reader.
+        updateAndSettle { expanded = expanded + first.id }
+        assertEquals(index + 200, onIdle { list.firstVisibleItemIndex })
+        assertEquals(bounds, heading.displayedBounds())
+        assertFalse(onIdle { list.canScrollForward })
+
+        // Opening the visible project adds rows below its header. Keep the header in place.
+        updateAndSettle { expanded = expanded + last.id }
+        assertEquals(bounds, heading.displayedBounds())
+        assertTrue(onIdle { list.canScrollForward })
+    }
+
+    @Test
     fun scrolledChatStaysInPlaceWhenGroupsReorderBeforeTheirHeadersArrive() {
         val design = confirmedProject("Design", "design")
         val writingRows = List(80) { testConfirmedChat("writing-$it", projectId = "writing") }
