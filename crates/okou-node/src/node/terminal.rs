@@ -243,6 +243,12 @@ impl Session {
         let shell = super::shell::terminal_shell();
         let mut cmd = std::process::Command::new(&shell);
         configure_titles(&mut cmd, &shell);
+        // Short-lived test shells can leave macOS zsh waiting on a shared
+        // history lock before the first prompt. Skip zsh startup files in tests.
+        #[cfg(test)]
+        if shell.ends_with("zsh") {
+            cmd.arg("-f");
+        }
         cmd.args(["-l", "-i"]).env("SHELL", &shell);
         if let Some(path) = cwd {
             let resolved = match path.to_str() {
@@ -958,7 +964,7 @@ mod tests {
             &json!({
                 "type": "input",
                 "id": id,
-                "data": "printf 'FINAL_MARKER_OK\\n'; exit\n",
+                "data": "printf 'FINAL_%s\\n' MARKER_OK; exit\n",
             }),
         )
         .await
