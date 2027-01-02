@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.chat.IntakeProbe
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.share.extractIncomingShare
 import android.app.Activity
@@ -18,27 +17,25 @@ import android.os.Process
 class ShareEntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        IntakeProbe.span("share") {
-            try {
-                if (savedInstanceState == null) {
-                    val share = IntakeProbe.span("extract") { extractIncomingShare(this, intent) }
-                    if (share != null) {
-                        val app = application as OkouApplication
-                        app.notificationTaps.clear()
-                        app.appEntries.clear()
-                        val inbox = app.incomingShares
-                        inbox.submit(share)
-                        try {
-                            forwardToMainActivity(share)
-                        } catch (failure: RuntimeException) {
-                            inbox.consume(share.id)
-                            throw failure
-                        }
+        try {
+            if (savedInstanceState == null) {
+                val share = extractIncomingShare(this, intent)
+                if (share != null) {
+                    val app = application as OkouApplication
+                    app.notificationTaps.clear()
+                    app.appEntries.clear()
+                    val inbox = app.incomingShares
+                    inbox.submit(share)
+                    try {
+                        forwardToMainActivity(share)
+                    } catch (failure: RuntimeException) {
+                        inbox.consume(share.id)
+                        throw failure
                     }
                 }
-            } finally {
-                finish()
             }
+        } finally {
+            finish()
         }
     }
 
@@ -46,18 +43,16 @@ class ShareEntryActivity : Activity() {
         // Keep unreadable sources in the inbox for inline attachment feedback. Only delegate
         // the URI read permissions held by this activity.
         val grantable =
-            IntakeProbe.span("grant") {
-                share.uris.filter { uri ->
-                    try {
-                        checkUriPermission(
-                            uri,
-                            Process.myPid(),
-                            Process.myUid(),
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                        ) == PackageManager.PERMISSION_GRANTED
-                    } catch (_: SecurityException) {
-                        false
-                    }
+            share.uris.filter { uri ->
+                try {
+                    checkUriPermission(
+                        uri,
+                        Process.myPid(),
+                        Process.myUid(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                } catch (_: SecurityException) {
+                    false
                 }
             }
         try {

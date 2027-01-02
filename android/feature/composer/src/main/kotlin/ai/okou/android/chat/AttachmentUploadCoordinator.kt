@@ -98,18 +98,7 @@ internal class AttachmentUploadCoordinator(
                         if (!active()) return@launch
                         val size =
                             try {
-                                android.os.Trace.beginAsyncSection(
-                                    "ai-${IntakeProbe.label}-copy",
-                                    key.hashCode(),
-                                )
-                                try {
-                                    store.contentResolver.stageChatAttachment(source, file)
-                                } finally {
-                                    android.os.Trace.endAsyncSection(
-                                        "ai-${IntakeProbe.label}-copy",
-                                        key.hashCode(),
-                                    )
-                                }
+                                store.contentResolver.stageChatAttachment(source, file)
                             } finally {
                                 activeRetainers.remove(key)
                             }
