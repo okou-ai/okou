@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.completeOnExit
 import java.io.IOException
@@ -178,6 +179,135 @@ class GmailReadRefreshTest {
             assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
             assertTrue(model.gmailReviews.value.isEmpty())
         }
+}
+
+class GmailSwitchAccessTest {
+    @Test
+    fun losingGmailReviewStopsBatchTrashAtTheOpenPromptAndKeepsBothDraftsSelected() {
+        for (denied in listOf(false, true)) {
+            mailTest {
+                val ready =
+                    mailDraft()
+                        .copy(gmailMessageId = "revision-1", gmailReview = GmailReviewState.READY)
+                fixture[firstMailId] = ready
+                fixture[secondMailId] = ready.copy(gmailMessageId = "revision-2")
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture.featureSwitches.read()
+                fixture.onReviewed = { id, _, _ -> gmailPrompt(id) }
+                activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+                idle {
+                    selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId, secondMailId)
+                }
+                val held = model.gmailReviews.value.getValue(firstMailId)
+
+                fixture.onSwitches = { throw httpError(503) }
+                expectFailure<ApiFailure.Http> { fixture.featureSwitches.read() }
+                assertSame(held, model.gmailReviews.value[firstMailId])
+
+                if (denied) {
+                    fixture.onSwitches = { throw httpError(403) }
+                    expectFailure<ApiFailure.Http> { fixture.featureSwitches.read() }
+                } else {
+                    fixture.onSwitches = { emptySet() }
+                    fixture.featureSwitches.read()
+                }
+                idle { model.chooseGmail(held, held.approval.allow) }
+                assertTrue(model.gmailReviews.value.isEmpty())
+                assertEquals(listOf(GmailAction.Trash), fixture.reviewActions)
+                assertEquals(2, batchResult().notStarted)
+                assertEquals(
+                    setOf(firstMailId, secondMailId),
+                    model.batchReviews.value.getValue(mailBatchId).selectedIds,
+                )
+                assertEditable(firstMailId, ready)
+                assertEditable(secondMailId, fixture[secondMailId])
+            }
+        }
+    }
+
+    @Test
+    fun restoringSwitchAccessDuringTrashPreflightRequiresFreshConfirmation() = mailTest {
+        fixture[firstMailId] =
+            mailDraft().copy(gmailMessageId = "revision-1", gmailReview = GmailReviewState.READY)
+        fixture.onReviewed = { _, _, _ -> GmailSendResult.Declined }
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        withHeldRead({ selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId) }) {
+            fixture.onSwitches = { throw httpError(403) }
+            expectFailure<ApiFailure.Http> { fixture.featureSwitches.read() }
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            fixture.featureSwitches.read()
+        }
+        assertTrue(fixture.reviewActions.isEmpty())
+        assertEquals(1, batchResult().notStarted)
+        idle { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId) }
+        assertEquals(listOf(GmailAction.Trash), fixture.reviewActions)
+    }
+
+    @Test
+    fun restoringAccessDuringPreflightDoesNotRestoreAConfirmedSend() {
+        for (batch in listOf(false, true)) {
+            mailTest {
+                val draft = mailDraft().copy(gmailMessageId = "revision-1")
+                fixture[firstMailId] = draft
+                val enabled = setOf("_googleOAuthRemediation")
+                fixture.onSwitches = { enabled }
+                fixture.onReviewed = { _, _, _ -> gmailPrompt() }
+                fixture.featureSwitches.read()
+                activateWithBatch(firstMailId, reviewingBatch = true)
+                withHeldRead({
+                    if (batch) selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId)
+                    else model.send(firstMailId, draft)
+                }) {
+                    fixture.onSwitches = { throw httpError(403) }
+                    expectFailure<ApiFailure.Http> { fixture.featureSwitches.read() }
+                    fixture.onSwitches = { enabled }
+                    fixture.featureSwitches.read()
+                }
+                assertTrue(fixture.reviewActions.isEmpty())
+                assertTrue(fixture.sends.isEmpty())
+                assertEditable(firstMailId, draft)
+                if (batch) assertEquals(1, batchResult().notStarted)
+            }
+        }
+    }
+
+    @Test
+    fun deniedRefreshRetiresThePromptButKeepsTheDraftForAFreshReview() = mailTest {
+        val draft = mailDraft().copy(gmailMessageId = "revision-1")
+        fixture[firstMailId] = draft
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        fixture.onReviewed = { _, _, answer ->
+            check(answer == null)
+            gmailPrompt()
+        }
+        activate(firstMailId)
+        sendCurrent(firstMailId)
+        val held = model.gmailReviews.value.getValue(firstMailId)
+
+        fixture.onSwitches = { throw httpError(503) }
+        expectFailure<ApiFailure.Http> { fixture.featureSwitches.read() }
+        assertEquals(held, model.gmailReviews.value[firstMailId])
+
+        fixture.onSwitches = { throw httpError(403) }
+        expectFailure<ApiFailure.Http> { fixture.featureSwitches.read() }
+        idle { model.chooseGmail(held, held.approval.allow) }
+        assertTrue(model.gmailReviews.value.isEmpty())
+        assertEquals(draft, entryOf(firstMailId).draft)
+        assertTrue(entryOf(firstMailId).canSend)
+
+        sendCurrent(firstMailId)
+        assertEquals(draft, entryOf(firstMailId).draft)
+        assertEquals(MailDraftModel.Error.WriteRejected, errorOf(firstMailId))
+        assertTrue(fixture.sends.isEmpty())
+        assertEquals(listOf(GmailAction.Send), fixture.reviewActions)
+
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        sendCurrent(firstMailId)
+        val fresh = model.gmailReviews.value.getValue(firstMailId)
+        idle { model.chooseGmail(held, held.approval.allow) }
+        assertSame(fresh, model.gmailReviews.value[firstMailId])
+        assertEquals(listOf(GmailAction.Send, GmailAction.Send), fixture.reviewActions)
+    }
 }
 
 class GmailReviewedSendTest {

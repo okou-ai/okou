@@ -504,7 +504,7 @@ open class MailDraftServiceFixture(
             },
         )
     }
-    private val featureSwitches =
+    val featureSwitches =
         WorkspaceFeatureSwitches({ onSwitches() }).also { store.put("switches", it) }
     private val owner =
         object : ViewModel() {

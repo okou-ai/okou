@@ -1,6 +1,9 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
+import ai.okou.android.api.httpError
 import androidx.lifecycle.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -41,6 +44,61 @@ class WorkspaceFeatureSwitchesUnitTest {
             assertEquals(setOf("futureFeature"), switches.read())
             assertEquals(2, reads.get())
             assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
+        }
+    }
+
+    @Test
+    fun joinedDenialRetainsOnlyChangesConfirmedDuringTheRead() {
+        val gate = SuspendGate()
+        var reads = 0
+        withSwitchStore({
+            if (++reads == 1) {
+                gate.hold()
+                throw httpError(403)
+            }
+            setOf("chatForms")
+        }) { switches ->
+            switches.applyEffective(mapOf("_debug" to true, "futureFeature" to false))
+            val callers = List(2) { async { expectFailure<ApiFailure.Http> { switches.read() } } }
+            gate.started.await()
+            switches.applyEffective(mapOf("chatForms" to true))
+            switches.markDisabled("usageSubscriptionTokens")
+            gate.release.complete(Unit)
+
+            assertEquals(listOf(403, 403), callers.awaitAll().map { it.status })
+            assertEquals(1, reads)
+            val snapshot = switches.snapshot.value
+            assertNull(snapshot["_debug"])
+            assertNull(snapshot["futureFeature"])
+            assertEquals(true, snapshot["chatForms"])
+            assertEquals(false, snapshot["usageSubscriptionTokens"])
+
+            assertEquals(setOf("chatForms"), switches.read())
+            assertEquals(false, switches.snapshot.value["_debug"])
+        }
+    }
+
+    @Test
+    fun lateDenialCannotRevokeAReplacementRead() {
+        val gate = SuspendGate()
+        var reads = 0
+        withSwitchStore({
+            if (++reads == 1) {
+                withContext(NonCancellable) {
+                    gate.hold()
+                    throw httpError(403)
+                }
+            }
+            setOf("_debug")
+        }) { switches ->
+            completeOnExit(gate.release) {
+                val first = launch { switches.read() }
+                gate.started.await()
+                first.cancelAndJoin()
+                switches.read()
+                runStep { gate.release.complete(Unit) }
+                assertEquals(setOf("_debug"), switches.snapshot.value.full)
+            }
         }
     }
 

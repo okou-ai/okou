@@ -3,6 +3,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.ComposerChromeProfileRead.*
@@ -69,7 +71,7 @@ internal class ComposerChromeProfilePickerTest {
 
     private suspend fun TestScope.observe(
         picker: ComposerChromeProfiles,
-        check: (List<ComposerChromeProfileRead>, Job) -> Unit,
+        check: suspend (List<ComposerChromeProfileRead>, Job) -> Unit,
     ) {
         picker.ensureEnabled()
         val states = mutableListOf<ComposerChromeProfileRead>()
@@ -322,6 +324,59 @@ internal class ComposerChromeProfilePickerTest {
             assertTrue(job.isCompleted)
         }
     }
+
+    @Test
+    fun deniedRefreshRetiresHeldProfilesAndAllowsFreshDiscovery() {
+        var failure: ApiFailure? = null
+        withPicker(
+            readSwitches = {
+                failure?.let { throw it }
+                setOf("okouChromeExtension")
+            },
+        ) { picker, switches ->
+            observe(picker) { states, job ->
+                val held = states.last() as Available
+                failure = httpError(503)
+                expectFailure<ApiFailure.Http> { switches.read() }
+                assertTrue(held.isCurrent())
+                assertEquals(held, states.last())
+
+                failure = httpError(403)
+                expectFailure<ApiFailure.Http> { switches.read() }
+                assertFalse(picker.isEnabledNow())
+                assertFalse(held.isCurrent())
+                job.join()
+                assertEquals(Unavailable, states.last())
+
+                failure = null
+                picker.ensureEnabled()
+                assertTrue(picker.isEnabledNow())
+                assertFalse(held.isCurrent())
+                assertTrue(failures.isEmpty())
+            }
+            observe(picker) { states, _ ->
+                assertEquals(listOf(work), (states.last() as Available).profiles)
+            }
+        }
+    }
+
+    @Test
+    fun immediateReenableCannotReviveChoicesBeforeTheObserverRuns() =
+        withPicker(readSwitches = { throw httpError(403) }) { picker, switches ->
+            val enabled = mapOf("okouChromeExtension" to true)
+            switches.applyEffective(enabled)
+            observe(picker) { states, job ->
+                val held = states.last() as Available
+                withContext(Dispatchers.Unconfined) {
+                    expectFailure<ApiFailure.Http> { switches.read() }
+                    switches.applyEffective(enabled)
+                    assertTrue(picker.isEnabledNow())
+                    assertFalse(held.isCurrent())
+                }
+                job.join()
+                assertEquals(Unavailable, states.last())
+            }
+        }
 
     @Test
     fun switchChangeRevokesDisplayedChoices() = withPicker { picker, switches ->

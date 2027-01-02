@@ -17,6 +17,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
+internal class SharedSwitchAccessTest : SettingsModelTestFixture() {
+    @Test
+    fun denialOutsideSettingsEvictsTheConversationCacheEvenAfterLeaving() =
+        withSettingsApi { api, _ ->
+            val cache = settingsCache()
+            val store = newStore()
+            var failure: ApiFailure? = null
+            val switches =
+                WorkspaceFeatureSwitches({
+                    failure?.let { throw it }
+                    setOf("_debug", "_grokSubscription")
+                })
+            store.put("switches", switches)
+            val model = settings(api, store, cache = cache, workspaceFeatureSwitches = switches)
+            model.visible(null, conversationVisible = true)
+            model.uiState.first { it.conversationOptions.value?.debug == true }
+            model.visible(null)
+
+            failure = httpError(503)
+            expectFailure<ApiFailure.Http> { switches.read() }
+            assertTrue(model.uiState.value.additionEnabled(ModelAccountProvider.Grok))
+
+            failure = httpError(403)
+            expectFailure<ApiFailure.Http> { switches.read() }
+            runCurrent()
+            assertTrue(model.uiState.value.conversationOptions.initialFailure)
+            assertFalse(model.uiState.value.additionEnabled(ModelAccountProvider.Grok))
+
+            val offline =
+                object : WorkspaceSettingsService by api.service {
+                    override suspend fun featureSwitches(): EnabledFeatureSwitches =
+                        throw httpError(503)
+                }
+            val reopened = settings(api, cache = cache, service = offline)
+            reopened.visible(null, conversationVisible = true)
+            val failed = reopened.uiState.first { it.conversationOptions.unavailable }
+            assertNull(failed.conversationOptions.value)
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
     @Test
     fun packagedCommitShaBuildsGithubUrlAndRejectsMalformedValues() {
@@ -460,11 +501,13 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
     @Test
     fun read403EvictsCatalogWithoutRefreshNoticeAndWrite403ClearsQueuedRefresh() {
         withFeatureSwitches(enabled = listOf("_debug", "futureFeature")) {
+            val confirmed = effective.single()
             fixture.labReadStatus = 403
             model.setForeground(false)
             model.setForeground(true)
             val readDenied = model.state.first { it.catalog.initialFailure }
             assertAllNull(readDenied.catalog.value, readDenied.catalog.refreshFailure)
+            assertEquals(listOf(confirmed), effective)
             assertTrue(notices.isEmpty())
         }
 
@@ -480,6 +523,7 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
                 throw httpError(403)
             },
         ) {
+            val confirmed = effective.single()
             model.toggle("futureFeature", false)
             requestGate.started.await()
             // Queue a refreshAfterWrite while the write is in flight.
@@ -493,6 +537,7 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
             assertTrue(settled.catalog.initialFailure)
             assertAllNull(settled.catalog.initialReadStartedAt, settled.catalog.refreshFailure)
             assertEachCount(1, labReads, fixture.labReads.get())
+            assertEquals(listOf(confirmed), effective)
         }
     }
 
