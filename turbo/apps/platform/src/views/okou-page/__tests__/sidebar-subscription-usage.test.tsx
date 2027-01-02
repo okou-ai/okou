@@ -517,9 +517,8 @@ test("Connected subscriptions stay visible without quota and ignore a previous a
 });
 
 test("Grok usage moves from a partial report to exhaustion and then an elapsed month", async () => {
-  vi.stubEnv("TZ", "UTC");
   mockNow(new Date(timestamp), context.signal);
-  const resetAt = "2026-04-01T00:00:00Z";
+  const resetAt = new Date(2026, 3, 1, 9).toISOString();
   const account = {
     ...grokAccount,
     planType: "Pro",

@@ -242,10 +242,14 @@ export const activatePersonalOAuthCredentialAccount$ = command(
   async ({ get, set }, accountId: string, signal: AbortSignal) => {
     await set(activatePersonalModelProviderAccount$, accountId, signal);
     signal.throwIfAborted();
-    // The switch invalidates the list. Keep the action pending until the
-    // shared account selection and quota have refreshed together.
-    await get(personalConfiguredProviders$);
-    signal.throwIfAborted();
+    // The select response and runModelsChanged can invalidate the list in
+    // either order. Only the current read can update the account and quota.
+    let providers;
+    do {
+      providers = get(personalConfiguredProviders$);
+      await providers;
+      signal.throwIfAborted();
+    } while (providers !== get(personalConfiguredProviders$));
     toast.success(
       i18n.t(($) => {
         return $.settings.models.toasts.accountSwitched;

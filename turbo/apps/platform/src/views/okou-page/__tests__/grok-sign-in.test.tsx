@@ -8,7 +8,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
@@ -513,7 +513,6 @@ test("Grok accounts show their own plan, allowance and reconnect state in the su
 });
 
 test("Models keeps the reported Grok period, reset and update time without assuming a balance", async () => {
-  vi.stubEnv("TZ", "UTC");
   const observedAt = "2026-12-01T09:00:00Z";
   mockNow(new Date("2026-12-01T10:00:00Z"), context.signal);
   context.mocks.data.personalModelProviders([
@@ -521,7 +520,7 @@ test("Models keeps the reported Grok period, reset and update time without assum
       ...account,
       planType: "Pro",
       subscriptionUsageCachedAt: observedAt,
-      subscriptionNextResetAt: "2026-12-18T09:00:00Z",
+      subscriptionNextResetAt: new Date(2026, 11, 18, 9).toISOString(),
     },
     {
       ...second,
@@ -565,13 +564,24 @@ test("Models keeps the reported Grok period, reset and update time without assum
 test("grok-sign-in-007 switching a linked account confirms the new selection with the switch off", async () => {
   const refreshing = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
+  let notified = false;
   let activeId: string = account.id;
   context.mocks.api(
     personalModelProvidersMainContract.list,
     async ({ respond }) => {
-      if (activeId === second.id && !refreshing.settled()) {
-        refreshing.resolve();
-        await release.promise;
+      if (activeId === second.id) {
+        // Selection also publishes runModelsChanged. Supersede the switch's
+        // read before it returns, then hold the list the page will display.
+        if (!notified) {
+          notified = true;
+          context.mocks.ably.trigger("runModelsChanged");
+          await refreshing.promise;
+        } else {
+          if (!refreshing.settled()) {
+            refreshing.resolve();
+          }
+          await release.promise;
+        }
       }
       return respond(200, {
         modelProviders: [account, second].map((item) => {
