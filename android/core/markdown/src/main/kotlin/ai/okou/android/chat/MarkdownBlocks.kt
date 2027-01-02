@@ -768,11 +768,12 @@ private fun MarkdownContentView(
     val text = content.text
     val spans = embeds.media[path].orEmpty()
     // Plain cells and paragraphs need neither insertion sorting nor inline decoration state.
-    // Images and actions can be carried separately from the text's annotations.
+    // Images, actions and cards are carried separately from the text's annotations.
     if (
         spans.isEmpty() &&
             content.images.isEmpty() &&
             content.actions.isEmpty() &&
+            content.cards.isEmpty() &&
             text.hasEqualAnnotations(UnannotatedText) &&
             LocalMarkdownFind.current == null
     ) {
