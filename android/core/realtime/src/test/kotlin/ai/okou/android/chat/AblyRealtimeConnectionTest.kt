@@ -47,6 +47,50 @@ class AblyRealtimeConnectionTest {
         }
 
     @Test
+    fun memberResolutionsAccumulateDistinctActionIdsAcrossPayloads() =
+        withAblyConnection { remote, sdk ->
+            val revision = sdk.takeObservation().revision
+            val action = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+            val topic = "chatActionResolved"
+            val first = """{"actionId":"${action.uppercase()}","status":"approved"}"""
+            val second = """{"actionId":"$runId","status":"denied"}"""
+            remote.output(memberChannel, topic, first)
+            remote.output(memberChannel, topic, second, encoded = false)
+            remote.output(memberChannel, topic, first)
+            remote.message(memberChannel, "billing:changed")
+            sdk.state.first { it.revision >= revision + 4 }
+            sdk.assertChanges(ChatChanges(resolvedActionIds = setOf(action, runId), billing = true))
+            sdk.assertChanges(ChatChanges())
+        }
+
+    @Test
+    fun malformedResolutionsAndOtherChannelsLeaveUnrelatedChangesIntact() =
+        withAblyConnection { remote, sdk ->
+            val revision = sdk.takeObservation().revision
+            val topic = "chatActionResolved"
+            val payload = """{"actionId":"$runId","status":"approved"}"""
+            remote.output(orgChannel, topic, payload)
+            remote.output(userOrgChannel, topic, payload)
+            remote.output(memberChannel, "chatActionCreated", payload)
+            remote.output(memberChannel, topic, "{", encoded = false)
+            remote.outputBurst(
+                memberChannel,
+                topic,
+                listOf(
+                    """{"actionId":"invalid","status":"denied"}""",
+                    """{"actionId":"99999999-9999-0999-8999-999999999999","status":"denied"}""",
+                    """{"actionId":"$runId"}""",
+                    """{"actionId":"$runId","status":false}""",
+                    """{"actionId":"$runId","status":""}""",
+                    """{"actionId":"$runId","status":"approved","extra":true}""",
+                ),
+            )
+            remote.message(memberChannel, "billing:changed")
+            sdk.state.first { it.revision > revision }
+            sdk.assertChanges(ChatChanges(billing = true))
+        }
+
+    @Test
     fun walletChangesAreBatchedOnlyForTheActiveMemberAndWorkspace() =
         withAblyConnection { remote, sdk ->
             val revision = sdk.takeObservation().revision

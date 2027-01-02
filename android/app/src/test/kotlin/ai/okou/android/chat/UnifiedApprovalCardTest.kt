@@ -34,36 +34,36 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @Config(application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
-    private val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
-    private val thread = "10000000-0000-7000-8000-000000000001"
-    private val opened = mutableListOf<String>()
-    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+internal abstract class ApprovalCardTestFixture : ActivityComposeFixture() {
+    protected val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+    protected val thread = "10000000-0000-7000-8000-000000000001"
+    protected val opened = mutableListOf<String>()
+    protected val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
 
-    private fun model(service: ApprovalService, scope: CoroutineScope) =
+    protected fun model(service: ApprovalService, scope: CoroutineScope) =
         ApprovalModel(service, scope, ::allowNativeApproval) { throw AssertionError(it) }
 
-    private var activeThread = thread
-    private val links =
+    protected var activeThread = thread
+    protected val links =
         ConversationLinkActions(
             open = { link, _ -> opened.add((link as ConversationLink.Web).url.toString()) },
             restoreKey = null,
             restored = {},
         )
 
-    private fun view(type: String, actions: String, status: String = "pending") =
+    protected fun view(type: String, actions: String, status: String = "pending") =
         """{"schemaVersion":1,"actionId":"$id","threadId":"$thread",
         "request":{"actionType":"$type","arguments":{}},"status":"$status",
         "continued":false,"dialog":{"title":"Verified request","description":"Check before continuing",
         "actions":$actions,"details":["Only this account"],"reviewRequired":true}}"""
 
-    private val copies = mutableStateOf(1)
-    private val interactive = mutableStateOf(true)
-    private lateinit var cards: ConversationActionCards
-    private lateinit var interaction: ConversationInteraction
+    protected val copies = mutableStateOf(1)
+    protected val interactive = mutableStateOf(true)
+    protected lateinit var cards: ConversationActionCards
+    protected lateinit var interaction: ConversationInteraction
 
     @Composable
-    private fun ReviewContent(actions: ConversationLinkActions, content: @Composable () -> Unit) {
+    protected fun ReviewContent(actions: ConversationLinkActions, content: @Composable () -> Unit) {
         cards = checkNotNull(LocalConversationActionCards.current)
         val source = rememberConversationInteraction(thread, 0, null) { activeThread == thread }
         interaction = source
@@ -85,7 +85,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         }
     }
 
-    private fun renderCards(
+    protected fun renderCards(
         actions: ConversationLinkActions = links,
         content: @Composable () -> Unit,
         stores: (CoroutineScope) -> ConversationActionCardStores,
@@ -96,7 +96,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             stores = stores,
         )
 
-    private fun render(
+    protected fun render(
         transport: ApiTransport,
         actions: ConversationLinkActions = links,
         verify: suspend () -> Unit = { error("Unexpected verification") },
@@ -126,16 +126,18 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         compose.waitForCardText("Verified request")
     }
 
-    private fun open(transport: ApiTransport, actions: ConversationLinkActions = links) {
+    protected fun open(transport: ApiTransport, actions: ConversationLinkActions = links) {
         render(transport, actions)
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
     }
 
-    private val quickApproval =
+    protected val quickApproval =
         view("browser.authorize", """[{"id":"approve","durations":[]},{"id":"deny"}]""")
             .replace(""""reviewRequired":true""", """"reviewRequired":false""")
+}
 
+internal class InlineApprovalCardTest : ApprovalCardTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inlineApprovalAndReceiptLeaveTheNextMessageInPlace() =
@@ -262,7 +264,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.onApprovalText("Allow").assertIsEnabled()
             assertEquals(1, server.requestCount)
         }
+}
 
+internal class UnifiedApprovalCardTest : ApprovalCardTestFixture() {
     private val grouped =
         view("remote.access", """[{"id":"approve","durations":["1h","24h"]},{"id":"deny"}]""")
             .replace(
@@ -618,6 +622,21 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             compose.onNodeWithText("files:read").assertExists()
             compose.onNodeWithText("other:read").assertExists()
             server.requireRequest("GET", "/api/connector-catalog/slack/permissions")
+        }
+
+    @Test
+    fun resolutionClosesThePendingReviewWithTheVerifiedReceipt() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(grouped, view("remote.access", "[]", "denied"))
+            render(transport)
+            compose.openApproval("chat-action-card")
+            compose.onApprovalText("Deny").assertIsEnabled()
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(resolvedActionIds = setOf(id)))) }
+            compose.waitForCardText("Denied")
+            waitGone(hasTestTag(ConversationApprovalSheetTag))
+            text("Deny").assertDoesNotExist()
+            repeat(2) { server.requireRequest("GET", "/api/chat/actions/$id?details=grouped") }
+            assertEquals(2, server.requestCount)
         }
 
     @Test

@@ -60,6 +60,7 @@ data class ChatChanges(
     val workspaceSkills: Boolean = false,
     val artifactDirectory: Boolean = false,
     val wallet: Boolean = false,
+    val resolvedActionIds: Set<String> = emptySet(),
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -94,6 +95,7 @@ data class ChatChanges(
             workspaceSkills || other.workspaceSkills,
             artifactDirectory || other.artifactDirectory,
             wallet || other.wallet,
+            resolvedActionIds + other.resolvedActionIds,
         )
 }
 
