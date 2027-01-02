@@ -9,7 +9,11 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import {
   billingPlanCapabilities,
   defaultBillingStatus,
@@ -51,6 +55,22 @@ async function start(
     path,
     host: "app.okou.ai",
     featureSwitches: { [FeatureSwitchKey.DeveloperTaskOnboarding]: true },
+  });
+}
+
+/** A computer or app above the prompt, found by its name. */
+async function findPick(name: string) {
+  return await waitFor(() => {
+    const pick = queryAllByRoleFast("button").find((button) => {
+      return (
+        button.hasAttribute("aria-pressed") &&
+        button.textContent?.includes(name)
+      );
+    });
+    if (!pick) {
+      throw new Error(`Expected ${name} among the choices`);
+    }
+    return pick;
   });
 }
 
@@ -146,7 +166,7 @@ test("Builder opens the theme step first for paid workspaces and Back returns to
   await expect(screen.findByText("Work")).resolves.toBeInTheDocument();
 });
 
-test("a free member claims the cloud computer with Antigravity, customizes theme live, and sees two goals", async () => {
+test("a free member claims the cloud computer with Antigravity, customizes theme live, and sees every task at once", async () => {
   await start("/onboarding?flow=developer", "limited-free-1");
   await screen.findByRole("heading", {
     name: "Claim your free cloud computer",
@@ -169,7 +189,10 @@ test("a free member claims the cloud computer with Antigravity, customizes theme
   await screen.findByRole("heading", {
     name: "What would you like to do first?",
   });
-  expect(screen.getByText("Control another computer")).toBeInTheDocument();
+  expect(screen.getByText("Control a computer myself")).toBeInTheDocument();
+  expect(
+    screen.getByText("Let my coding agent control a computer"),
+  ).toBeInTheDocument();
   expect(screen.getByText("Use my apps in a coding agent")).toBeInTheDocument();
   expect(screen.queryByText("Check on my agents")).not.toBeInTheDocument();
   click(await findAction("button", "Skip"));
@@ -186,8 +209,7 @@ test("a coding agent gets a prompt for the only online computer and survives a f
   await start();
   await screen.findByRole("heading", { name: "Choose your workspace theme" });
   click(await findAction("button", "Continue"));
-  click(await screen.findByText("Control another computer"));
-  click(await screen.findByText("Let my coding agent control it"));
+  click(await screen.findByText("Let my coding agent control a computer"));
   click(await findAction("tab", "Claude Code"));
   click(await findAction("button", "Copy command"));
   await waitFor(() => {
@@ -196,17 +218,18 @@ test("a coding agent gets a prompt for the only online computer and survives a f
     ]);
   });
   click(await findAction("button", "Continue"));
-  await expect(
-    screen.findByRole("radio", { name: /Old laptop/ }),
-  ).resolves.toHaveAttribute("aria-disabled", "true");
-  await waitFor(() => {
-    expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
-  });
-  await screen.findByRole("heading", {
-    name: "Which computer do you want to control?",
-  });
-  click(await findAction("button", "Get prompt"));
-  await screen.findByRole("heading", { name: "Try a task on “Studio Mac”" });
+  await screen.findByRole("heading", { name: "Try a task from Claude Code" });
+  // The computer and its prompt share the last step.
+  for (const bar of screen.getAllByRole("progressbar")) {
+    expect(bar).toHaveAttribute("aria-valuenow", "5");
+    expect(bar).toHaveAttribute("aria-valuemax", "5");
+  }
+  await expect(findPick("Old laptop")).resolves.toBeDisabled();
+  await findAction("button", "Copy prompt");
+  await expect(findPick("Studio Mac")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(
     findAction("button", "Open this device"),
   ).resolves.toBeDisabled();
@@ -228,11 +251,31 @@ test("a coding agent gets a prompt for the only online computer and survives a f
     { "Studio Mac": rows[0]!.id, "Old laptop": rows[1]!.id },
   );
   await start(reloadedUrl, "pro", nextRuntime);
-  await screen.findByRole("heading", { name: "Try a task on “Studio Mac”" });
+  await screen.findByRole("heading", { name: "Try a task from Claude Code" });
   await expect(findAction("button", "Open this device")).resolves.toBeEnabled();
 
   click(await findAction("tab", "Latest build"));
   await screen.findByText(/passed in 38 seconds/);
+  await expect(
+    findAction("button", "Open this device"),
+  ).resolves.toBeDisabled();
+});
+
+test("choosing another computer swaps the prompt and asks for a new copy", async () => {
+  mockComputers({ "Studio Mac": "online", "Build server": "online" });
+  context.mocks.browser.clipboardWriteText();
+  await start(
+    "/onboarding/experience?flow=builder&devGoal=remote&devMode=agent&devStage=device",
+  );
+  await screen.findByText("Choose a computer to get a prompt.");
+  expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();
+  click(await findPick("Studio Mac"));
+  await screen.findByText(/free on Studio Mac/);
+  click(await findAction("button", "Copy prompt"));
+  await screen.findByText(/^Paste the prompt into/);
+  await expect(findAction("button", "Open this device")).resolves.toBeEnabled();
+  click(await findPick("Build server"));
+  await screen.findByText(/free on Build server/);
   await expect(
     findAction("button", "Open this device"),
   ).resolves.toBeDisabled();
@@ -278,10 +321,10 @@ test("opening a computer finishes setup with that computer beside the chat", asy
     expect(screen.getByRole("radio", { name: /Studio Mac/ })).toBeChecked();
   });
   await screen.findByRole("heading", { name: "Studio Mac is ready" });
-  // Opening it yourself ends here: role, theme, task, who and computer.
+  // Opening it yourself ends here: role, theme, task and computer.
   for (const bar of screen.getAllByRole("progressbar")) {
-    expect(bar).toHaveAttribute("aria-valuenow", "5");
-    expect(bar).toHaveAttribute("aria-valuemax", "5");
+    expect(bar).toHaveAttribute("aria-valuenow", "4");
+    expect(bar).toHaveAttribute("aria-valuemax", "4");
   }
   await expect(
     findAction("button", "Add another computer"),
@@ -295,7 +338,7 @@ test("opening a computer finishes setup with that computer beside the chat", asy
   expect(params.get("pnl_deviceId")).toBe(id);
 });
 
-test("a connected app goes straight to a prompt", async () => {
+test("a connected app shows its prompt below the apps", async () => {
   mockOnboardingConnectorCatalog(context, [
     onboardingSourceItem({
       slug: "github",
@@ -317,9 +360,10 @@ test("a connected app goes straight to a prompt", async () => {
   click(await findAction("tab", "Cursor"));
   await screen.findByText(/mcpServers/);
   click(await findAction("button", "Continue"));
-  await screen.findByLabelText("Connect Slack");
-  click(await screen.findByText("GitHub"));
-  await screen.findByRole("heading", { name: "Try GitHub in Cursor" });
+  await screen.findByRole("heading", { name: "Try your apps in Cursor" });
+  await screen.findByText("Choose an app to get its prompt.");
+  await expect(findPick("Slack")).resolves.toHaveTextContent("Connect");
+  click(await findPick("GitHub"));
   click(await findAction("tab", "Failed checks"));
   await screen.findByText(/most recent failed check/);
   click(await findAction("button", "Copy prompt"));
@@ -329,24 +373,28 @@ test("a connected app goes straight to a prompt", async () => {
   expect(location.pathname + location.search).toBe("/");
 });
 
-test("an app opens its prompt once authorization completes", async () => {
+test("an app shows its prompt once authorization completes", async () => {
   const auth = onboardingOAuth(context, "github", "GitHub");
   await start(
     "/onboarding/experience?flow=builder&devGoal=apps&devTool=claude&devStage=apps",
   );
-  click(await screen.findByLabelText("Connect GitHub"));
+  click(await findPick("GitHub"));
   await waitFor(() => {
     expect(auth.popup.location.href).toBe(auth.url);
   });
   expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();
   auth.authorize();
-  await screen.findByRole("heading", { name: "Try GitHub in Claude Code" });
+  await findAction("button", "Copy prompt");
+  await expect(findPick("GitHub")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
-test("a reload without the earlier choice returns to the step that asks for it", async () => {
+test("an app step without an app task falls back to the computers", async () => {
   mockComputers({ "Studio Mac": "online" });
   await start(
-    "/onboarding/experience?flow=builder&devGoal=remote&devStage=prompt",
+    "/onboarding/experience?flow=builder&devGoal=remote&devMode=self&devStage=apps",
   );
   await expect(
     screen.findByRole("heading", { name: "Studio Mac is ready" }),

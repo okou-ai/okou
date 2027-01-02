@@ -4,7 +4,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Button, cn, CopyButton } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, LoaderCircle } from "lucide-react";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -189,16 +189,8 @@ export function GuideRow({
   );
 }
 
-/** Two choices side by side, each led by a picture, like the role cards. */
-export function GuideTiles({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0">
-      {children}
-    </div>
-  );
-}
-
-export function GuideTile({
+/** One choice per row, led by a picture of what it opens. */
+export function GuideChoice({
   icon,
   preview,
   title,
@@ -206,10 +198,10 @@ export function GuideTile({
   onClick,
 }: {
   /** Takes the place of the picture on phones. */
-  readonly icon?: ReactNode;
+  readonly icon: ReactNode;
   readonly preview: ReactNode;
   readonly title: string;
-  readonly hint?: string;
+  readonly hint: string;
   readonly onClick: () => void;
 }) {
   return (
@@ -218,47 +210,121 @@ export function GuideTile({
       onClick={onClick}
       className={stepSurface({
         interactive: true,
+        className:
+          "flex w-full min-w-0 items-center gap-3 p-4 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-6 sm:p-2 sm:pr-6",
+      })}
+    >
+      <span
+        aria-hidden
+        className="grid size-8 shrink-0 place-items-center sm:hidden"
+      >
+        {icon}
+      </span>
+      <span className="hidden w-60 shrink-0 sm:block lg:max-xl:w-48">
+        {preview}
+      </span>
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="text-base leading-5 font-medium text-pretty">
+          {title}
+        </span>
+        <span className="text-sm leading-5 text-pretty text-muted-foreground">
+          {hint}
+        </span>
+      </span>
+      <ChevronRight
+        size={18}
+        aria-hidden
+        className="shrink-0 text-muted-foreground"
+      />
+    </button>
+  );
+}
+
+/** What the prompt below is for. It stays in reach while the prompt changes. */
+export function GuidePicker({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="mb-4 grid auto-rows-fr grid-cols-3 gap-2 sm:gap-3"
+    >
+      {children}
+    </div>
+  );
+}
+
+export function GuidePick({
+  icon,
+  title,
+  status,
+  selected,
+  disabled,
+  pending,
+  add,
+  onClick,
+}: {
+  readonly icon: ReactNode;
+  readonly title: string;
+  readonly status?: ReactNode;
+  readonly selected?: boolean;
+  readonly disabled?: boolean;
+  readonly pending?: boolean;
+  /** Adds a choice instead of being one. */
+  readonly add?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={add ? undefined : Boolean(selected)}
+      aria-busy={pending}
+      disabled={disabled}
+      onClick={pending || selected ? undefined : onClick}
+      className={stepSurface({
+        interactive: !disabled,
+        selected,
         className: cn(
-          "min-w-0 text-center focus-visible:ring-2 focus-visible:ring-ring sm:row-span-2 sm:grid sm:grid-cols-1 sm:grid-rows-subgrid",
-          icon &&
-            "max-sm:flex max-sm:items-center max-sm:gap-3 max-sm:p-4 max-sm:text-left",
+          "flex min-h-26 min-w-0 flex-col items-center justify-center gap-2 px-1 py-2 text-center focus-visible:ring-2 focus-visible:ring-ring",
+          // Beside its icon a long word breaks, so narrow cards stay stacked.
+          "sm:max-lg:min-h-18 sm:max-lg:flex-row sm:max-lg:justify-start sm:max-lg:gap-3 sm:max-lg:p-3 sm:max-lg:text-left",
+          "xl:min-h-18 xl:flex-row xl:justify-start xl:gap-3 xl:p-3 xl:text-left",
+          add && "border-dashed shadow-none",
+          disabled && "opacity-60",
         ),
       })}
     >
-      {icon && (
-        <span
-          aria-hidden
-          className="grid size-8 shrink-0 place-items-center sm:hidden"
-        >
-          {icon}
-        </span>
-      )}
-      <span className={cn("block p-2 pb-5", icon && "max-sm:hidden")}>
-        {preview}
-      </span>
       <span
-        className={cn(
-          "block px-4 pb-5 sm:pb-9 xl:px-8",
-          icon && "max-sm:min-w-0 max-sm:flex-1 max-sm:p-0",
-        )}
+        aria-hidden
+        className="grid size-8 shrink-0 place-items-center [&_svg]:shrink-0"
       >
-        <span className="block text-sm font-medium max-sm:text-base max-sm:leading-5">
+        {icon}
+      </span>
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-sm leading-5 font-medium text-pretty wrap-anywhere">
           {title}
-        </span>
-        {hint && (
-          <span className="mt-1 block text-sm leading-5 text-pretty text-muted-foreground">
-            {hint}
+        </span>{" "}
+        {status && (
+          <span className="flex justify-center text-xs leading-4 text-muted-foreground sm:max-lg:justify-start xl:justify-start">
+            {status}
           </span>
         )}
       </span>
-      {icon && (
-        <ChevronRight
-          size={18}
-          aria-hidden
-          className="shrink-0 text-muted-foreground sm:hidden"
-        />
-      )}
     </button>
+  );
+}
+
+/** Holds the prompt's place, so choosing does not move the page. */
+export function GuideAwaiting({ children }: { readonly children: ReactNode }) {
+  return (
+    <p className="grid min-h-88 place-items-center rounded-surface bg-muted/60 p-6 text-center text-sm text-muted-foreground">
+      {children}
+    </p>
   );
 }
 
@@ -353,3 +419,18 @@ export function GuideCard({
 
 export const guideInset =
   "min-w-0 rounded-surface-compact bg-muted p-4 text-sm";
+
+export function GuideLoading() {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="grid min-h-40 place-items-center">
+      <LoaderCircle
+        size={20}
+        aria-label={t(($) => {
+          return $.webTerminal.connecting;
+        })}
+        className="text-muted-foreground motion-safe:animate-spin"
+      />
+    </div>
+  );
+}

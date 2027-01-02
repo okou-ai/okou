@@ -4616,10 +4616,6 @@
         "previewBuild": "fix/login 미리보기가 준비되었습니다. 검사 3개를 모두 통과했습니다.",
         "reviews": "풀 리퀘스트 2개에 검토가 필요합니다. #142는 모든 검사를 통과했고 #145의 테스트는 실행 중입니다."
       },
-      "app": {
-        "hint": "{{client}}에서 사용할 앱을 선택하세요. 이미 연결되어 있으면 바로 프롬프트로 이동할 수 있습니다.",
-        "title": "어떤 앱이 필요한가요?"
-      },
       "apps": "코딩 에이전트에서 앱 사용하기",
       "appsHint": "풀 리퀘스트, Slack 메시지 또는 배포에 대해 물어보세요.",
       "appsLabel": "앱",
@@ -4650,7 +4646,6 @@
       "computer": {
         "add": "다른 컴퓨터 추가",
         "choose": "어떤 컴퓨터를 제어할까요?",
-        "chooseAgentHint": "{{client}}에서 사용할 컴퓨터를 선택하세요.",
         "chooseHint": "Okou에서 열 컴퓨터를 선택하세요.",
         "connect": "다른 컴퓨터 연결",
         "connectHint": "접속하려는 컴퓨터에 Okou를 설정하세요. 설정하는 동안 이 페이지를 열어 두어도 됩니다.",
@@ -4660,7 +4655,6 @@
         "offline": "오프라인입니다. 컴퓨터를 깨우고 Okou를 다시 여세요.",
         "open": "이 기기 열기",
         "ready": "{{name}} 준비 완료",
-        "readyAgentHint": "{{client}}에 사용할 프롬프트를 받거나 다른 컴퓨터를 추가하세요.",
         "readyHint": "Okou에서 열거나 다른 컴퓨터를 추가하세요.",
         "started": "다운로드 시작됨",
         "system": "어떤 종류의 컴퓨터를 제어할까요?",
@@ -4674,7 +4668,6 @@
       "cursorLabel": "설정 복사",
       "developer": "Builder",
       "developerHint": "일상적인 AI 작업에 AI에게 코드를 작성하게 하는 일이 포함됩니다.",
-      "getPrompt": "프롬프트 받기",
       "instructions": {
         "claude": "터미널에서 실행한 뒤 Claude Code에서 /mcp를 열고 Okou에 로그인하세요.",
         "codex": "터미널에서 실행한 뒤 로그인 링크를 열어 Okou를 승인하세요. 열리지 않으면 codex mcp login okou를 실행하세요.",
@@ -4696,11 +4689,13 @@
       "mcp": "Okou MCP",
       "next": "다음",
       "prompt": {
-        "app": "{{client}}에서 {{name}} 사용해 보기",
-        "appHint": "이 프롬프트를 {{client}}에 복사하세요. 작업을 바꿔 다른 질문도 해볼 수 있습니다.",
+        "appHint": "앱을 선택한 다음 프롬프트를 {{client}}에 복사하세요. 이 예시는 정보를 읽기만 합니다.",
+        "appTitle": "{{client}}에서 앱 사용해 보기",
         "choose": "작업 선택",
-        "computer": "“{{name}}”에서 작업 해보기",
-        "computerHint": "이 프롬프트를 {{client}}에 복사하세요. 이 예시는 컴퓨터의 정보를 읽기만 합니다.",
+        "chooseApp": "앱을 선택하면 프롬프트가 표시됩니다.",
+        "chooseComputer": "컴퓨터를 선택하면 프롬프트가 표시됩니다.",
+        "computerHint": "컴퓨터를 선택한 다음 프롬프트를 {{client}}에 복사하세요. 이 예시는 정보를 읽기만 합니다.",
+        "computerTitle": "{{client}}에서 작업 해보기",
         "for": "{{client}}용 프롬프트",
         "openOkou": "Okou 열기",
         "paste": "준비되면 프롬프트를 {{client}}에 붙여넣으세요.",
@@ -4717,28 +4712,19 @@
         "previewBuild": "Okou MCP로 fix/login 브랜치의 Vercel 미리보기를 확인해 주세요. 아무것도 변경하거나 메시지를 보내지 마세요.",
         "reviews": "Okou MCP로 내 검토를 기다리는 GitHub 풀 리퀘스트를 검사 상태와 함께 나열해 주세요. 아무것도 변경하거나 메시지를 보내지 마세요."
       },
-      "remote": "다른 컴퓨터 제어하기",
-      "remoteHint": "데스크톱이나 터미널을 직접 열거나 코딩 에이전트에게 작업을 맡기세요.",
+      "remoteAgent": "코딩 에이전트에게 컴퓨터 맡기기",
+      "remoteAgentHint": "Codex, Claude Code 또는 Cursor에서 작업을 보내세요.",
+      "remoteSelf": "직접 컴퓨터 제어하기",
+      "remoteSelfHint": "Okou에서 데스크톱이나 터미널을 엽니다.",
       "roleHint": "시작할 방법을 선택하세요. 나중에 두 가지 모두 사용해 볼 수 있어요.",
       "roleTitle": "Okou를 어떻게 사용하시겠어요?",
       "serverUrl": "서버 URL",
       "skip": "건너뛰기",
-      "tasks": {
-        "github": "검토가 필요한 풀 리퀘스트를 찾습니다.",
-        "slack": "멘션과 팀 결정 사항을 확인합니다.",
-        "vercel": "미리보기 또는 프로덕션 배포를 확인합니다."
-      },
       "theme": {
         "hint": "Okou와 웹 터미널에 사용할 라이트/다크 모드와 색상 팔레트를 선택하세요. 설정에서 언제든 변경할 수 있습니다.",
         "title": "워크스페이스 테마 선택"
       },
       "title": "무엇을 먼저 해 볼까요?",
-      "who": {
-        "remote": "누가 컴퓨터를 제어하나요?",
-        "remoteAgent": "코딩 에이전트에게 맡기기",
-        "remoteHint": "Okou에서 직접 작업하거나 코딩 에이전트로 지시를 보내세요.",
-        "remoteSelf": "직접 제어하기"
-      },
       "work": "업무",
       "workHint": "일상적인 AI 작업에는 대부분 코드 작성이 포함되지 않습니다."
     },

@@ -152,7 +152,7 @@ export const developerClients = ["codex", "claude", "cursor", "t3"] as const;
 export type DeveloperClient = (typeof developerClients)[number];
 type DeveloperGoal = "remote" | "apps";
 export type DeveloperStage =
-  "cloud" | "theme" | "goals" | "who" | "mcp" | "device" | "prompt" | "apps";
+  "cloud" | "theme" | "goals" | "mcp" | "device" | "apps";
 
 const GUIDE_PARAMS = [
   "devCloud",
@@ -193,7 +193,6 @@ export const developerTarget$ = computed((get) => {
 function reachableStage(
   requested: DeveloperStage,
   goal: DeveloperGoal | null,
-  computerId: string | null,
 ): DeveloperStage {
   if (requested === "cloud" || requested === "theme" || requested === "goals") {
     return requested;
@@ -204,13 +203,7 @@ function reachableStage(
   if (goal === "apps") {
     return requested === "mcp" ? "mcp" : "apps";
   }
-  if (requested === "apps") {
-    return "who";
-  }
-  if (requested === "prompt" && !computerId) {
-    return "device";
-  }
-  return requested;
+  return requested === "apps" ? "device" : requested;
 }
 
 export const developerGuide$ = computed((get) => {
@@ -223,17 +216,11 @@ export const developerGuide$ = computed((get) => {
       "cloud",
       "theme",
       "goals",
-      "who",
       "mcp",
       "device",
-      "prompt",
       "apps",
     ]) ?? get(developerStart$);
-  const stage = reachableStage(
-    requested,
-    goal,
-    get(developerTarget$).computerId,
-  );
+  const stage = reachableStage(requested, goal);
   return { goal, client, self, stage } as const;
 });
 
@@ -251,10 +238,10 @@ export const selectDeveloperClient$ = command(
  */
 export const developerProgress$ = computed((get) => {
   const { stage, goal, self } = get(developerGuide$);
-  // Opening a computer yourself needs no MCP connection and no prompt.
+  // Opening a computer yourself needs no MCP connection.
   const path: Readonly<Record<DeveloperGoal, readonly DeveloperStage[]>> = {
-    remote: self ? ["who", "device"] : ["who", "mcp", "device", "prompt"],
-    apps: ["mcp", "apps", "prompt"],
+    remote: self ? ["device"] : ["mcp", "device"],
+    apps: ["mcp", "apps"],
   };
   const steps: readonly DeveloperStage[] = [
     ...(get(developerStart$) === "cloud" || stage === "cloud"
@@ -264,10 +251,7 @@ export const developerProgress$ = computed((get) => {
     "goals",
     ...path[goal ?? "remote"],
   ];
-  // An app's prompt stays on the app stage, keyed by devApp in the URL.
-  const current =
-    stage === "apps" && get(developerTarget$).app ? "prompt" : stage;
-  return { current: steps.indexOf(current) + 2, total: steps.length + 1 };
+  return { current: steps.indexOf(stage) + 2, total: steps.length + 1 };
 });
 
 type Role = "source_first" | "builder";
@@ -339,7 +323,7 @@ export const navigateDeveloperGuide$ = command(
 );
 
 const previousStage$ = computed((get): DeveloperStage | null => {
-  const { stage, goal, self } = get(developerGuide$);
+  const { stage, self } = get(developerGuide$);
   switch (stage) {
     case "cloud": {
       return null;
@@ -350,17 +334,11 @@ const previousStage$ = computed((get): DeveloperStage | null => {
     case "goals": {
       return "theme";
     }
-    case "who": {
+    case "mcp": {
       return "goals";
     }
-    case "mcp": {
-      return goal === "apps" ? "goals" : "who";
-    }
     case "device": {
-      return self ? "who" : "mcp";
-    }
-    case "prompt": {
-      return "device";
+      return self ? "goals" : "mcp";
     }
     case "apps": {
       return "mcp";
@@ -419,10 +397,6 @@ export const addingDeveloperComputer$ = computed(async (get) => {
 });
 
 export const goBackInDeveloperGuide$ = command(({ get, set }) => {
-  if (get(developerTarget$).app) {
-    set(chooseDeveloperApp$, null);
-    return;
-  }
   if (get(knownComputers$) !== null) {
     set(addDeveloperComputer$, null);
     return;
@@ -461,18 +435,19 @@ export const selectDeveloperComputer$ = command(
     const params = new URLSearchParams(get(searchParams$));
     params.delete("devAdd");
     params.delete("devWait");
+    // The prompt names the computer, so another one starts over.
+    params.delete("devCopied");
     params.set("devComputer", computer.id);
     set(replaceSearchParams$, params);
   },
 );
 
-export const continueWithDeveloperComputer$ = command(
-  ({ get, set }, computer: DeveloperComputer) => {
-    const { self } = get(developerGuide$);
-    set(selectDeveloperComputer$, computer);
-    if (!self) {
-      set(navigateDeveloperGuide$, { stage: "prompt" });
-    }
+/** Setup ends with this computer, also when it was the only one to choose. */
+export const openDeveloperComputer$ = command(
+  ({ get, set }, computer: Pick<DeveloperComputer, "id">) => {
+    const params = new URLSearchParams(get(searchParams$));
+    params.set("devComputer", computer.id);
+    set(replaceSearchParams$, params);
   },
 );
 
@@ -489,28 +464,12 @@ export const selectedDeveloperComputer$ = computed(async (get) => {
   );
 });
 
-/** Resolves the selected computer's display name from live devices (URL keeps only its UUID). */
-export const promptDeveloperComputer$ = computed(async (get) => {
-  const { computerId } = get(developerTarget$);
-  if (!computerId) {
-    return undefined;
-  }
-  const owned = await get(ownedComputers$);
-  return owned.find((row) => {
-    return row.id === computerId;
-  });
-});
-
 export const chooseDeveloperApp$ = command(
-  ({ get, set }, app: DeveloperApp | null) => {
+  ({ get, set }, app: DeveloperApp) => {
     const params = new URLSearchParams(get(searchParams$));
     params.delete("devTask");
     params.delete("devCopied");
-    if (app) {
-      params.set("devApp", app);
-    } else {
-      params.delete("devApp");
-    }
+    params.set("devApp", app);
     set(replaceSearchParams$, params);
   },
 );

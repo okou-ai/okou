@@ -22,7 +22,6 @@ import {
   developerGuide$,
   developerTarget$,
   promptCopied$,
-  promptDeveloperComputer$,
   selectedTask$,
   selectTask$,
   type DeveloperApp,
@@ -30,8 +29,14 @@ import {
 import { ConnectModal } from "../okou-page/components/settings/add-connection-dialog.tsx";
 import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
-import { GuideLoading } from "./developer-computers.tsx";
-import { GuideCard, GuideLayout, GuideRow } from "./developer-guide-parts.tsx";
+import {
+  GuideAwaiting,
+  GuideCard,
+  GuideLayout,
+  GuideLoading,
+  GuidePick,
+  GuidePicker,
+} from "./developer-guide-parts.tsx";
 import { ClientMark, TaskScene } from "./developer-guide-visual.tsx";
 import { stepSurface } from "./onboarding-step-parts.tsx";
 
@@ -155,7 +160,8 @@ function PromptCard({
   );
 }
 
-function PromptStep({
+/** The tasks to try, and the prompt for the one that is open. */
+export function GuidePrompt({
   kind,
   name,
 }: {
@@ -163,10 +169,8 @@ function PromptStep({
   readonly name: string;
 }) {
   const { t } = useTranslation();
-  const client = useClientName();
   const task = useGet(selectedTask$);
   const select = useSet(selectTask$);
-  const copied = useGet(promptCopied$);
   const options: readonly (typeof taskExamples)[typeof kind][number][] =
     taskExamples[kind];
   const active =
@@ -174,34 +178,8 @@ function PromptStep({
       return option === task;
     }) ?? options[0]!;
   const values = { name };
-  const group = kind === "computer" ? "computer" : ("app" as const);
   return (
-    <GuideLayout
-      title={t(
-        ($) => {
-          return $.onboarding.developer.prompt[group];
-        },
-        { name, client },
-      )}
-      hint={t(
-        ($) => {
-          return group === "computer"
-            ? $.onboarding.developer.prompt.computerHint
-            : $.onboarding.developer.prompt.appHint;
-        },
-        { client },
-      )}
-      illustration={<TaskScene scene="prompt" />}
-      primary={{
-        label: t(($) => {
-          return group === "computer"
-            ? $.onboarding.developer.computer.open
-            : $.onboarding.developer.prompt.openOkou;
-        }),
-        disabled: !copied,
-        finish: group === "app" ? "home" : "panel",
-      }}
-    >
+    <>
       <Tabs value={active} onValueChange={select} className="mb-4 min-w-0">
         <TabsList
           className="h-auto w-full flex-wrap"
@@ -232,18 +210,12 @@ function PromptStep({
           return $.onboarding.developer.answers[active];
         }, values)}
       />
-    </GuideLayout>
+    </>
   );
 }
 
-export function DeveloperPromptStep() {
-  const computer = useLastLoadable(promptDeveloperComputer$);
-  const name = computer.state === "hasData" ? (computer.data?.name ?? "") : "";
-  return <PromptStep kind="computer" name={name} />;
-}
-
-/** Connect opens the app's own authorization; a connected app opens its prompt. */
-function AppRow({
+/** Connect opens the app's own authorization; a connected app shows its prompt. */
+function AppPick({
   app,
   item,
 }: {
@@ -254,13 +226,14 @@ function AppRow({
   const choose = useSet(chooseDeveloperApp$);
   const signal = useGet(pageSignal$);
   const [connection, connect] = useLoadableSet(connectDeveloperApp$);
+  const { app: current } = useGet(developerTarget$);
+  const pending = connection.state === "loading";
   return (
-    <GuideRow
+    <GuidePick
       icon={<ConnectorIcon icon={item.icon} size={28} />}
       title={item.label}
-      hint={t(($) => {
-        return $.onboarding.developer.tasks[app];
-      })}
+      selected={item.connected && current === app}
+      pending={pending}
       status={
         item.connected ? (
           <ConnectorEntryStatus
@@ -270,18 +243,17 @@ function AppRow({
               return $.connectors.card.connected;
             })}
           />
-        ) : undefined
-      }
-      action={
-        item.connected
-          ? undefined
-          : {
-              id: `guide-${app}`,
-              label: t(($) => {
-                return $.connectors.actions.connect;
-              }),
-              pending: connection.state === "loading",
-            }
+        ) : pending ? (
+          t(($) => {
+            return $.settings.shared.connecting;
+          })
+        ) : (
+          <span className="font-medium text-brand-text">
+            {t(($) => {
+              return $.connectors.actions.connect;
+            })}
+          </span>
+        )
       }
       onClick={() => {
         if (item.connected) {
@@ -327,25 +299,35 @@ export function DeveloperAppStep() {
   const apps = useLastLoadable(developerConnectors$);
   const reload = useSet(reloadBuiltinConnectors$);
   const { app } = useGet(developerTarget$);
+  const copied = useGet(promptCopied$);
   const items = apps.state === "hasData" ? apps.data : [];
   const selected = items.find((item) => {
     return item.slug === app;
   });
-  if (app && selected?.connected) {
-    return <PromptStep kind={app} name={selected.label} />;
-  }
+  const ready =
+    app && selected?.connected ? { app, name: selected.label } : null;
   return (
     <GuideLayout
-      title={t(($) => {
-        return $.onboarding.developer.app.title;
-      })}
+      title={t(
+        ($) => {
+          return $.onboarding.developer.prompt.appTitle;
+        },
+        { client },
+      )}
       hint={t(
         ($) => {
-          return $.onboarding.developer.app.hint;
+          return $.onboarding.developer.prompt.appHint;
         },
         { client },
       )}
       illustration={<TaskScene />}
+      primary={{
+        label: t(($) => {
+          return $.onboarding.developer.prompt.openOkou;
+        }),
+        disabled: !ready || !copied,
+        finish: "home",
+      }}
     >
       {apps.state === "loading" ? (
         <GuideLoading />
@@ -367,14 +349,29 @@ export function DeveloperAppStep() {
           </Button>
         </GuideCard>
       ) : (
-        <div className="grid gap-3">
-          {developerApps.map((slug) => {
-            const item = items.find((candidate) => {
-              return candidate.slug === slug;
-            });
-            return item && <AppRow key={slug} app={slug} item={item} />;
-          })}
-        </div>
+        <>
+          <GuidePicker
+            label={t(($) => {
+              return $.onboarding.developer.appsLabel;
+            })}
+          >
+            {developerApps.map((slug) => {
+              const item = items.find((candidate) => {
+                return candidate.slug === slug;
+              });
+              return item && <AppPick key={slug} app={slug} item={item} />;
+            })}
+          </GuidePicker>
+          {ready ? (
+            <GuidePrompt kind={ready.app} name={ready.name} />
+          ) : (
+            <GuideAwaiting>
+              {t(($) => {
+                return $.onboarding.developer.prompt.chooseApp;
+              })}
+            </GuideAwaiting>
+          )}
+        </>
       )}
       <AppReviewDialog items={items} />
     </GuideLayout>

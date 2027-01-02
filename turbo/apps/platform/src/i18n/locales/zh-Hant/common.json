@@ -4616,10 +4616,6 @@
         "previewBuild": "fix/login 的預覽已就緒，三項檢查全部通過。",
         "reviews": "有兩個提取要求需要你審查。#142 的檢查已全部通過，#145 的測試仍在執行。"
       },
-      "app": {
-        "hint": "選擇要在 {{client}} 中使用的應用程式。已連接的應用程式可以直接取得提示詞。",
-        "title": "你想使用哪個應用程式？"
-      },
       "apps": "用程式設計助理查詢應用程式",
       "appsHint": "詢問提取要求、Slack 訊息或部署情況。",
       "appsLabel": "應用程式",
@@ -4650,7 +4646,6 @@
       "computer": {
         "add": "新增另一台電腦",
         "choose": "你想控制哪台電腦？",
-        "chooseAgentHint": "選擇你想讓 {{client}} 使用的電腦。",
         "chooseHint": "選擇一台電腦，在 Okou 中開啟。",
         "connect": "連接另一台電腦",
         "connectHint": "在你想存取的電腦上設定 Okou。設定時可以一直開著這個頁面。",
@@ -4660,7 +4655,6 @@
         "offline": "電腦已離線，請喚醒電腦並重新開啟 Okou。",
         "open": "開啟這台裝置",
         "ready": "{{name}} 已就緒",
-        "readyAgentHint": "取得給 {{client}} 的提示詞，或新增另一台電腦。",
         "readyHint": "在 Okou 中開啟，或新增另一台電腦。",
         "started": "已開始下載",
         "system": "你想控制哪種電腦？",
@@ -4674,7 +4668,6 @@
       "cursorLabel": "複製設定",
       "developer": "Builder",
       "developerHint": "日常 AI 工作包含讓 AI 寫程式碼。",
-      "getPrompt": "取得提示詞",
       "instructions": {
         "claude": "在終端機執行這個指令，然後在 Claude Code 中開啟 /mcp，登入 Okou。",
         "codex": "在終端機執行，然後開啟登入連結授權 Okou。如果連結沒有開啟，請執行 codex mcp login okou。",
@@ -4696,11 +4689,13 @@
       "mcp": "Okou MCP",
       "next": "下一步",
       "prompt": {
-        "app": "在 {{client}} 中試用 {{name}}",
-        "appHint": "將提示詞複製到 {{client}}。切換任務可以試試其他問題。",
+        "appHint": "選一個應用程式，再將提示詞複製到 {{client}}。這些範例只會讀取資訊。",
+        "appTitle": "在 {{client}} 中試用你的應用程式",
         "choose": "選擇任務",
-        "computer": "在「{{name}}」上試一個任務",
-        "computerHint": "將提示詞複製到 {{client}}。這些範例只會讀取電腦上的資訊。",
+        "chooseApp": "選擇應用程式後，這裡會顯示提示詞。",
+        "chooseComputer": "選擇電腦後，這裡會顯示提示詞。",
+        "computerHint": "選一台電腦，再將提示詞複製到 {{client}}。這些範例只會讀取資訊。",
+        "computerTitle": "用 {{client}} 試一個任務",
         "for": "{{client}} 提示詞",
         "openOkou": "開啟 Okou",
         "paste": "準備好後，將提示詞貼到 {{client}}。",
@@ -4717,28 +4712,19 @@
         "previewBuild": "使用 Okou MCP 查看 fix/login 分支的 Vercel 預覽。請勿進行任何變更，也不要傳送訊息。",
         "reviews": "使用 Okou MCP 列出等待我審查的 GitHub 提取要求，並附上檢查狀態。請勿進行任何變更，也不要傳送訊息。"
       },
-      "remote": "控制另一台電腦",
-      "remoteHint": "自己開啟它的桌面或終端機，也可以請程式設計助理操作。",
+      "remoteAgent": "讓程式設計助理控制電腦",
+      "remoteAgentHint": "從 Codex、Claude Code 或 Cursor 下達任務。",
+      "remoteSelf": "自己控制電腦",
+      "remoteSelfHint": "在 Okou 裡開啟它的桌面或終端機。",
       "roleHint": "先選一種，之後隨時可以體驗另一種。",
       "roleTitle": "你想怎麼使用 Okou？",
       "serverUrl": "伺服器 URL",
       "skip": "略過",
-      "tasks": {
-        "github": "尋找需要你審查的提取要求。",
-        "slack": "快速了解提及你的訊息和團隊決定。",
-        "vercel": "查看預覽部署或正式環境部署。"
-      },
       "theme": {
         "hint": "為 Okou 和網頁終端機選擇淺色或深色模式以及配色方案，之後隨時可在設定中更改。",
         "title": "選擇你的工作區主題"
       },
       "title": "你想先做什麼？",
-      "who": {
-        "remote": "誰來控制這台電腦？",
-        "remoteAgent": "讓程式設計助理控制",
-        "remoteHint": "直接在 Okou 操作，或透過程式設計助理下達指令。",
-        "remoteSelf": "我自己控制"
-      },
       "work": "日常工作",
       "workHint": "日常 AI 工作基本不涉及寫程式碼。"
     },

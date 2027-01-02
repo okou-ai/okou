@@ -24,12 +24,13 @@ import {
 import {
   addDeveloperComputer$,
   addingDeveloperComputer$,
-  continueWithDeveloperComputer$,
   developerComputers$,
   developerGuide$,
   developerInstallStarted$,
   developerPresenceSettled$,
   developerSystem$,
+  openDeveloperComputer$,
+  promptCopied$,
   selectDeveloperComputer$,
   selectDeveloperSystem$,
   selectedDeveloperComputer$,
@@ -48,12 +49,17 @@ import {
 } from "../components/compliance-badges.tsx";
 import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
 import {
+  GuideAwaiting,
   GuideCard,
   GuideCommand,
   GuideLayout,
+  GuideLoading,
+  GuidePick,
+  GuidePicker,
   guideInset,
 } from "./developer-guide-parts.tsx";
 import { GuidePreview, TaskScene } from "./developer-guide-visual.tsx";
+import { GuidePrompt } from "./developer-prompt.tsx";
 import { stepSurface } from "./onboarding-step-parts.tsx";
 
 const installCommand = "curl -fsSL https://node.okou.ai | sh";
@@ -341,13 +347,148 @@ function ComputerList({
   );
 }
 
+/** A coding agent needs the computer and its prompt, so both share a page. */
+function AgentComputer({
+  rows,
+  selected,
+}: {
+  readonly rows: readonly DeveloperComputer[];
+  readonly selected: DeveloperComputer | undefined;
+}) {
+  const { t } = useTranslation();
+  const select = useSet(selectDeveloperComputer$);
+  const add = useSet(addDeveloperComputer$);
+  return (
+    <>
+      <GuidePicker
+        label={t(($) => {
+          return $.remoteDevices.title;
+        })}
+      >
+        {rows.map((row) => {
+          return (
+            <GuidePick
+              key={row.id}
+              icon={
+                row.connection.kind === "desktop" ? (
+                  <Laptop size={24} />
+                ) : (
+                  <SquareTerminal size={24} />
+                )
+              }
+              title={row.name}
+              selected={row.id === selected?.id}
+              disabled={row.online !== true}
+              status={
+                row.online ? (
+                  <ConnectorEntryStatus
+                    tone="success"
+                    className="text-xs text-muted-foreground"
+                    label={t(($) => {
+                      return $.remoteDevices.online;
+                    })}
+                  />
+                ) : (
+                  t(($) => {
+                    return row.online === false
+                      ? $.remoteDevices.offline
+                      : $.onboarding.developer.computer.unknown;
+                  })
+                )
+              }
+              onClick={() => {
+                select(row);
+              }}
+            />
+          );
+        })}
+        <GuidePick
+          add
+          icon={<Plus size={20} className="text-muted-foreground" />}
+          title={t(($) => {
+            return $.onboarding.developer.computer.add;
+          })}
+          onClick={() => {
+            add(rows);
+          }}
+        />
+      </GuidePicker>
+      {selected ? (
+        <GuidePrompt kind="computer" name={selected.name} />
+      ) : (
+        <GuideAwaiting>
+          {t(($) => {
+            return $.onboarding.developer.prompt.chooseComputer;
+          })}
+        </GuideAwaiting>
+      )}
+    </>
+  );
+}
+
+/** What the step asks: set a computer up, open one, or try one from an agent. */
+function useComputerIntro(adding: boolean, only: string | undefined) {
+  const { t } = useTranslation();
+  const { client: key, self } = useGet(developerGuide$);
+  const client = t(($) => {
+    return $.onboarding.developer.clients[key];
+  });
+  if (adding) {
+    return {
+      title: t(($) => {
+        return $.onboarding.developer.computer.connect;
+      }),
+      hint: t(($) => {
+        return $.onboarding.developer.computer.connectHint;
+      }),
+    };
+  }
+  if (!self) {
+    return {
+      title: t(
+        ($) => {
+          return $.onboarding.developer.prompt.computerTitle;
+        },
+        { client },
+      ),
+      hint: t(
+        ($) => {
+          return $.onboarding.developer.prompt.computerHint;
+        },
+        { client },
+      ),
+    };
+  }
+  return only === undefined
+    ? {
+        title: t(($) => {
+          return $.onboarding.developer.computer.choose;
+        }),
+        hint: t(($) => {
+          return $.onboarding.developer.computer.chooseHint;
+        }),
+      }
+    : {
+        title: t(
+          ($) => {
+            return $.onboarding.developer.computer.ready;
+          },
+          { name: only },
+        ),
+        hint: t(($) => {
+          return $.onboarding.developer.computer.readyHint;
+        }),
+      };
+}
+
 export function DeveloperComputerStep() {
   const { t } = useTranslation();
-  const { client, self } = useGet(developerGuide$);
+  const { self } = useGet(developerGuide$);
+  const copied = useGet(promptCopied$);
   const computers = useLastLoadable(developerComputers$);
   const setup = useLastLoadable(addingDeveloperComputer$);
   const chosen = useLastLoadable(selectedDeveloperComputer$);
-  const proceed = useSet(continueWithDeveloperComputer$);
+  const proceed = useSet(openDeveloperComputer$);
   const reload = useSet(invalidateRemoteDeviceDirectory$);
   const failed = computers.state === "hasError";
   const rows = computers.state === "hasData" ? computers.data : [];
@@ -360,39 +501,7 @@ export function DeveloperComputerStep() {
     (!adding && !settled);
   // With a single computer there is nothing to choose.
   const only = !adding && rows.length === 1 ? selected : undefined;
-  const title = t(
-    ($) => {
-      return adding
-        ? $.onboarding.developer.computer.connect
-        : only
-          ? $.onboarding.developer.computer.ready
-          : $.onboarding.developer.computer.choose;
-    },
-    { name: only?.name },
-  );
-  const hint = t(
-    ($) => {
-      return adding
-        ? $.onboarding.developer.computer.connectHint
-        : self
-          ? only
-            ? $.onboarding.developer.computer.readyHint
-            : $.onboarding.developer.computer.chooseHint
-          : only
-            ? $.onboarding.developer.computer.readyAgentHint
-            : $.onboarding.developer.computer.chooseAgentHint;
-    },
-    {
-      client: t(($) => {
-        return $.onboarding.developer.clients[client];
-      }),
-    },
-  );
-  const label = t(($) => {
-    return self
-      ? $.onboarding.developer.computer.open
-      : $.onboarding.developer.getPrompt;
-  });
+  const { title, hint } = useComputerIntro(adding, only?.name);
   return (
     <GuideLayout
       title={title}
@@ -402,9 +511,11 @@ export function DeveloperComputerStep() {
         loading || failed || adding
           ? undefined
           : {
-              label,
-              disabled: !selected,
-              finish: self ? "panel" : undefined,
+              label: t(($) => {
+                return $.onboarding.developer.computer.open;
+              }),
+              disabled: !selected || !(self || copied),
+              finish: "panel",
               onClick: () => {
                 if (selected) {
                   proceed(selected);
@@ -434,24 +545,11 @@ export function DeveloperComputerStep() {
         <GuideLoading />
       ) : adding ? (
         <ComputerSetup />
-      ) : (
+      ) : self ? (
         <ComputerList rows={rows} selected={selected} />
+      ) : (
+        <AgentComputer rows={rows} selected={selected} />
       )}
     </GuideLayout>
-  );
-}
-
-export function GuideLoading() {
-  const { t } = useTranslation();
-  return (
-    <div role="status" className="grid min-h-40 place-items-center">
-      <LoaderCircle
-        size={20}
-        aria-label={t(($) => {
-          return $.webTerminal.connecting;
-        })}
-        className="text-muted-foreground motion-safe:animate-spin"
-      />
-    </div>
   );
 }

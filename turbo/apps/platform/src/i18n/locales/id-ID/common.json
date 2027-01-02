@@ -4616,10 +4616,6 @@
         "previewBuild": "Pratinjau fix/login sudah siap. Ketiga pemeriksaan lulus.",
         "reviews": "Dua pull request perlu Anda tinjau. Semua pemeriksaan #142 lulus. Tes #145 masih berjalan."
       },
-      "app": {
-        "hint": "Pilih aplikasi untuk digunakan di {{client}}. Jika sudah terhubung, Anda bisa langsung ke prompt.",
-        "title": "Aplikasi apa yang Anda perlukan?"
-      },
       "apps": "Menggunakan aplikasi di agen pemrograman",
       "appsHint": "Tanyakan pull request, pesan Slack, atau deployment.",
       "appsLabel": "Aplikasi",
@@ -4650,7 +4646,6 @@
       "computer": {
         "add": "Tambahkan komputer lain",
         "choose": "Komputer mana yang ingin Anda kontrol?",
-        "chooseAgentHint": "Pilih komputer yang ingin digunakan {{client}}.",
         "chooseHint": "Pilih komputer untuk dibuka di Okou.",
         "connect": "Hubungkan komputer lain",
         "connectHint": "Siapkan Okou di komputer yang ingin Anda akses. Halaman ini boleh tetap terbuka.",
@@ -4660,7 +4655,6 @@
         "offline": "Offline. Aktifkan komputer dan buka kembali Okou.",
         "open": "Buka perangkat ini",
         "ready": "{{name}} siap",
-        "readyAgentHint": "Dapatkan prompt untuk {{client}} atau tambahkan komputer lain.",
         "readyHint": "Buka di Okou atau tambahkan komputer lain.",
         "started": "Unduhan dimulai",
         "system": "Jenis komputer apa yang ingin Anda kontrol?",
@@ -4674,7 +4668,6 @@
       "cursorLabel": "Salin konfigurasi",
       "developer": "Builder",
       "developerHint": "Pekerjaan AI saya sehari-hari mencakup meminta AI menulis kode.",
-      "getPrompt": "Dapatkan prompt",
       "instructions": {
         "claude": "Jalankan di terminal, lalu buka /mcp di Claude Code dan masuk ke Okou.",
         "codex": "Jalankan di Terminal, lalu buka tautan masuk untuk menyetujui Okou. Jika tidak terbuka, jalankan codex mcp login okou.",
@@ -4696,11 +4689,13 @@
       "mcp": "Okou MCP",
       "next": "Berikutnya",
       "prompt": {
-        "app": "Coba {{name}} di {{client}}",
-        "appHint": "Salin prompt ini ke {{client}}. Ganti tugas untuk mencoba pertanyaan lain.",
+        "appHint": "Pilih aplikasi, lalu salin prompt-nya ke {{client}}. Contoh ini hanya membaca informasi.",
+        "appTitle": "Coba aplikasi Anda di {{client}}",
         "choose": "Pilih tugas",
-        "computer": "Coba tugas di “{{name}}”",
-        "computerHint": "Salin prompt ini ke {{client}}. Contoh ini hanya membaca informasi dari komputer.",
+        "chooseApp": "Pilih aplikasi untuk mendapatkan prompt-nya.",
+        "chooseComputer": "Pilih komputer untuk mendapatkan prompt.",
+        "computerHint": "Pilih komputer, lalu salin prompt ke {{client}}. Contoh ini hanya membaca informasi.",
+        "computerTitle": "Coba tugas dari {{client}}",
         "for": "Prompt untuk {{client}}",
         "openOkou": "Buka Okou",
         "paste": "Tempelkan prompt ke {{client}} saat Anda siap.",
@@ -4717,28 +4712,19 @@
         "previewBuild": "Gunakan Okou MCP untuk memeriksa pratinjau Vercel untuk branch fix/login. Jangan ubah apa pun atau kirim pesan.",
         "reviews": "Gunakan Okou MCP untuk mencantumkan pull request GitHub yang menunggu tinjauan saya beserta status pemeriksaannya. Jangan ubah apa pun atau kirim pesan."
       },
-      "remote": "Mengontrol komputer lain",
-      "remoteHint": "Buka desktop atau terminalnya sendiri, atau minta agen coding mengerjakannya.",
+      "remoteAgent": "Biarkan agen coding saya mengontrol komputer",
+      "remoteAgentHint": "Kirim tugas dari Codex, Claude Code, atau Cursor.",
+      "remoteSelf": "Mengontrol komputer sendiri",
+      "remoteSelfHint": "Buka desktop atau terminalnya di Okou.",
       "roleHint": "Pilih langkah awal. Nanti Anda bisa mencoba keduanya.",
       "roleTitle": "Bagaimana Anda akan memakai Okou?",
       "serverUrl": "URL server",
       "skip": "Lewati",
-      "tasks": {
-        "github": "Temukan pull request yang perlu Anda tinjau.",
-        "slack": "Ikuti sebutan dan keputusan tim terbaru.",
-        "vercel": "Periksa deployment pratinjau atau produksi."
-      },
       "theme": {
         "hint": "Pilih mode terang atau gelap serta palet warna untuk Okou dan terminal webnya. Anda dapat mengubahnya kapan saja di Pengaturan.",
         "title": "Pilih tema ruang kerja Anda"
       },
       "title": "Apa yang ingin Anda lakukan lebih dulu?",
-      "who": {
-        "remote": "Siapa yang akan mengontrol komputer?",
-        "remoteAgent": "Biarkan agen coding saya mengontrolnya",
-        "remoteHint": "Bekerja langsung di Okou atau kirim instruksi dari agen coding Anda.",
-        "remoteSelf": "Saya akan mengontrolnya sendiri"
-      },
       "work": "Pekerjaan",
       "workHint": "Sebagian besar pekerjaan AI saya tidak melibatkan penulisan kode."
     },

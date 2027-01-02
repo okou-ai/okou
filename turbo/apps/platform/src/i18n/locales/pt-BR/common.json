@@ -4677,10 +4677,6 @@
         "previewBuild": "A prévia de fix/login está pronta. As três verificações passaram.",
         "reviews": "Dois pull requests precisam da sua revisão. #142 passou em todas as verificações. Os testes de #145 ainda estão em execução."
       },
-      "app": {
-        "hint": "Escolha um app para usar no {{client}}. Se ele já estiver conectado, você vai direto para o prompt.",
-        "title": "De qual app você precisa?"
-      },
       "apps": "Usar meus apps com um agente de programação",
       "appsHint": "Pergunte sobre pull requests, mensagens do Slack ou implantações.",
       "appsLabel": "Apps",
@@ -4711,7 +4707,6 @@
       "computer": {
         "add": "Adicionar outro computador",
         "choose": "Qual computador você quer controlar?",
-        "chooseAgentHint": "Escolha o computador que o {{client}} deve usar.",
         "chooseHint": "Selecione um computador para abri-lo no Okou.",
         "connect": "Conecte outro computador",
         "connectHint": "Configure o Okou no computador que você quer acessar. Você pode deixar esta página aberta enquanto isso.",
@@ -4721,7 +4716,6 @@
         "offline": "Offline. Reative o computador e abra o Okou novamente.",
         "open": "Abrir este dispositivo",
         "ready": "{{name}} está pronto",
-        "readyAgentHint": "Obtenha um prompt para o {{client}} ou adicione outro computador.",
         "readyHint": "Abra-o no Okou ou adicione outro computador.",
         "started": "Download iniciado",
         "system": "Que tipo de computador você quer controlar?",
@@ -4735,7 +4729,6 @@
       "cursorLabel": "Copiar configuração",
       "developer": "Builder",
       "developerHint": "Meu trabalho diário com IA inclui pedir para a IA escrever código.",
-      "getPrompt": "Obter prompt",
       "instructions": {
         "claude": "Execute no terminal, abra /mcp no Claude Code e entre no Okou.",
         "codex": "Execute isto no Terminal e abra o link de login para autorizar o Okou. Se ele não abrir, execute codex mcp login okou.",
@@ -4757,11 +4750,13 @@
       "mcp": "Okou MCP",
       "next": "Avançar",
       "prompt": {
-        "app": "Teste {{name}} no {{client}}",
-        "appHint": "Copie este prompt para o {{client}}. Troque de tarefa para testar outra pergunta.",
+        "appHint": "Escolha um app e copie o prompt dele para o {{client}}. Estes exemplos só leem informações.",
+        "appTitle": "Teste seus apps no {{client}}",
         "choose": "Escolha uma tarefa",
-        "computer": "Teste uma tarefa em “{{name}}”",
-        "computerHint": "Copie este prompt para o {{client}}. Estes exemplos só leem informações do computador.",
+        "chooseApp": "Escolha um app para obter o prompt.",
+        "chooseComputer": "Escolha um computador para obter um prompt.",
+        "computerHint": "Escolha um computador e copie o prompt para o {{client}}. Estes exemplos só leem informações.",
+        "computerTitle": "Teste uma tarefa pelo {{client}}",
         "for": "Prompt para {{client}}",
         "openOkou": "Abrir Okou",
         "paste": "Cole o prompt no {{client}} quando quiser.",
@@ -4778,28 +4773,19 @@
         "previewBuild": "Use o Okou MCP para verificar a prévia da Vercel da branch fix/login. Não altere nada nem envie mensagens.",
         "reviews": "Use o Okou MCP para listar os pull requests do GitHub que aguardam minha revisão, com o status das verificações. Não altere nada nem envie mensagens."
       },
-      "remote": "Controlar outro computador",
-      "remoteHint": "Abra a área de trabalho ou o terminal, ou peça a um agente de programação para trabalhar nele.",
+      "remoteAgent": "Deixar meu agente de programação controlar um computador",
+      "remoteAgentHint": "Envie tarefas pelo Codex, Claude Code ou Cursor.",
+      "remoteSelf": "Controlar um computador por conta própria",
+      "remoteSelfHint": "Abra a área de trabalho ou o terminal no Okou.",
       "roleHint": "Escolha por onde começar. Você pode explorar as duas opções depois.",
       "roleTitle": "Como você vai usar o Okou?",
       "serverUrl": "URL do servidor",
       "skip": "Pular",
-      "tasks": {
-        "github": "Encontre pull requests que precisam da sua revisão.",
-        "slack": "Veja menções e decisões da equipe.",
-        "vercel": "Confira uma implantação de prévia ou de produção."
-      },
       "theme": {
         "hint": "Escolha o modo claro ou escuro e uma paleta de cores para o Okou e seu terminal web. Você pode alterar isso a qualquer momento nas Configurações.",
         "title": "Escolha o tema do seu espaço de trabalho"
       },
       "title": "O que você quer fazer primeiro?",
-      "who": {
-        "remote": "Quem vai controlar o computador?",
-        "remoteAgent": "Meu agente de programação vai controlar",
-        "remoteHint": "Trabalhe direto no Okou ou envie instruções pelo seu agente de programação.",
-        "remoteSelf": "Eu mesmo vou controlar"
-      },
       "work": "Trabalho",
       "workHint": "A maior parte do meu trabalho com IA não envolve escrever código."
     },

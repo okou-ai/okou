@@ -52,12 +52,6 @@ export const builderGoalsLightImg = platformStaticAssetUrl(
 export const builderGoalsDarkImg = platformStaticAssetUrl(
   "views/okou-page/assets/illustrations/builder-goals-dark-c73f034308d6.webp",
 );
-export const builderWhoLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-who-de36cf862aa5.webp",
-);
-export const builderWhoDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-who-dark-b06e7bd51e80.webp",
-);
 export const builderDeviceLightImg = platformStaticAssetUrl(
   "views/okou-page/assets/illustrations/builder-device-03b6ddce69a5.webp",
 );
@@ -69,10 +63,4 @@ export const builderAppsLightImg = platformStaticAssetUrl(
 );
 export const builderAppsDarkImg = platformStaticAssetUrl(
   "views/okou-page/assets/illustrations/builder-apps-dark-e344efde0f70.webp",
-);
-export const builderPromptLightImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-prompt-6dedddd962f8.webp",
-);
-export const builderPromptDarkImg = platformStaticAssetUrl(
-  "views/okou-page/assets/illustrations/builder-prompt-dark-9763338ad24a.webp",
 );

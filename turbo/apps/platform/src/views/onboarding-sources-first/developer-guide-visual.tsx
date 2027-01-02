@@ -25,12 +25,8 @@ import {
   builderDeviceLightImg,
   builderGoalsDarkImg,
   builderGoalsLightImg,
-  builderPromptDarkImg,
-  builderPromptLightImg,
   builderThemeDarkImg,
   builderThemeLightImg,
-  builderWhoDarkImg,
-  builderWhoLightImg,
   mcpHeroDemoPoster,
   mcpHeroDemoVideo,
 } from "../okou-page/platform-assets.ts";
@@ -112,11 +108,6 @@ const scenes = {
     dark: builderGoalsDarkImg,
     inset: "-translate-x-[7.4%] rtl:translate-x-[5.8%]",
   },
-  who: {
-    light: builderWhoLightImg,
-    dark: builderWhoDarkImg,
-    inset: "-translate-x-[5.6%] rtl:translate-x-[6.5%]",
-  },
   device: {
     light: builderDeviceLightImg,
     dark: builderDeviceDarkImg,
@@ -127,20 +118,12 @@ const scenes = {
     dark: builderAppsDarkImg,
     inset: "-translate-x-[10.3%] rtl:translate-x-[15.7%]",
   },
-  prompt: {
-    light: builderPromptLightImg,
-    dark: builderPromptDarkImg,
-    inset: "-translate-x-[16.3%] rtl:translate-x-[13.2%]",
-  },
 } as const;
 
-type SceneKey = keyof typeof scenes;
-
 /** Every Builder onboarding step shows an illustration tailored to that step. */
-export function TaskScene({ scene }: { readonly scene?: SceneKey } = {}) {
+export function TaskScene() {
   const { stage } = useGet(developerGuide$);
-  const key: SceneKey = scene ?? (stage === "mcp" ? "apps" : stage);
-  return <GuideScene {...scenes[key]} />;
+  return <GuideScene {...scenes[stage === "mcp" ? "apps" : stage]} />;
 }
 
 /** Silent Connect MCP demo. Desktop only, like the pictures it stands in for. */
@@ -282,11 +265,20 @@ export function GuidePath() {
 }
 
 /** The tinted stage a choice's picture stands on. */
-export function PreviewStage({ children }: { readonly children: ReactNode }) {
+export function PreviewStage({
+  className,
+  children,
+}: {
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
   return (
     <span
       aria-hidden
-      className="flex h-28 items-center justify-center rounded-xl bg-muted px-4 text-foreground dark:bg-nested-fill sm:h-44"
+      className={cn(
+        "flex h-44 items-center justify-center rounded-xl bg-muted px-4 text-foreground dark:bg-nested-fill",
+        className,
+      )}
     >
       {children}
     </span>
@@ -297,8 +289,8 @@ export function PreviewStage({ children }: { readonly children: ReactNode }) {
 export function GoalPreview({ kind }: { readonly kind: "remote" | "apps" }) {
   const panel = "absolute rounded-lg border border-border bg-card";
   return (
-    <PreviewStage>
-      <span className="relative block h-28 w-44">
+    <PreviewStage className="h-32">
+      <span className="relative block h-28 w-44 shrink-0 scale-90">
         {kind === "remote" ? (
           <>
             <span className={cn(panel, "top-0 left-0 h-24 w-36")}>

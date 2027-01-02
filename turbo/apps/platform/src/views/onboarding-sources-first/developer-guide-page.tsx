@@ -17,7 +17,6 @@ import {
   Layers2,
   MemoryStick,
   Monitor,
-  UserRound,
 } from "lucide-react";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -42,11 +41,10 @@ import {
 import { DeveloperComputerStep } from "./developer-computers.tsx";
 import {
   GuideCard,
+  GuideChoice,
   GuideCommand,
   GuideLayout,
   GuideRow,
-  GuideTile,
-  GuideTiles,
   guideInset,
 } from "./developer-guide-parts.tsx";
 import {
@@ -60,7 +58,7 @@ import {
   PreviewStage,
   TaskScene,
 } from "./developer-guide-visual.tsx";
-import { DeveloperAppStep, DeveloperPromptStep } from "./developer-prompt.tsx";
+import { DeveloperAppStep } from "./developer-prompt.tsx";
 import { DeveloperThemeStep } from "./developer-theme.tsx";
 import { OnboardingPosterCard } from "./onboarding-step-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
@@ -78,7 +76,7 @@ export function OnboardingRolePage() {
       guide
       currentStep={1}
       // The longest Builder path, so choosing one never adds a step.
-      totalSteps={8}
+      totalSteps={6}
       title={title}
       description={t(($) => {
         return $.onboarding.developer.roleHint;
@@ -310,21 +308,44 @@ function GoalStep() {
       })}
       illustration={<TaskScene />}
     >
-      <GuideTiles>
-        <GuideTile
+      <div className="grid gap-3">
+        <GuideChoice
           icon={<Monitor size={22} />}
           preview={<GoalPreview kind="remote" />}
           title={t(($) => {
-            return $.onboarding.developer.remote;
+            return $.onboarding.developer.remoteSelf;
           })}
           hint={t(($) => {
-            return $.onboarding.developer.remoteHint;
+            return $.onboarding.developer.remoteSelfHint;
           })}
           onClick={() => {
-            go({ goal: "remote", stage: "who" });
+            go({ goal: "remote", self: true, stage: "device" });
           }}
         />
-        <GuideTile
+        <GuideChoice
+          icon={<Laptop size={22} />}
+          preview={
+            <PreviewStage className="h-32">
+              <GuideRoute
+                ends={[
+                  <ClientMark key="agent" client="codex" className="size-7" />,
+                  <Laptop key="computer" className="size-7" />,
+                ]}
+                via={<OkouLogomark className="size-7 text-primary-300" />}
+              />
+            </PreviewStage>
+          }
+          title={t(($) => {
+            return $.onboarding.developer.remoteAgent;
+          })}
+          hint={t(($) => {
+            return $.onboarding.developer.remoteAgentHint;
+          })}
+          onClick={() => {
+            go({ goal: "remote", self: false, stage: "mcp" });
+          }}
+        />
+        <GuideChoice
           icon={<Blocks size={22} />}
           preview={<GoalPreview kind="apps" />}
           title={t(($) => {
@@ -337,61 +358,7 @@ function GoalStep() {
             go({ goal: "apps", stage: "mcp" });
           }}
         />
-      </GuideTiles>
-    </GuideLayout>
-  );
-}
-
-function WhoStep() {
-  const { t } = useTranslation();
-  const go = useSet(navigateDeveloperGuide$);
-  const computer = <Laptop className="size-7" />;
-  const choices = [
-    {
-      self: true,
-      label: t(($) => {
-        return $.onboarding.developer.who.remoteSelf;
-      }),
-      origin: <UserRound className="size-7" />,
-      via: undefined,
-    },
-    {
-      self: false,
-      label: t(($) => {
-        return $.onboarding.developer.who.remoteAgent;
-      }),
-      origin: <ClientMark client="codex" className="size-7" />,
-      via: <OkouLogomark className="size-7 text-primary-300" />,
-    },
-  ];
-  return (
-    <GuideLayout
-      title={t(($) => {
-        return $.onboarding.developer.who.remote;
-      })}
-      hint={t(($) => {
-        return $.onboarding.developer.who.remoteHint;
-      })}
-      illustration={<TaskScene />}
-    >
-      <GuideTiles>
-        {choices.map(({ self, label, origin, via }) => {
-          return (
-            <GuideTile
-              key={label}
-              preview={
-                <PreviewStage>
-                  <GuideRoute ends={[origin, computer]} via={via} />
-                </PreviewStage>
-              }
-              title={label}
-              onClick={() => {
-                go({ stage: self ? "device" : "mcp", self });
-              }}
-            />
-          );
-        })}
-      </GuideTiles>
+      </div>
     </GuideLayout>
   );
 }
@@ -513,17 +480,11 @@ export function DeveloperGuidePage() {
     case "goals": {
       return <GoalStep />;
     }
-    case "who": {
-      return <WhoStep />;
-    }
     case "mcp": {
       return <ClientStep />;
     }
     case "device": {
       return <DeveloperComputerStep />;
-    }
-    case "prompt": {
-      return <DeveloperPromptStep />;
     }
     case "apps": {
       return <DeveloperAppStep />;
