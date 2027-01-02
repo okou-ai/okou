@@ -18,7 +18,7 @@ pub(super) struct Messages<'a> {
     text: String,
     last_text: String,
     next_message: u64,
-    seen_chunks: HashSet<String>,
+    seen_text_events: HashSet<Box<str>>,
     defer_preview: bool,
     tools: ToolCalls,
 }
@@ -33,7 +33,7 @@ impl<'a> Messages<'a> {
             text: String::new(),
             last_text: String::new(),
             next_message: 0,
-            seen_chunks: HashSet::new(),
+            seen_text_events: HashSet::new(),
             defer_preview: false,
             tools: ToolCalls::default(),
         }
@@ -54,36 +54,36 @@ impl<'a> Messages<'a> {
         };
         // Grok mirrors turn completion, tool deltas and queue entries on
         // extension methods. They are not another source of assistant text.
-        if !matches!(
-            notification.method.as_str(),
-            "session/update" | "_x.ai/session_notification"
-        ) || params.get("sessionId").and_then(Value::as_str) != Some(&self.session)
-        {
+        if params.get("sessionId").and_then(Value::as_str) != Some(&self.session) {
             return Ok(events);
         }
         let Some(update) = params.get("update").and_then(Value::as_object) else {
             return Ok(events);
         };
         let kind = update.get("sessionUpdate").and_then(Value::as_str);
-        if notification.method == "_x.ai/session_notification" {
-            if kind == Some("retry_state")
-                && update.get("type").and_then(Value::as_str) == Some("retrying")
+        let method = notification.method.as_str();
+        // Both deltas and retries mutate the same text. Replaying an earlier
+        // retry after the next delta must not erase the replacement answer.
+        if matches!(
+            (method, kind),
+            ("session/update", Some("agent_message_chunk"))
+                | ("_x.ai/session_notification", Some("retry_state"))
+        ) && let Some(id) = params.pointer("/_meta/eventId").and_then(Value::as_str)
+            && !self.seen_text_events.insert(id.into())
+        {
+            return Ok(events);
+        }
+        match (method, kind) {
+            ("_x.ai/session_notification", Some("retry_state"))
+                if update.get("type").and_then(Value::as_str) == Some("retrying") =>
             {
                 // The previous attempt never committed a message. Retain the
                 // preview ID so the eventual durable text reconciles it.
                 self.defer_preview = self.preview.is_some();
                 self.text.clear();
             }
-            return Ok(events);
-        }
-        match kind {
-            Some("agent_message_chunk") => {
+            ("session/update", Some("agent_message_chunk")) => {
                 if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
-                    if let Some(id) = params.pointer("/_meta/eventId").and_then(Value::as_str)
-                        && !self.seen_chunks.insert(id.to_owned())
-                    {
-                        return Ok(events);
-                    }
                     self.text.push_str(delta);
                     if !self.defer_preview
                         && let Some(output) = &self.output
@@ -94,11 +94,8 @@ impl<'a> Messages<'a> {
                     }
                 }
             }
-            Some("tool_call" | "tool_call_update") => {
-                let name = params
-                    .pointer("/update/_meta/x.ai~1tool/name")
-                    .or_else(|| update.get("title"))
-                    .and_then(Value::as_str);
+            ("session/update", Some("tool_call" | "tool_call_update")) => {
+                let name = update.get("title").and_then(Value::as_str);
                 let tool = self
                     .tools
                     .project(update, kind == Some("tool_call_update"), name)?;

@@ -114,9 +114,14 @@ for line in sys.stdin:
             complete(first)
         elif mode == "retry":
             text(1, "partial")
-            send(method="_x.ai/session_notification", params={
-                "sessionId": session, "update": {"sessionUpdate": "retry_state", "type": "retrying"}})
-            text(2, "partial answer")
+            retry = {
+                "sessionId": session,
+                "update": {"sessionUpdate": "retry_state", "type": "retrying"},
+                "_meta": {"eventId": f"{session}-2"},
+            }
+            send(method="_x.ai/session_notification", params=retry)
+            text(3, "partial answer")
+            send(method="_x.ai/session_notification", params=retry)
             complete(first)
         else:
             code, data = {
