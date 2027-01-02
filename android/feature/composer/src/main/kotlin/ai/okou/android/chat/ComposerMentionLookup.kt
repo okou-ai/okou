@@ -139,7 +139,7 @@ internal class MentionLookup<T>(
         subscription?.cancel()
         subscription = null
         current = null
-        request.cancel(keepScheduledRetry = authorized())
+        if (authorized()) request.pause() else request.cancel()
         value = null
     }
 }

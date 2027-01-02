@@ -37,7 +37,7 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun resumeKeepsEachSourceOnItsOwnRetryScheduleUntilDismissed() = runTest {
+    fun dismissingAPausedPickerGivesBothSourcesFreshAttempts() = runTest {
         val builtinTimes = mutableListOf<Long>()
         val workspaceTimes = mutableListOf<Long>()
         fun limited(times: MutableList<Long>): Nothing {
@@ -53,21 +53,15 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             )
         catalog.show()
         advanceTimeBy(1_000)
-        catalog.close(keepScheduledRetry = true)
+        catalog.pause()
+        catalog.close()
         advanceTimeBy(1_000)
         settleAfter { catalog.show() }
         for (times in listOf(builtinTimes, workspaceTimes)) {
-            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(listOf(0L, 2_000L, 11_000L, 20_000L), times)
         }
         assertEquals(2, catalog.state.failureCount)
         assertTrue(catalog.state.complete)
-
-        runStep { catalog.show() }
-        catalog.close(keepScheduledRetry = true)
-        catalog.close()
-        advanceTimeBy(1_000)
-        runStep { catalog.show() }
-        assertEquals(19_000L, workspaceTimes.last())
         catalog.close()
     }
 
@@ -83,10 +77,16 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
                 custom
             }
         val catalog = ComposerTemplateCatalog(service, this, { true }, { throw it })
+        catalog.show()
+        advanceTimeBy(10_000)
+        val deck = catalog.state.builtins.items.first()
+        catalog.pause()
+        assertFalse(catalog.available(deck))
+        advanceTimeBy(10_000)
         settleAfter { catalog.show() }
         catalog.refreshWorkspace()
         runStep { last.complete(Unit) }
-        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertEquals(listOf(0L, 9_000L, 20_000L), times)
         assertTrue(catalog.state.workspace.failed)
         assertTrue(catalog.state.complete)
         assertTrue(catalog.available(catalog.state.builtins.items.first()))

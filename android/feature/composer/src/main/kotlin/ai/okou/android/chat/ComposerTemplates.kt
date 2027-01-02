@@ -192,11 +192,21 @@ internal class ComposerTemplateCatalog(
         workspaceRead.refresh()
     }
 
-    fun close(keepScheduledRetry: Boolean = false) {
+    fun pause() {
+        if (!current()) return close()
+        hide()
+        builtinRead.pause()
+        workspaceRead.pause()
+    }
+
+    fun close() {
+        hide()
+        builtinRead.cancel()
+        workspaceRead.cancel()
+    }
+
+    private fun hide() {
         open = false
-        val keep = keepScheduledRetry && current()
-        builtinRead.cancel(keep)
-        workspaceRead.cancel(keep)
         allBuiltins = TemplateList()
         workspace = TemplateList()
     }

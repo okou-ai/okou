@@ -96,7 +96,7 @@ internal class ComposerSkillCatalog(
                 emitAll(current.state)
             } finally {
                 if (--current.readers == 0) {
-                    current.request.cancel(keepScheduledRetry = authorized())
+                    if (authorized()) current.request.pause() else current.request.cancel()
                 }
             }
         }

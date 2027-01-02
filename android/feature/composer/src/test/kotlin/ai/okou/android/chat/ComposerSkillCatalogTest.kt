@@ -38,6 +38,22 @@ internal class ComposerSkillCatalogTest {
     private fun TestScope.catalog(read: suspend (String) -> ProjectSkills) =
         ComposerSkillCatalog(backgroundScope, read, changes, { true }, { throw it }, clock)
 
+    private fun TestScope.throttledCatalog(
+        times: MutableList<Long>,
+        authorized: () -> Boolean = { true },
+    ) =
+        ComposerSkillCatalog(
+            this,
+            {
+                times += currentTime
+                throw httpError(429, retryAfter = 9)
+            },
+            emptyFlow(),
+            authorized,
+            { throw it },
+            clock,
+        )
+
     @Test
     fun resumeAndResyncCannotExtendAnExhaustedProjectRead() = runTest {
         val times = mutableListOf<Long>()
@@ -53,15 +69,15 @@ internal class ComposerSkillCatalogTest {
         val first = observe()
         advanceTimeBy(1_000)
         first.cancelAndJoin()
-        advanceTimeBy(1_000)
+        advanceTimeBy(10_000)
         val resumed = observe()
-        advanceTimeBy(16_000)
+        advanceTimeBy(9_000)
         runCurrent()
         changes.emit(ChatChanges(resync = true))
         runCurrent()
         last.complete(Unit)
         runCurrent()
-        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertEquals(listOf(0L, 11_000L, 20_000L), times)
         assertEquals(ComposerSkills.Failed, catalog.initial(project))
 
         changes.emit(ChatChanges(workspaceSkills = true))
@@ -80,10 +96,7 @@ internal class ComposerSkillCatalogTest {
     @Test
     fun onlyTheLastVisitReleasesTheProjectRetry() = runTest {
         val times = mutableListOf<Long>()
-        val catalog = catalog {
-            times += currentTime
-            throw httpError(429, retryAfter = 9)
-        }
+        val catalog = throttledCatalog(times)
         val first = catalog.Visit(project)
         val second = catalog.Visit(project)
         val one = backgroundScope.launch { first.results.collect {} }
@@ -94,16 +107,39 @@ internal class ComposerSkillCatalogTest {
         advanceTimeBy(9_000)
         assertEquals(listOf(0L, 9_000L), times)
         two.cancelAndJoin()
+        advanceTimeBy(10_000)
+        assertEquals(listOf(0L, 9_000L), times)
         second.close()
 
         val next = catalog.Visit(project)
-        val reader = backgroundScope.launch { next.results.collect {} }
-        runCurrent()
-        assertEquals(listOf(0L, 9_000L, 10_000L), times)
+        val reader = launch { next.results.collect() }
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 9_000L, 20_000L, 29_000L, 38_000L), times)
+        assertEquals(ComposerSkills.Failed, catalog.initial(project))
         reader.cancelAndJoin()
-        advanceTimeBy(10_000)
-        assertEquals(3, times.size)
         next.close()
+    }
+
+    @Test
+    fun losingAccessWhenTheReaderLeavesRetiresTheRetry() = runTest {
+        var authorized = true
+        val times = mutableListOf<Long>()
+        val catalog = throttledCatalog(times) { authorized }
+        val visit = catalog.Visit(project)
+        val reader = launch { visit.results.collect() }
+        advanceTimeBy(1_000)
+        authorized = false
+        reader.cancelAndJoin()
+        assertNull(catalog.initial(project))
+        assertFalse(catalog.contains(project, target))
+
+        authorized = true
+        val resumed = launch { visit.results.collect() }
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 1_000L, 10_000L, 19_000L), times)
+        assertEquals(ComposerSkills.Failed, catalog.initial(project))
+        resumed.cancelAndJoin()
+        visit.close()
     }
 
     @Test

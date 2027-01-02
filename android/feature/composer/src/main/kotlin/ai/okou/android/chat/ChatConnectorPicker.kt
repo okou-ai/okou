@@ -227,7 +227,7 @@ internal fun ChatConnectorOptionsButton(
         DisposableEffect(templates, target) { onDispose { templates.close() } }
         LifecycleResumeEffect(templates, target) {
             templates.show()
-            onPauseOrDispose { templates.close(keepScheduledRetry = true) }
+            onPauseOrDispose { templates.pause() }
         }
     }
     val builtins = if (configuring) templates?.state?.builtins else null
