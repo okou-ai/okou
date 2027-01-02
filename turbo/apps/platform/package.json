@@ -20,7 +20,7 @@
     "lint:static-assets": "node scripts/check-static-assets.mjs",
     "lint:state-returns": "node --max-old-space-size=3072 ../../scripts/lint-state-returns.mjs",
     "lint": "pnpm lint:static-assets && pnpm lint:emoji-data && pnpm lint:localized-ui && pnpm lint:clerk-customize && pnpm lint:build-config && pnpm lint:runtime-imports && pnpm lint:i18n && oxlint --deny-warnings && oxlint --type-aware -c ../../.oxlintrc.typeaware.json --deny-warnings && eslint . --max-warnings 0 --cache --cache-strategy content --cache-location .eslintcache && pnpm lint:state-returns",
-    "check-types": "tsc -p tsconfig.production.json --checkers $(node ../../scripts/tsc-checkers.mjs) && tsc -p tsconfig.tests.json --noEmit --checkers $(node ../../scripts/tsc-checkers.mjs) && tsc -p tsconfig.build-config.json --noEmit --checkers $(node ../../scripts/tsc-checkers.mjs)"
+    "check-types": "node scripts/check-typecheck-roots.mjs && tsc -p tsconfig.signals.json --checkers $(node ../../scripts/tsc-checkers.mjs) && tsc -p tsconfig.production.json --checkers $(node ../../scripts/tsc-checkers.mjs) && tsc -p tsconfig.tests.json --noEmit --checkers $(node ../../scripts/tsc-checkers.mjs) && tsc -p tsconfig.build-config.json --noEmit --checkers $(node ../../scripts/tsc-checkers.mjs)"
   },
   "dependencies": {
     "@axiomhq/js": "^2.0.0",
