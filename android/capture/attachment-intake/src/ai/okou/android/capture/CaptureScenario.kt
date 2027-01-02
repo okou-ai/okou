@@ -68,7 +68,10 @@ class CaptureScenario {
                                     "/artifacts/${item.key.replace("-", "")}.png",
                                 )
                             },
-                            save = { _, _, _ -> },
+                            save = { _, text, attachments ->
+                                fixture.drafts["/api/chat-drafts/composer"] =
+                                    plainDraftDocument(text, attachments)
+                            },
                         )
                 }
             replace(app::chatService, fixture.workspace)
@@ -99,9 +102,13 @@ class CaptureScenario {
             fun ui(action: () -> Unit) = instrumentation.runOnMainSync { action() }
             ui {
                 clipboard.setPrimaryClip(clip)
-                check(focusedInputConnection(activity).commitText("Test", 1))
+                check(focusedInputConnection(activity).commitText("123", 1))
             }
             onCleanup { clipboard.clearPrimaryClip() }
+            runBlocking {
+                withTimeout(5_000) { model.uiState.first { it.entry(target).text == "123" } }
+            }
+            editor(enabled = true, requireFocus = true, expectedText = "123")
             fun waitForFiles(size: Int) = runBlocking {
                 withTimeout(8_000) {
                     model.uiState.first { s ->
@@ -164,6 +171,7 @@ class CaptureScenario {
                 val count = if (kind == "multi") 2 else 1
                 if (!share && !editor(enabled = true).isFocused) editor(enabled = true).click()
                 val previousText = model.uiState.value.entry(target).text
+                Log.i("IntakeMeasure", "Start $name length=${previousText.length}")
                 IntakeProbe.previous = old
                 IntakeProbe.mode = mode
                 IntakeProbe.label = name
@@ -171,7 +179,19 @@ class CaptureScenario {
                     IntakeProbe.afterInput = {
                         main.post {
                             IntakeProbe.span("next") {
-                                check(focusedInputConnection(activity).commitText("!", 1))
+                                val connection = focusedInputConnection(activity)
+                                val extracted =
+                                    connection.getExtractedText(
+                                        android.view.inputmethod.ExtractedTextRequest(),
+                                        0,
+                                    )
+                                Log.i(
+                                    "IntakeMeasure",
+                                    "Next $name length=${extracted?.text?.length} selection=${extracted?.selectionStart}..${extracted?.selectionEnd} model=${model.uiState.value.entry(target).text.length}",
+                                )
+                                connection.finishComposingText()
+                                connection.setSelection(previousText.length, previousText.length)
+                                check(connection.commitText("7", 1))
                             }
                         }
                     }
@@ -209,13 +229,20 @@ class CaptureScenario {
                     runBlocking {
                         withTimeout(5_000) {
                             model.uiState.first {
-                                it.entry(target).text.length == previousText.length + 1
+                                it.entry(target).text == previousText + "7"
                             }
                         }
                     }
                 device.waitForStableInActiveWindow(stableTimeoutMs = 550).screenshot?.recycle()
                 IntakeProbe.mark("settled")
-                Log.i("IntakeMeasure", "Settled $name")
+                Log.i(
+                    "IntakeMeasure",
+                    "Settled $name length=${model.uiState.value.entry(target).text.length}",
+                )
+                check(
+                    model.uiState.value.entry(target).text ==
+                        if (share) previousText else previousText + "7",
+                )
                 if (round == 1 && kind == "ime" && !old && mode == "slow")
                     ScreenCapture.takeScreenshot("ready.png")
                 if (round == 1 && kind == "multi" && !old && mode == "fail")
@@ -223,8 +250,8 @@ class CaptureScenario {
                 clearFiles()
             }
             try {
-                runDelivery("ime", "fast", false, 0)
                 runDelivery("ime", "fast", true, 0)
+                runDelivery("ime", "fast", false, 0)
                 for (round in 1..2) {
                     captureTrace(round) {
                         for (kind in listOf("ime", "paste", "single", "multi", "drop")) {
