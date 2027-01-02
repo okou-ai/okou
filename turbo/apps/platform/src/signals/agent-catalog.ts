@@ -13,6 +13,7 @@ import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
+import { localStorageSignals } from "./external/local-storage.ts";
 import { locale$ } from "./locale.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
@@ -187,6 +188,33 @@ export const sidebarAgentSessions$ = computed(
   },
 );
 
+// Hosts are read again after every reload and every return to the tab. Until
+// they answer, keep the layout that was last shown instead of moving the
+// devices below it twice.
+const lastEmpty = localStorageSignals("workspace-agents-empty");
+
+/** No session to size the list for, whatever the search says. */
+export const sidebarAgentsEmpty$ = computed((get) => {
+  const computers =
+    get(directory$)?.owner === get(authenticatedSessionKey$)
+      ? [...get(computers$).values()]
+      : [];
+  const hasSessions = computers.some((computer) => {
+    return get(computer.sessions$).length > 0;
+  });
+  if (hasSessions) {
+    return false;
+  }
+  const pending = computers.map((computer) => {
+    return get(computer.pending$)?.reading;
+  });
+  return !pending.length || pending.includes("subscribing")
+    ? get(lastEmpty.get$) !== "false"
+    : pending.every((reading) => {
+        return reading === undefined;
+      });
+});
+
 export const hasSidebarAgentContent$ = computed((get) => {
   return (
     get(sidebarAgentSessions$).length > 0 ||
@@ -289,7 +317,11 @@ const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (response.status !== 200) {
     set(clearComputers$);
+    set(lastEmpty.set$, "true");
     return;
+  }
+  if (!response.body.upserts.length) {
+    set(lastEmpty.set$, "true");
   }
   const snapshot = new Map(
     response.body.upserts.map((row) => {
@@ -320,6 +352,7 @@ const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const clearComputers$ = command(({ get, set }) => {
   set(refreshSignal$);
+  set(lastEmpty.set$, String(get(sidebarAgentsEmpty$)));
   for (const computer of get(computers$).values()) {
     set(computer.cleanup$);
   }

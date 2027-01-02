@@ -214,18 +214,6 @@ export function sharingIconForScope(scope: RemoteAudience["scope"]) {
   return sharingIcons[scope];
 }
 
-export function ownedSidebarScope(
-  row: Pick<RemoteDeviceRow, "hostKind" | "sharing">,
-): RemoteAudience["scope"] | undefined {
-  if (row.sharing) {
-    return row.sharing.scope;
-  }
-  if (row.hostKind === "desktop" || row.hostKind === "standalone") {
-    return "private";
-  }
-  return undefined;
-}
-
 export function pendingOwnedDevice(
   row: RemoteDeviceRow,
 ): RemoteDirectoryDevice {
@@ -512,15 +500,14 @@ function deviceMenuScope(
 function DeviceMenuTrigger({
   device,
   surface = "directory",
-  indicator,
+  scope,
 }: {
   readonly surface?: DeviceMenuSurface;
   readonly device: RemoteDirectoryDevice;
-  readonly indicator?: RemoteAudience["scope"];
+  readonly scope?: RemoteAudience["scope"];
 }) {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteDeviceRename$);
-  const Icon = indicator && sharingIcons[indicator];
   return (
     <DropdownMenuTrigger
       ref={mount}
@@ -534,14 +521,13 @@ function DeviceMenuTrigger({
           iconSize={surface === "sidebar" ? "md" : "sm"}
           className={cn(
             "shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0",
-            indicator && "group/device-menu",
-            surface === "sidebar" && !indicator && SIDEBAR_MENU_REVEAL_CLASS,
+            surface === "sidebar" && SIDEBAR_MENU_REVEAL_CLASS,
           )}
           aria-description={
-            indicator &&
+            scope &&
             `${t(($) => {
               return $.remoteDevices.sharingScope;
-            })} · ${sharingScopeLabel(indicator)}`
+            })} · ${sharingScopeLabel(scope)}`
           }
           aria-label={t(
             ($) => {
@@ -552,25 +538,12 @@ function DeviceMenuTrigger({
         />
       }
     >
-      {Icon ? (
-        <>
-          <Icon
-            aria-hidden
-            className="size-3.5! group-hover:hidden group-focus-visible/device-menu:hidden group-data-[popup-open]/device-menu:hidden"
-          />
-          <MoreHorizontal
-            aria-hidden
-            className="hidden group-hover:block group-focus-visible/device-menu:block group-data-[popup-open]/device-menu:block"
-          />
-        </>
-      ) : (
-        <MoreHorizontal aria-hidden />
-      )}
+      <MoreHorizontal aria-hidden />
     </DropdownMenuTrigger>
   );
 }
 
-function sharingScopeLabel(scope: RemoteAudience["scope"]) {
+export function sharingScopeLabel(scope: RemoteAudience["scope"]) {
   return i18n.t(($) => {
     return scope === "private"
       ? $.remoteDevices.onlyMe
@@ -713,7 +686,7 @@ export function DeviceOptions({
           <DeviceMenuTrigger
             device={device}
             surface={surface}
-            indicator={surface === "sidebar" ? scope : undefined}
+            scope={surface === "sidebar" ? scope : undefined}
           />
         )}
         <DropdownMenuContent

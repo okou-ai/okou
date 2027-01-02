@@ -993,7 +993,7 @@ function pairedDevice(
   };
 }
 
-test("The device sidebar shows an unlock indicator only for active control and reveals its expiry on hover", async () => {
+test("The device sidebar says who may control a device now and until when", async () => {
   const expiresAt = new Date(now() + 3_600_000).toISOString();
   const page = workspacePage(threadPath + "?sb_type=devices", true, [
     {
@@ -1026,21 +1026,20 @@ test("The device sidebar shows an unlock indicator only for active control and r
     },
   ]);
   await setupPage(page);
-  const marker = { name: "Agent permissions" };
   for (const name of ["Build Mac", "Expired", "Office", "Partial"]) {
     const device = await button(name);
-    expect(within(device).queryByRole("img", marker)).toBeNull();
+    expect(device).not.toHaveTextContent("until");
+    expect(device).not.toHaveTextContent("Always allowed");
     expect(device).not.toHaveTextContent("Ask every time");
   }
-  const user = userEvent.setup();
-  const temporary = within(await button("Studio")).getByRole("img", marker);
-  await user.hover(temporary);
-  await screen.findByRole("tooltip", {
-    name: "until " + formatLocalDateTime(expiresAt),
-  });
-  await user.unhover(temporary);
-  await user.hover(within(await button("Lab")).getByRole("img", marker));
-  await screen.findByRole("tooltip", { name: "Always allowed" });
+  const temporary = await button("Studio");
+  expect(temporary).toHaveTextContent(/until /);
+  expect(temporary).toHaveAccessibleDescription(
+    expect.stringContaining(
+      "Agent permissions · until " + formatLocalDateTime(expiresAt),
+    ),
+  );
+  await expect(button("Lab")).resolves.toHaveTextContent("Always allowed");
 });
 
 test("Reopening a device after a file restores its project in the same tab", async () => {
@@ -1504,6 +1503,54 @@ test("A service needing attention starts authorization for its expired default a
   popup.close();
   expect(location.pathname).toBe(threadPath);
   expect(query().has("pnl_type")).toBeFalsy();
+});
+
+test("An expired account is marked in the connector list and listed as needing attention", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const target = { kind: "builtin", connectorSlug: "notion" } as const;
+  const healthy = connectorAccountFixture(target, {
+    authMethod: "oauth",
+    displayName: "Studio HQ",
+    isDefault: true,
+  });
+  const expired = connectorAccountFixture(target, {
+    authMethod: "oauth",
+    displayName: "Client wiki",
+    isDefault: false,
+    connectionStatus: "reconnect-required",
+    reconnectReason: "authorization_expired_or_revoked",
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return [healthy, expired];
+  });
+  await setupPage(page);
+  const row = await button("Notion");
+  await waitFor(() => {
+    expect(row).toHaveTextContent(/Reconnect.*Client wiki/);
+  });
+  expect(row).toHaveAccessibleDescription(/^Reconnect · .*Studio HQ/);
+  click(await button("Filter"));
+  click(await findFastControl("menuitem", "Needs attention"));
+  await waitFor(() => {
+    expect(query().get("sb_filter")).toBe("attention");
+  });
+  await expect(button("Notion")).resolves.toHaveTextContent("Client wiki");
+});
+
+test("Hovering a connector with several accounts lists all of them until it is opened", async () => {
+  const user = userEvent.setup();
+  await openWorkspace(threadPath + "?sb_type=connectors");
+  const git = await button("GitHub");
+  await within(git).findByText("+1");
+  await user.hover(git);
+  const card = await screen.findByRole("tooltip");
+  expect(card).toHaveTextContent("alex-dev");
+  expect(card).toHaveTextContent("alex-work");
+  await user.click(git);
+  await waitFor(() => {
+    expect(card).not.toBeInTheDocument();
+  });
+  await screen.findByRole("dialog", { name: "Manage GitHub accounts" });
 });
 
 test("The connector picker searches beyond saved accounts and offers account management for existing services", async () => {

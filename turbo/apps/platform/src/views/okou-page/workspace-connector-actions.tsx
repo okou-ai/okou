@@ -14,14 +14,11 @@ import { useTranslation } from "react-i18next";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { builtinPollingOAuthDeviceAuthSlug$ } from "../../signals/okou-page/settings/connectors.ts";
-import { DirectoryRow } from "./workspace-directory-row.tsx";
+import { DirectoryRow, RowDetail } from "./workspace-directory-row.tsx";
+import { accountText } from "./workspace-directory-text.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
-import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
-import {
-  directoryAccounts$,
-  builtinDirectoryAccounts$,
-} from "../../signals/okou-page/workspace-directory.ts";
+import { builtinDirectoryAccounts$ } from "../../signals/okou-page/workspace-directory.ts";
 import {
   manageWorkspaceConnector$,
   manageWorkspaceCustomConnector$,
@@ -33,31 +30,36 @@ import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.
 import { launchConnectorConnect } from "./components/settings/launch-connector-connect.ts";
 import { useCustomConnectorAccountConnect } from "./components/settings/custom-connectors-panel.tsx";
 
-function AccountSummary({ target }: { readonly target: string }) {
-  const { t } = useTranslation();
+// The synced directory already knows which accounts stopped working, so the
+// list can say so without inspecting account defaults.
+function useAccountSummary(slug: string) {
   const label = useConnectorAccountLabel();
-  const accounts = useLastResolved<
-    ReadonlyMap<string, readonly Parameters<typeof label>[0][]>
-  >(
-    target.startsWith("builtin:")
-      ? builtinDirectoryAccounts$
-      : directoryAccounts$,
-  )?.get(target);
-  return accounts?.[0] ? (
-    <span className="flex min-w-0 items-center gap-1">
-      <span className="truncate">{label(accounts[0])}</span>
-      {accounts.length > 1 && (
-        <span className="shrink-0 rounded bg-nested-fill px-1 text-xs">
-          +{accounts.length - 1}
-        </span>
-      )}
-    </span>
-  ) : (
-    <>
+  const rows =
+    useLastResolved(builtinDirectoryAccounts$)?.get("builtin:" + slug) ?? [];
+  const accounts = rows.map((row) => {
+    return { id: row.id, name: label(row), broken: row.needsReconnect };
+  });
+  const broken = accounts.find((account) => {
+    return account.broken;
+  });
+  return { accounts, broken, shown: broken ?? accounts[0] };
+}
+
+function ReconnectLabel() {
+  const { t } = useTranslation();
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-amber-700 dark:text-amber-400">
+      <CircleAlert className="size-3.5!" aria-hidden />
       {t(($) => {
-        return $.connectors.accounts.connected;
+        return $.connectors.actions.reconnect;
       })}
-    </>
+    </span>
+  );
+}
+
+function MoreCount({ count }: { readonly count: number }) {
+  return (
+    <span className="rounded bg-nested-fill px-1 tabular-nums">+{count}</span>
   );
 }
 
@@ -116,9 +118,27 @@ export function BuiltinConnectorRow({
   const manageAccounts = () => {
     manage(connector, page);
   };
+  const { accounts, broken, shown } = useAccountSummary(connector.slug);
+  const warn = Boolean(needsReconnect || broken);
+  const connected = t(($) => {
+    return $.connectors.accounts.connected;
+  });
   return (
     <DirectoryRow
       title={connector.label}
+      description={[
+        warn &&
+          t(($) => {
+            return $.connectors.actions.reconnect;
+          }),
+        ...(accounts.length
+          ? accounts.map(({ name }) => {
+              return name;
+            })
+          : [connected]),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
       disabled={busy}
       onClick={() => {
@@ -128,18 +148,35 @@ export function BuiltinConnectorRow({
           manageAccounts();
         }
       }}
-      subtitle={
-        needsReconnect ? (
-          <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-            <CircleAlert size={13} />
-            {t(($) => {
-              return $.connectors.actions.reconnect;
-            })}
+      detail={
+        warn ? (
+          <span className="flex items-center gap-1">
+            <ReconnectLabel />
+            {shown && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="min-w-0 truncate">{shown.name}</span>
+              </>
+            )}
           </span>
+        ) : shown ? (
+          accountText(shown.name)
         ) : (
-          <AccountSummary target={"builtin:" + connector.slug} />
+          connected
         )
       }
+      detailEnd={
+        accounts.length > 1 && <MoreCount count={accounts.length - 1} />
+      }
+      details={accounts.map((account) => {
+        return (
+          <RowDetail key={account.id}>
+            <span className="min-w-0">{account.name}</span>
+            {account.broken && <ReconnectLabel />}
+          </RowDetail>
+        );
+      })}
+      hasMore={accounts.length > 1}
       actions={
         <ConnectorMenu name={connector.label}>
           {needsReconnect && (
@@ -194,6 +231,17 @@ export function CustomConnectorRow({
   const connect = () => {
     launch(connector, { kind: "add" });
   };
+  const type = t(($) => {
+    return connector.kind === "mcp"
+      ? $.connectors.custom.mcpType
+      : $.connectors.custom.create.httpType;
+  });
+  const targets =
+    connector.kind === "mcp" ? [connector.endpoint] : connector.prefixTemplates;
+  // The protocol is the same for every row; start where they differ.
+  const shortTarget = targets[0]
+    ?.replace(/^https?:\/\//u, "")
+    .replace(/\/$/u, "");
   return (
     <DirectoryRow
       title={connector.displayName}
@@ -205,16 +253,18 @@ export function CustomConnectorRow({
           size={20}
         />
       }
-      subtitle={
+      description={[type, ...targets].join(" · ")}
+      detail={[type, shortTarget].filter(Boolean).join(" · ")}
+      detailEnd={targets.length > 1 && <MoreCount count={targets.length - 1} />}
+      details={
         <>
-          {t(($) => {
-            return connector.kind === "mcp"
-              ? $.connectors.custom.mcpType
-              : $.connectors.custom.create.httpType;
-          })}{" "}
-          · {customConnectorTarget(connector)}
+          <RowDetail>{type}</RowDetail>
+          {targets.map((target) => {
+            return <RowDetail key={target}>{target}</RowDetail>;
+          })}
         </>
       }
+      hasMore={targets.length > 1}
       disabled={saved === undefined || connecting}
       onClick={() => {
         if (saved) {
