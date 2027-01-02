@@ -6,7 +6,6 @@ import ai.okou.android.LocalWorkspaceFeedbackRequest
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouAppConfig
 import ai.okou.android.OkouAppHost
-import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouThemeMode
@@ -21,8 +20,6 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.UpdateSettings
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackRequest
-import ai.okou.android.WorkspaceMenu
-import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationBuiltInCards
@@ -35,14 +32,13 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
-import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
-import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.WorkspaceAppEntry
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
@@ -73,19 +69,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -113,7 +106,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -359,7 +351,7 @@ internal fun SessionRoot(
                                                     workspaceStatus =
                                                         if (unavailable)
                                                             stringResource(
-                                                                R.string.auth_unavailable,
+                                                                SelectionR.string.auth_unavailable,
                                                             )
                                                         else null,
                                                     notifications = notificationRow?.invoke(),
@@ -496,7 +488,7 @@ internal fun SessionRoot(
                             },
                         )
                     val switchFailure = switchFailureId?.let { id ->
-                        val message = stringResource(R.string.auth_switch_workspace_failed)
+                        val message = stringResource(SelectionR.string.auth_switch_workspace_failed)
                         val dismiss by rememberUpdatedState(dismissNotificationSwitchFailure)
                         remember(id, message) {
                             WorkspaceFeedbackRequest(message) { dismiss(id) }
@@ -520,7 +512,7 @@ internal fun SessionRoot(
                 SignInScreen()
             } else {
                 SessionEntryScreen(
-                    state,
+                    state.entryState(),
                     retry,
                     chooseWorkspace,
                     signOut,
@@ -534,7 +526,7 @@ internal fun SessionRoot(
             PaneFeedbackFailure(
                 snackbar,
                 switchFailureId,
-                stringResource(R.string.auth_switch_workspace_failed),
+                stringResource(SelectionR.string.auth_switch_workspace_failed),
             ) {
                 dismissNotificationSwitchFailure(switchFailureId)
             }
@@ -548,9 +540,22 @@ internal fun SessionRoot(
     }
 }
 
+internal fun SessionUiState.entryState() =
+    SessionEntryState(
+        stage = stage,
+        entryPageGeneration = entryPageGeneration,
+        choices = choices,
+        working = working,
+        checkingWorkspace = checkingWorkspace,
+        entryFailure = entryFailure,
+        entryReadFailed = entryReadFailed,
+        retrying = retrying,
+        signingOut = signingOut,
+    )
+
 @StringRes
 private fun workspacePreparationMessage(state: SessionUiState): Int? =
-    if (state.working) R.string.auth_preparing_workspace else null
+    if (state.working) SelectionR.string.auth_preparing_workspace else null
 
 @Composable
 private fun WorkspaceSettings(
@@ -575,13 +580,11 @@ private fun WorkspaceSettings(
                     menu = { expanded, dismiss ->
                         WorkspaceChooser(
                             workspaceId,
-                            state.memberships,
+                            state.choices,
                             state.workspaceSwitch,
                             state.ready != null,
                             chooseWorkspace,
                             dismiss,
-                            invitations = state.invitations,
-                            canCreateWorkspace = state.canCreateWorkspace,
                             acceptInvitation = acceptInvitation,
                             createWorkspace = createWorkspace,
                             onOpen = refreshWorkspaceChooser,
@@ -678,7 +681,7 @@ private fun SignOutRow(signOut: () -> Unit) {
     ) { modifier, open ->
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
             SettingsRow(
-                stringResource(R.string.auth_sign_out),
+                stringResource(SelectionR.string.auth_sign_out),
                 leading = { SettingsIcon(R.drawable.ic_logout) },
                 modifier = modifier,
                 onClick = open,
@@ -691,7 +694,7 @@ private fun SignOutRow(signOut: () -> Unit) {
 @Composable
 private fun SignOutFailure(modifier: Modifier) {
     Text(
-        stringResource(R.string.auth_sign_out_failed),
+        stringResource(SelectionR.string.auth_sign_out_failed),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
@@ -724,13 +727,11 @@ private fun WorkspaceAvatar(
             menu = { expanded, dismiss ->
                 WorkspaceChooser(
                     workspaceId,
-                    state.memberships,
+                    state.choices,
                     state.workspaceSwitch,
                     state.ready != null,
                     chooseWorkspace,
                     dismiss,
-                    invitations = state.invitations,
-                    canCreateWorkspace = state.canCreateWorkspace,
                     acceptInvitation = acceptInvitation,
                     createWorkspace = createWorkspace,
                     onOpen = refreshWorkspaceChooser,
@@ -809,192 +810,9 @@ internal fun WorkspaceHeaderLabel(
     }
 }
 
-/**
- * The workspace switcher: the iOS header's anchored menu, each workspace behind its 28 dp logo with
- * a check on the current one, then pending invitations and Create workspace in their own groups. It
- * stays open while a switch settles, so a failure keeps its place under the list. It opens from its
- * parent layout: give it the trigger's own Box.
- */
-@Composable
-internal fun WorkspaceChooser(
-    currentId: String,
-    memberships: List<WorkspaceMembership>,
-    workspaceSwitch: WorkspaceSwitch?,
-    canSwitch: Boolean,
-    chooseWorkspace: (String) -> Unit,
-    dismiss: () -> Unit,
-    invitations: List<WorkspaceInvitation> = emptyList(),
-    canCreateWorkspace: Boolean = false,
-    acceptInvitation: (WorkspaceInvitation) -> Unit = {},
-    createWorkspace: () -> Unit = {},
-    onOpen: () -> Unit = {},
-    expanded: Boolean = true,
-) {
-    val pending = workspaceSwitch?.failed == false
-    var items = emptyList<WorkspaceMenuItem>()
-    var failure: Int? = null
-    if (expanded) {
-        val currentOnOpen by rememberUpdatedState(onOpen)
-        LaunchedWhenInteractive(canSwitch) { if (canSwitch) currentOnOpen() }
-        // Scoped to one opening, so an old failure is not shown again on the next.
-        var attemptedTarget by rememberSavedKey()
-        val target = workspaceSwitch?.target?.takeIf { pending }
-        failure = workspaceSwitch?.takeIf { it.failed && it.target == attemptedTarget }?.message()
-        items = buildList {
-            for (workspace in memberships) {
-                val current = workspace.id == currentId
-                add(
-                    WorkspaceMenuItem(
-                        workspace.name,
-                        selected = current,
-                        enabled = !pending && (current || canSwitch),
-                        key = workspace.id,
-                        leading = {
-                            WorkspaceLogo(
-                                workspace.id,
-                                workspace.name,
-                                workspace.uploadedImageUrl,
-                                OkouAvatarSize.glassControl,
-                            )
-                        },
-                        trailing =
-                            if (target == workspace.id) {
-                                { SwitchProgress(R.string.auth_switch_workspace_pending) }
-                            } else if (current)
-                                null // The check's place, so a name keeps its width while it is
-                            // opening.
-                            else {
-                                { Spacer(Modifier.size(menuTrailingSlot)) }
-                            },
-                    ) {
-                        if (current) dismiss()
-                        else {
-                            attemptedTarget = workspace.id
-                            chooseWorkspace(workspace.id)
-                        }
-                    },
-                )
-            }
-            for (invitation in invitations) {
-                val key = invitationTargetKey(invitation.id)
-                val enabled = !pending && canSwitch
-                add(
-                    WorkspaceMenuItem(
-                        invitation.workspaceName,
-                        enabled = enabled,
-                        key = key,
-                        leading = {
-                            WorkspaceLogo(
-                                invitation.workspaceId,
-                                invitation.workspaceName,
-                                invitation.uploadedImageUrl,
-                                OkouAvatarSize.glassControl,
-                            )
-                        },
-                        trailing = {
-                            if (target == key) SwitchProgress(R.string.auth_join_workspace_pending)
-                            else JoinLabel(enabled)
-                        },
-                    ) {
-                        attemptedTarget = key
-                        acceptInvitation(invitation)
-                    },
-                )
-            }
-            if (canCreateWorkspace) {
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(R.string.auth_create_workspace),
-                        enabled = !pending && canSwitch,
-                        key = CREATE_WORKSPACE_TARGET,
-                        leading = {
-                            // The plus on the logos' axis.
-                            Box(
-                                Modifier.size(OkouAvatarSize.glassControl),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painterResource(UiR.drawable.okou_ic_add),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(OkouIconSize.menu),
-                                )
-                            }
-                        },
-                        trailing =
-                            if (target == CREATE_WORKSPACE_TARGET) {
-                                { SwitchProgress(R.string.auth_create_workspace_pending) }
-                            } else null,
-                    ) {
-                        attemptedTarget = CREATE_WORKSPACE_TARGET
-                        createWorkspace()
-                    },
-                )
-            }
-        }
-    }
-    WorkspaceMenu(
-        expanded = expanded,
-        items = items,
-        close = { if (!pending) dismiss() },
-        separatorsBefore =
-            setOfNotNull(
-                memberships.size.takeIf { it > 0 && invitations.isNotEmpty() },
-                (memberships.size + invitations.size).takeIf { it > 0 && canCreateWorkspace },
-            ),
-        showSelectedOnOpen = true,
-        footer = failure?.let { { SwitchFailure(it) } },
-        alignment = Alignment.Start,
-    )
-}
-
 /** iOS keeps the switcher closed until there is a workspace to list, so it never opens empty. */
 private val SessionUiState.hasWorkspaceChoices: Boolean
     get() = memberships.isNotEmpty() || invitations.isNotEmpty() || canCreateWorkspace
-private val menuTrailingSlot = 24.dp
-
-private fun WorkspaceSwitch.message(): Int =
-    when (kind) {
-        WorkspaceSwitchKind.Switch -> R.string.auth_switch_workspace_failed
-        WorkspaceSwitchKind.Join -> R.string.auth_join_workspace_failed
-        WorkspaceSwitchKind.Create -> R.string.auth_create_workspace_failed
-    }
-
-@Composable
-private fun SwitchProgress(@StringRes label: Int) {
-    val description = stringResource(label)
-    Box(Modifier.size(menuTrailingSlot), contentAlignment = Alignment.Center) {
-        OkouCircularProgressIndicator(
-            Modifier.size(OkouIconSize.menu).semantics {
-                contentDescription = description
-                liveRegion = LiveRegionMode.Polite
-            },
-            strokeWidth = 2.dp,
-        )
-    }
-}
-
-@Composable
-private fun JoinLabel(enabled: Boolean) {
-    Text(
-        stringResource(R.string.auth_join_workspace),
-        style = MaterialTheme.typography.labelLarge,
-        color =
-            if (enabled) LocalOkouColors.current.menuAction
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-    )
-}
-
-@Composable
-private fun SwitchFailure(@StringRes message: Int) {
-    Text(
-        stringResource(message),
-        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).semantics {
-            liveRegion = LiveRegionMode.Polite
-        },
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodySmall,
-    )
-}
 
 private fun restoreWorkspaceAvatarFocus(switchTarget: String?, workspaceId: String): Boolean {
     if (switchTarget == workspaceId) return true

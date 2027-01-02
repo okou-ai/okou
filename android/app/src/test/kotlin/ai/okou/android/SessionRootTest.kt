@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.*
 import ai.okou.android.feature.account.R as AccountR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.InputMode
@@ -88,7 +89,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
             state.value = testAuthenticationState(workspace = null)
         }
         waitText("Join Invited Team")
-        text(R.string.auth_create_workspace).assertIsDisplayed()
+        text(SelectionR.string.auth_create_workspace).assertIsDisplayed()
 
         text("Join Invited Team").clickAndExpect { waitWorkspaceReady("Invited Team") }
     }
@@ -106,11 +107,11 @@ internal class SessionRootTest : MainActivityComposeFixture {
             }
             state.value = testAuthenticationState(workspace = null)
         }
-        waitText(R.string.auth_create_workspace_failed)
-        text(R.string.auth_no_workspace).assertIsDisplayed()
-        val createButton = text(R.string.auth_create_workspace)
+        waitText(SelectionR.string.auth_create_workspace_failed)
+        text(SelectionR.string.auth_no_workspace).assertIsDisplayed()
+        val createButton = text(SelectionR.string.auth_create_workspace)
         createButton.assertDisplayedAndEnabled()
-        text(R.string.auth_check_workspace).assertIsEnabled()
+        text(SelectionR.string.auth_check_workspace).assertIsEnabled()
 
         compose.runOnIdle { failCreate = false }
         createButton.performClick()
@@ -125,14 +126,14 @@ internal class SessionRootTest : MainActivityComposeFixture {
         val previousMemberships = auth.membershipsAction
         val response = CompletableDeferred<Unit>()
         val requests = AtomicInteger()
-        val check = text(R.string.auth_check_workspace)
-        val signOut = text(R.string.auth_sign_out)
+        val check = text(SelectionR.string.auth_check_workspace)
+        val signOut = text(SelectionR.string.auth_sign_out)
         try {
             updateAuth {
                 available = emptyList()
                 state.value = testAuthenticationState(workspace = null)
             }
-            waitText(R.string.auth_no_workspace)
+            waitText(SelectionR.string.auth_no_workspace)
             updateAuth {
                 membershipsAction = {
                     requests.incrementAndGet()
@@ -152,10 +153,10 @@ internal class SessionRootTest : MainActivityComposeFixture {
             )
             assertEquals(bounds, check.bounds())
             signOut.assertIsEnabled()
-            text(R.string.auth_checking_workspace).assertExists()
+            text(SelectionR.string.auth_checking_workspace).assertExists()
             check.press(Key.Enter)
 
-            response.signalAndAwait { waitText(R.string.auth_check_failed) }
+            response.signalAndAwait { waitText(SelectionR.string.auth_check_failed) }
             check.assertIsFocused().assertIsEnabled()
             assertEquals(bounds, check.bounds())
             assertEquals(1, requests.get())
@@ -174,7 +175,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         val auth = auth()
         val check = CompletableDeferred<Unit>()
         val restartedCheck = CompletableDeferred<Unit>()
-        val confirmation = text(R.string.settings_sign_out_title)
+        val confirmation = text(SelectionR.string.settings_sign_out_title)
         val replacementWorkspaces = auth.available
         val replacementWorkspace = replacementWorkspaces.last()
         completeOnExit(check) {
@@ -184,7 +185,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
                 val newSession = base.session?.copy(choosingWorkspace = true)
                 state.value = base.copy(session = newSession, complete = false)
             }
-            waitText(R.string.auth_no_workspace)
+            waitText(SelectionR.string.auth_no_workspace)
             updateAuth {
                 membershipsAction = {
                     if (state.value.complete) restartedCheck.complete(Unit)
@@ -192,15 +193,17 @@ internal class SessionRootTest : MainActivityComposeFixture {
                     error("Workspace check failed")
                 }
             }
-            text(R.string.auth_check_workspace).performClick()
-            text(R.string.auth_checking_workspace).assertIsDisplayed()
-            text(R.string.auth_sign_out).clickAndExpect { confirmation.assertIsDisplayed() }
+            text(SelectionR.string.auth_check_workspace).performClick()
+            text(SelectionR.string.auth_checking_workspace).assertIsDisplayed()
+            text(SelectionR.string.auth_sign_out).clickAndExpect {
+                confirmation.assertIsDisplayed()
+            }
 
             updateAuth { state.value = state.value.copy(complete = true) }
             compose.waitUntil(5_000) { restartedCheck.isCompleted }
             confirmation.assertIsDisplayed()
 
-            check.signalAndAwait { waitText(R.string.auth_check_failed) }
+            check.signalAndAwait { waitText(SelectionR.string.auth_check_failed) }
             confirmation.assertIsDisplayed()
 
             updateAuth {
@@ -232,10 +235,15 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
                         stage = SessionStage.LoadingWorkspace,
                         working = true,
                     )
-                SessionEntryScreen(sessionUiState, retry = {}, chooseWorkspace = {}, signOut = {})
+                SessionEntryScreen(
+                    sessionUiState.entryState(),
+                    retry = {},
+                    chooseWorkspace = {},
+                    signOut = {},
+                )
             }
             advanceFrame()
-            val title = text(app.getString(R.string.auth_preparing_workspace))
+            val title = text(app.getString(SelectionR.string.auth_preparing_workspace))
             val bounds = title.displayedBounds()
 
             advanceAndExpect(250) { title.assertIsDisplayed() }

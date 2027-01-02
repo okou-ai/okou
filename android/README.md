@@ -589,7 +589,7 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:action-cards` card tracking, follow-up receipts and approval sheets, `:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:chat-cache` confirmed storage, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:core:workspace-cache` authorized snapshots, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:authenticated-web` signed-in web policy and rendering, `:feature:browser` browser sessions and input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:home-screen` shortcut and widget publishing, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device settings, `:feature:settings` workspace settings/preferences/instructions, `:feature:account` native sign-in, registration, profile and strict reverification, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, `:feature:workflows` workflows, and `:feature:workspace-selection` discovery, automatic entry and setup suites) with the configured Android SDK; no emulator is needed:
+`:core:action-cards` card tracking, follow-up receipts and approval sheets, `:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:chat-cache` confirmed storage, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:core:workspace-cache` authorized snapshots, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:authenticated-web` signed-in web policy and rendering, `:feature:browser` browser sessions and input actions, `:feature:chat-list` chat list and projects, `:feature:composer` chat composer, drafts, attachments, mentions, templates and voice input, `:feature:connectors` connectors, `:feature:conversation` conversation history, timeline, markdown rendering, run controls, find, sharing, feedback and built-in options/elicitation cards, `:feature:for-you` suggestion cards, responses and page state, `:feature:home-screen` shortcut and widget publishing, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device settings, `:feature:settings` workspace settings/preferences/instructions, `:feature:account` native sign-in, registration, profile and strict reverification, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, `:feature:workflows` workflows, and `:feature:workspace-selection` discovery, entry, actions, chooser and logo suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
@@ -826,11 +826,11 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:artifacts`, `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:account`, `:feature:updates`, and
-  `:feature:workflows`), with zero duplicate
+  `:feature:*` module such as `:feature:artifacts`, `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:account`, `:feature:updates`,
+  `:feature:workflows`, and `:feature:workspace-selection`), with zero duplicate
   resource names across modules.
 - Every translatable string in `:core:action-cards`, `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
-  `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:account`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
+  `:feature:authenticated-web`, `:feature:browser`, `:feature:chat-list`, `:feature:composer`, `:feature:connectors`, `:feature:conversation`, `:feature:for-you`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:account`, `:feature:updates`, `:feature:workflows`, `:feature:workspace-selection`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
@@ -1178,7 +1178,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   one sign-in.
   It also handles manual workspace switches, invitation acceptance and workspace
   creation. Both the picker and toolbar keep confirmed changes if activation fails.
-  The app arbitrates external launches and performs activation through `:core:auth`.
+  It renders the entry page, chooser, shared sign-out confirmation and workspace
+  logo. The logo and account avatar use the same upload loader in `:core:media`.
+  The app owns the toolbar and Settings triggers, arbitrates external launches
+  and performs activation through `:core:auth`.
 - `:checks` enforces test source policies. The embedded Kotlin compiler stays on
   this module's test classpath.
 - `scripts/` covers SDK setup, verification, shared-token sync and CI selection.

@@ -1,6 +1,5 @@
 package ai.okou.android.designsystem.catalog
 
-import ai.okou.android.R as AppR
 import ai.okou.android.auth.WorkspaceHeaderLabel
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.workspaceTextureCrop
@@ -15,6 +14,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R as ConversationR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -149,12 +149,12 @@ private val WorkspaceTextureSize = 40.dp
 /** The Web's workspace colorways, in `workspace-logo.ts` order. */
 private val WorkspaceTextures =
     listOf(
-        AppR.drawable.avatar_texture_dash_pink_pink,
-        AppR.drawable.avatar_texture_dash_coral_red,
-        AppR.drawable.avatar_texture_drop_lightblue_blue,
-        AppR.drawable.avatar_texture_drop_blue_navy,
-        AppR.drawable.avatar_texture_loop_yellow_orange,
-        AppR.drawable.avatar_texture_loop_orange_amber,
-        AppR.drawable.avatar_texture_stripe_lime_green,
-        AppR.drawable.avatar_texture_stripe_teal_pine,
+        SelectionR.drawable.okou_avatar_texture_dash_pink_pink,
+        SelectionR.drawable.okou_avatar_texture_dash_coral_red,
+        SelectionR.drawable.okou_avatar_texture_drop_lightblue_blue,
+        SelectionR.drawable.okou_avatar_texture_drop_blue_navy,
+        SelectionR.drawable.okou_avatar_texture_loop_yellow_orange,
+        SelectionR.drawable.okou_avatar_texture_loop_orange_amber,
+        SelectionR.drawable.okou_avatar_texture_stripe_lime_green,
+        SelectionR.drawable.okou_avatar_texture_stripe_teal_pine,
     )

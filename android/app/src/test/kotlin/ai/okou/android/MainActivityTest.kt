@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -101,10 +102,13 @@ internal class MainActivityTest : MainActivityComposeFixture {
         }
         compose.openChatListSettings()
         compose.settingsRow("Sign out").performClick()
-        text(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
+        text(app.getString(SelectionR.string.settings_sign_out_body)).assertIsDisplayed()
         node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
         waitExists(hasText("Choose a workspace"), 5_000)
-        assertMissing(text("Account and security"), text(app.getString(R.string.auth_signing_out)))
+        assertMissing(
+            text("Account and security"),
+            text(app.getString(SelectionR.string.auth_signing_out)),
+        )
         assertEquals(other.session, auth.state.value.session)
     }
 
@@ -113,7 +117,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.state.value = AuthenticationState(failed = true) }
-        text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        text(app.getString(SelectionR.string.auth_unavailable)).assertIsDisplayed()
         assertMissing("Sign out")
         onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
         text(app.getString(UiR.string.okou_retry)).performClick()
@@ -126,9 +130,9 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.state.value = testAuthenticationState().copy(failed = true) }
-        text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        text(app.getString(SelectionR.string.auth_unavailable)).assertIsDisplayed()
         val retry = text(app.getString(UiR.string.okou_retry)).assertIsDisplayed()
-        val signOut = text(app.getString(R.string.auth_sign_out)).assertIsDisplayed()
+        val signOut = text(app.getString(SelectionR.string.auth_sign_out)).assertIsDisplayed()
         assertTrue(retry.bounds().bottom <= signOut.bounds().top)
         onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
         retry.performClick()
@@ -143,8 +147,8 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val auth = app.authentication as TestAuthentication
         val response = CompletableDeferred<Unit>()
         val email = "account@example.com"
-        val signingOut = app.getString(R.string.auth_signing_out)
-        val failed = app.getString(R.string.auth_sign_out_failed)
+        val signingOut = app.getString(SelectionR.string.auth_signing_out)
+        val failed = app.getString(SelectionR.string.auth_sign_out_failed)
         completeOnExit(response) {
             compose.runOnIdle {
                 auth.account.value = NativeAccount("user-a", email)

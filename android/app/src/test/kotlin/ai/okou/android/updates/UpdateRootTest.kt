@@ -1,10 +1,10 @@
 package ai.okou.android.updates
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.api.*
 import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import android.app.*
 import android.content.*
 import android.content.pm.PackageInstaller
@@ -234,7 +234,7 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
 internal class UpdateRootTest : UpdateRootTestFixture() {
     @Test
     fun optionalDiscoveryLeavesTheRestoringRootInPlaceAcrossRecreation() {
-        val restoring = desc(str(R.string.auth_restoring_session))
+        val restoring = desc(str(SelectionR.string.auth_restoring_session))
         val startupBounds = restoring.displayedBounds()
         assertFalse(app.updates.state.value.required)
         completeCheck()

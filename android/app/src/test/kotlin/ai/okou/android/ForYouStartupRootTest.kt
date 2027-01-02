@@ -5,6 +5,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.feature.foryou.R as ForYouR
+import ai.okou.android.feature.workspaceselection.R as SelectionR
 import ai.okou.android.foryou.ForYouService
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.CompletableDeferred
@@ -132,7 +133,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
     private fun showSwitchFailureBeforeAuthorization(hostTag: String): String {
         tapUnavailableWorkspaceNotification()
-        val failure = str(R.string.auth_switch_workspace_failed)
+        val failure = str(SelectionR.string.auth_switch_workspace_failed)
         waitExists(hasText(failure) and inTag(hostTag))
         text(failure).assertIsDisplayed()
         assertTrue(!forYouApp.authorizationResponse.isCompleted)
@@ -217,7 +218,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         onIdle {
             forYouApp.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated())
         }
-        val removed = str(R.string.auth_access_removed)
+        val removed = str(SelectionR.string.auth_access_removed)
         waitExists(hasText(removed))
         assertMissing(entry, desc(loading))
         assertTrue(!forYouApp.cardsRequested.isCompleted)
@@ -254,7 +255,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         awaitLabel("notes.txt").scrollAndClick()
         waitExists(hasText("Attachment notes"))
         tapUnavailableWorkspaceNotification()
-        val failure = str(R.string.auth_switch_workspace_failed)
+        val failure = str(SelectionR.string.auth_switch_workspace_failed)
         waitExists(hasText(failure) and inTag("artifact_action_feedback"))
         text(failure).assertIsDisplayed()
         node(hasContentDescription("Back") and inTag("artifact_image_toolbar")).performClick()
