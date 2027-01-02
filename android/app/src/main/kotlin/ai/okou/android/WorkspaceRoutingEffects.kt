@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatListPresentation
 import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
@@ -83,6 +84,7 @@ internal data class WorkspaceConversationSession(
     val conversationReadVisit: State<ConversationReadSession?>?,
     val selectedDestination: DraftSendDestination?,
     val awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
+    val chatList: State<ChatListPresentation>,
 )
 
 @Composable
@@ -360,6 +362,13 @@ internal fun rememberWorkspaceConversationSession(
         conversationReadVisit = conversationReadVisit,
         selectedDestination = selectedDestination,
         awaitingProjectChildrenState = awaitingProjectChildrenState,
+        chatList =
+            rememberChatListPresentation(
+                inputs.listState,
+                composerInput,
+                awaitingProjectChildrenState,
+                state.cachedStartupFailed,
+            ),
     )
 }
 

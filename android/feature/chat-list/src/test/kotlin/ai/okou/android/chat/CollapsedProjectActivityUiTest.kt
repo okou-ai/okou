@@ -30,10 +30,9 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         projectExpansion: ProjectExpansionModel?,
     ) {
         ChatListScreen(
-            state = state,
+            presentation = ChatListPresentation(state),
             draftIds = remember { mutableStateOf(emptySet()) },
             open = {},
-            provisionalChats = emptyList(),
             openProvisional = {},
             performRowAction = { _, _ -> false },
             moveFocus = null,

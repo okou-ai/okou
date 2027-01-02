@@ -46,9 +46,10 @@ workspace, and read range (query, tab, time zone):
 - If a cached snapshot expires while open, retain visible content; on reentry
   after expiry, treat the load as a cold [first read](#content-reads) (unlike
   persisted chat/history caches, which stay displayable at any age).
-- Terminal refresh failure keeps visible content, position, and edits and shows
-  one [floating feedback bar](#floating-feedback-and-undo) in the originating
-  pane. Invalidated access clears affected cached data immediately.
+- Keep visible content, position, and edits if a refresh fails. Only show
+  [floating feedback](#floating-feedback-and-undo) for a refresh when the
+  feature documents a required recovery action. Invalidated access clears
+  affected cached data immediately.
 
 ## Automatic retries
 
@@ -61,9 +62,9 @@ valid, recoverable, and safe to replay:
 - **Ongoing foreground backoff:** `3, 3, 6, 12, 24, 48s`, then `48s` repeating
   for realtime connection/channel recovery on both platforms, and on Android for
   chat-list/history sync, safe message resends, and pre-workspace discovery
-  (iOS uses bounded read recovery for list/history sync and manual retry for
-  failed sends). Pauses in background and ends on success, access loss, scope
-  closure, or exit.
+  (iOS follows the [Inbox recovery rules](../features/inbox.md#reads-and-local-state)
+  and uses manual retry for failed sends). Pauses in background and ends on
+  success, access loss, scope closure, or exit.
 - **Server-requested wait & auth invalidation:** Respect server-directed retry
   delays without expanding the budget. Auth invalidation cancels affected
   attempts/timers and routes to sign-in, access recovery, or reauthorization.
@@ -89,11 +90,17 @@ realtime resync). Manual controls follow three rules:
   manual retry buttons on standard reads outside exceptions above.
 - **iOS:** Bounded read retries wait `1s` then `3s` (`3` total), abandoning
   foreground retry if a server-requested wait exceeds `60s`. Failed read
-  surfaces offer quiet `Try again`/`Retry` actions on empty/error screens,
-  inline error rows, and sync-failure feedback, plus `Check status` on
+  surfaces offer quiet `Try again`/`Retry` actions on empty/error screens
+  and inline error rows, plus `Check status` on
   unconfirmed/unavailable interactive cards.
 
 ## Content reads
+
+Check each resource independently. A confirmed empty result counts as usable.
+Local edits, pending messages, or a different resource on the same screen
+cannot establish that a first read succeeded. Repeated failures and exhausted
+retries alone never warrant a notice while a confirmed result remains usable.
+Keep failures of user actions and their confirmation reads visible.
 
 | State                                     | Presentation                                                                                                                                                                     |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -101,7 +108,7 @@ realtime resync). Manual controls follow three rules:
 | Refresh with usable data                  | Show data immediately; keep fresh cached-catalog and routine chat-list refreshes silent, showing progress only where a staleness or query threshold applies until settled.       |
 | Success                                   | Replace in place, record confirmation time, clear errors, and preserve filter, expansion, and scroll anchor. Confirm the whole scope before showing an empty state.              |
 | Terminal failure, no usable data          | Replace skeleton with quiet `Couldn’t load` in the same bounds, keeping title, Back, and search/filter intact until the next read, retry, or departure.                          |
-| Terminal refresh failure with usable data | Stop refresh, preserve content/emptiness/edits, and show one [floating feedback bar](#floating-feedback-and-undo) in the originating pane/panel until scope change or success.   |
+| Failed refresh with usable data           | Preserve the confirmed content or empty state, edits and position. Keep background recovery silent across navigation and modal changes.                                          |
 
 A paged resource or artifact list that already has items shows `Couldn’t load
 more` (`15`-unit supporting text, `12`-unit gap) at the tail after bounded
@@ -128,8 +135,7 @@ failure without shifting existing items.
   label.
 - **iOS:** Chat first-load skeletons reveal after `100ms`; list, sheet, and card
   inline reads use a quiet muted spinner + label row, and in-flow problem lines
-  use a hairline status banner card. Routine sync stays silent and shows
-  floating sync-failure feedback only after `300ms`.
+  use a hairline status banner card. Routine sync stays silent.
 
 ### Empty and failure presentation
 
@@ -239,7 +245,7 @@ copy unless a feature documents an explicit exception:
 | Single-action failure                  | `Couldn’t <verb>…` (spoken contraction; avoid `Could not …`, `Unable to …`, or passive `could not`)                                |
 | Failed save/submit with kept input     | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`) |
 | Unconfirmed save                       | `Couldn’t confirm the change to <setting>.` (or `Couldn’t save <target>.` for a known rejection)                                   |
-| Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in the floating feedback bar                                      |
+| Refresh requiring explicit recovery    | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` where the feature specifies an action                             |
 | Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                        |
 | No browser available for external link | `Couldn’t open a browser.`                                                                                                         |
 

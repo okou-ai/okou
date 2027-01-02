@@ -186,16 +186,16 @@ a snapshot rebase. Chat list reads retry while the foreground needs the list,
 after 3, 3, 6, 12, 24, and then every 48 seconds. A valid server `Retry-After`
 sets the wait for the next automatic attempt. A first read with no available
 list shows the skeleton after 250 ms.
-Failures keep the available list or skeleton in place. With a confirmed list,
-the progress bar appears during an active read once the last confirmation is
-more than ten minutes old, or immediately after three consecutive read
-failures. It stays visible through retry gaps until success or a terminal
-failure. The independent running and unread indicator read follows the same
-foreground backoff across all filters. Switching filters preserves its retry
-schedule. Indicator-only retries show loading feedback in Unread and refresh
-row badges silently in Inbox, Archived, and Muted. If a write stays unconfirmed,
-Refresh chats reads back the list and clears the unresolved projection once
-that read succeeds.
+The independent running and unread indicator read follows the same foreground
+backoff across all filters. Switching filters preserves its retry schedule.
+Chat list, project and unread refreshes keep their last confirmed results,
+including empty results, without posting failure notices. Check each resource
+separately. A readable chat list can still need first-load recovery for
+Projects or unread status. The inline Retry reloads only the missing resource
+for the active filter. Other reads keep their pending requests and server
+deadlines. Preserve feedback for failed actions and their confirmation reads.
+If a write stays unconfirmed, Refresh chats reads back the list and clears
+the unresolved projection once that read succeeds.
 
 A definitively failed Undo keeps the confirmed row state and closes its offer.
 An uncertain Undo keeps its receipt check available.
@@ -207,17 +207,26 @@ Project ordering. The list sort event confirms the move independently of the
 message receipt. Foreground reconciliation uses canonical order for completed
 attempts whose sort event is unavailable.
 
-Mark read, Mark unread, and Mark all as read immediately update chat list
+Mark read and Mark unread immediately update chat list
 unread markers, filters, and collapsed Project counts. A pending read hides
 unread activity through its observed server watermark. A pending read on a
 locally marked unread chat without a server watermark displays as read until
 its own readback. The read endpoint chooses the receipt watermark. A definitive
 rejection removes the failed intent. An indicators refresh reconciles unread
 activity after the write, and an ambiguous receipt can require the thread's
-authoritative read cursor. Bulk feedback distinguishes confirmed, rejected and
-unconfirmed targets. When the writes settle the outcome, feedback can appear
-while indicators continue refreshing. If the batch cannot confirm a target,
-the list returns that target to its latest indicator state.
+authoritative read cursor.
+
+Mark all as read sends one workspace command and refreshes indicators to
+update the badges. After a successful command, a terminal failure or three
+consecutive indicator failures offer one Retry in the originating pane.
+Switching filters or pausing the Activity preserves the action and its
+feedback in the same pane. An interrupted Retry restores the offer and
+foreground reads still respect the server wait. Leaving the list retires
+the feedback.
+Retry checks only indicators through the same read queue. It preserves the
+chat list's `Retry-After` deadline and leaves Projects alone. If this check
+fails, offer Retry again immediately. If the command fails, show its error
+once and reconcile indicators silently in case the response was lost.
 
 Conversation history shares this cache and its workspace authorization lease.
 The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints
@@ -2228,10 +2237,11 @@ stop/restart/retirement. STOP or retirement cancels active and queued recovery
 requests. `HistoryAccessTest` covers opening a denied chat during cleanup,
 offline retries, stopping prefetch, deletion rollback and renewed access.
 
-The native conversation uses canonical history to show reading progress. Once
-history sync progress appears, it stays visible through retries and task
-activity until the read finishes or is canceled. The workspace observes realtime
-transport independently of that UI. The generated `GET /api/realtime/token`
+Keep confirmed history visible and background refresh failures silent.
+Pending messages can appear before history arrives, so keep first-load
+recovery available until the conversation has a confirmed transcript.
+The workspace observes realtime transport independently of that UI.
+The generated `GET /api/realtime/token`
 consumer uses the existing authenticated API transport and required-update
 handling. SDK callbacks obtain fresh locally signed Ably JWTs for initial
 connect and renewal; no API credentials are sent to Ably.

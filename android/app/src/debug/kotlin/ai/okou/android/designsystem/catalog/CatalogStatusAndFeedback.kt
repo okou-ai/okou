@@ -54,12 +54,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,16 +67,9 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.delay
 
-/**
- * The Status & feedback page, mirroring iOS `OkouCatalogStatusPage` section for section (Running,
- * Loading & failed reads, Skeleton, Banners, Chat feedback with its sync gallery, Empty states,
- * Usage), with the rest of the group on Android after each section's iOS samples.
- */
 @Composable
 internal fun CatalogStatusAndFeedback() {
-    val open = LocalCatalogOpen.current
     OkouCatalogPage(CatalogPage.StatusAndFeedback) {
         OkouCatalogSection("Running", source = "Okou, over Material 3 · Badge") {
             val runningFrame = rememberCatalogFrame()
@@ -123,7 +113,7 @@ internal fun CatalogStatusAndFeedback() {
         }
         OkouCatalogSection("Banners", source = "Okou") {
             OkouBanner(
-                "Chats are taking longer than usual to update.",
+                "Checking delivery…",
                 icon = UiR.drawable.okou_ic_update,
             )
             OkouBanner(
@@ -154,7 +144,15 @@ internal fun CatalogStatusAndFeedback() {
                     icon = AppR.drawable.ic_check_circle,
                 ),
             )
-            CatalogPageLink(CatalogPage.ChatSyncFeedback) { open(CatalogPage.ChatSyncFeedback) }
+            CatalogFeedback(
+                ChatFeedbackContent(
+                    message = "Couldn’t load this conversation.",
+                    actionLabel = "Retry",
+                    enabled = true,
+                    showDismiss = true,
+                    icon = UiR.drawable.okou_ic_circle_alert,
+                ),
+            )
         }
         OkouCatalogSection("Empty states", source = "Okou") {
             OkouEmptyState(
@@ -262,44 +260,3 @@ private fun weeklyReset(): String =
     LocalDateTime.now()
         .plusSeconds(300_000)
         .format(DateTimeFormatter.ofPattern("EEE h:mm a", Locale.getDefault()))
-
-/**
- * iOS `ChatSyncStatusGallery`: the production sync feedback without services. A refresh failure
- * surfaces after 300 ms as a Snackbar with Retry and ✕; Show failure brings it back.
- */
-@Composable
-internal fun CatalogChatSyncFeedback() {
-    val state = remember { SnackbarHostState() }
-    var attempt by remember { mutableIntStateOf(0) }
-    val visuals = remember {
-        mutableStateOf(
-            ChatFeedbackContent(
-                message = "Unable to update chats",
-                actionLabel = "Retry",
-                enabled = true,
-                showDismiss = true,
-                icon = UiR.drawable.okou_ic_message_circle_warning,
-            ),
-        )
-    }
-    LaunchedEffect(attempt) {
-        state.currentSnackbarData?.dismiss()
-        // A sync failure shows only after it has lasted 300 ms.
-        delay(SyncFailureDelayMillis)
-        state.showFeedbackVisuals(ChatFeedbackSnackbar(visuals))
-    }
-    OkouCatalogPage(CatalogPage.ChatSyncFeedback) {
-        OkouCatalogSection("Chat refresh", source = "Material 3 · Snackbar") {
-            Box(Modifier.fillMaxWidth().heightIn(min = OkouControl.listRow)) {
-                WorkspaceFeedbackHost(state, Modifier, manageTimeout = false)
-            }
-            OkouActionButton(
-                label = "Show failure",
-                onClick = { attempt++ },
-                treatment = OkouActionTreatment.Outline,
-            )
-        }
-    }
-}
-
-private const val SyncFailureDelayMillis = 300L

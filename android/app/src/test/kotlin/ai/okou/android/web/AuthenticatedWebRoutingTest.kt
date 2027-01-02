@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.ConversationApprovalSheetTag
+import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.onApprovalText
 import ai.okou.android.chat.openApproval
 import ai.okou.android.feature.workspaceselection.R as SelectionR
@@ -143,21 +144,22 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
     }
 
     @Test
-    fun closingReviewDoesNotReplayADismissedSyncFailure() {
+    fun cachedHistoryRefreshFailureStaysQuietAcrossApprovalReview() {
         openApprovalChat()
         app.transport.historyRows = { httpStatusResponse(400) }
-        compose.runOnIdle {
-            checkNotNull(compose.activity.sessionModel().uiState.value.ready).history.retry()
+        val history = compose.runOnIdle {
+            checkNotNull(compose.activity.sessionModel().uiState.value.ready).history
         }
-        val failure = conversationFeedback("Unable to update chats")
-        awaitMatch(failure).assertIsDisplayed()
+        compose.runOnIdle { history.invalidate() }
+        waitIdle { history.uiState.value.phase == HistoryPhase.Failed }
+        val retry = conversationFeedback("Retry")
+        node(retry).assertDoesNotExist()
         openApprovalReview().assertIsEnabled()
-        awaitMatch(failure and hasAnyAncestor(isPopup())).assertIsDisplayed()
-        node(hasContentDescription("Dismiss") and inTag("conversation_feedback")).performClick()
-        waitGone(failure)
+        node(retry).assertDoesNotExist()
         desc("Close").performClick()
         waitGone(hasTestTag(ConversationApprovalSheetTag))
-        node(failure).assertDoesNotExist()
+        text("Review recurring Gmail automation").assertIsDisplayed()
+        node(retry).assertDoesNotExist()
     }
 
     @Test

@@ -244,10 +244,9 @@ fun Modifier.sidebarRow(): Modifier = fillMaxWidth().heightIn(min = OkouControl.
 
 @Composable
 fun ChatListScreen(
-    state: ChatListUiState,
+    presentation: ChatListPresentation,
     draftIds: State<Set<String>>,
     open: (ConfirmedChat) -> Unit,
-    provisionalChats: List<ProvisionalChat>,
     openProvisional: (ProvisionalChat) -> Unit,
     performRowAction: (String, ChatRowAction) -> Boolean,
     moveFocus: ProjectMoveFocus?,
@@ -272,15 +271,17 @@ fun ChatListScreen(
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
     ground: () -> Color,
-    startupFailed: Boolean = false,
     openProjectCreation: (() -> Unit)? = null,
-    retryLoad: () -> Unit = {},
+    retryLoad: (ChatListResource) -> Unit = {},
     forYou: ForYouEntry? = null,
-    expandProjects: Set<String> = emptySet(),
     barLeading: (@Composable () -> Unit)? = null,
     barTrailing: (@Composable () -> Unit)? = null,
     feedback: @Composable () -> Unit,
 ) {
+    val state = presentation.state
+    val provisionalChats = state.acceptedNewChats
+    val expandProjects = presentation.expandProjects
+    val load = presentation.load
     val unreadAt = state.displayUnreadAt
     val archivedProjectIds =
         remember(state.projects) {
@@ -568,35 +569,20 @@ fun ChatListScreen(
                 threads.any { it.archived && it.hidden != true && it.projectId == null }
             }
         }
-    val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
     // As on iOS, the header, every row's content and the bottom bar share one leading edge, the
     // 24 dp page inset. The rows' own padding holds the selection pill 12 dp from the sides.
     val listInset = SidebarPageEdge - SidebarRowPadding
-    val missingUnread = state.confirmedAt != null && state.waitingForUnreadIndicators
-    val needsInboxProjects =
-        state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
-    val firstLoadFailed =
-        when {
-            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed || startupFailed
-            state.hasUsableList -> false
-            missingUnread -> state.indicatorsNonRetryableFailure || startupFailed
-            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry || startupFailed
-        }
-    val hasUsableList = state.hasUsableList && !needsInboxProjects
     val skeletonVisible =
-        if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
-        else {
-            val startedAt =
-                when {
-                    needsInboxProjects -> state.projectList.skeletonStartedAt
-                    missingUnread -> state.indicatorsSkeletonStartedAt
-                    else -> state.listSkeletonStartedAt
-                }
+        if (load is ChatListLoad.Loading && pendingByProject.isEmpty()) {
             key(state.filter) {
-                rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
+                rememberContentPresentationSkeleton(
+                    load.startedAt,
+                    startupPending,
+                    readScope = Unit,
+                )
             }
-        }
+        } else false
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
         remember(groups, pendingByProject) {
@@ -670,11 +656,7 @@ fun ChatListScreen(
         val noRows =
             pendingByProject.isEmpty() &&
                 groups.none { it.project != null || it.threads.isNotEmpty() }
-        val showEmpty =
-            hasConfirmedChatList &&
-                noRows &&
-                (state.filter != ChatListFilter.Inbox || metadataUsable) &&
-                (state.filter != ChatListFilter.Unread || unreadAt != null)
+        val showEmpty = noRows && load is ChatListLoad.Ready
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
@@ -775,7 +757,7 @@ fun ChatListScreen(
                         }
                         if (inlineControls != null) inlineControls()
                         else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
-                        if (!hasUsableList && skeletonVisible) {
+                        if (skeletonVisible) {
                             OkouLoadingRow(
                                 stringResource(R.string.chat_loading),
                                 Modifier.heightIn(min = OkouControl.listRow)
@@ -787,14 +769,14 @@ fun ChatListScreen(
                     },
                 ) {
                     when {
-                        firstLoadFailed ->
+                        load is ChatListLoad.InlineRetry ->
                             OkouLoadErrorRow(
                                 stringResource(R.string.chat_first_load_failed),
                                 Modifier.padding(horizontal = SidebarRowPadding)
                                     .semantics { liveRegion = LiveRegionMode.Polite }
                                     .testTag("chat_list_first_read_status"),
                                 actionLabel = stringResource(UiR.string.recovery_retry),
-                                onRetry = retryLoad,
+                                onRetry = { retryLoad(load.resource) },
                             )
                         showEmpty && state.filter == ChatListFilter.Inbox ->
                             EmptyInbox(hasArchivedInboxChats, showFilter)
@@ -1147,7 +1129,7 @@ fun ChatListScreen(
                     }
                 }
             }
-            if (state.filter != ChatListFilter.Inbox && hasUsableList) {
+            if (state.filter != ChatListFilter.Inbox && load is ChatListLoad.Ready) {
                 // iOS ends every other list with the way back to all chats.
                 item(key = ShowAllChatsKey) {
                     SidebarFilterRow(

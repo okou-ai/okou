@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatListPresentation
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatRowAction
@@ -81,6 +82,46 @@ internal fun rememberChatDraftIds(
 }
 
 @Composable
+internal fun rememberChatListPresentation(
+    listState: State<ChatListUiState>,
+    composerInput: State<ComposerState>?,
+    awaitingProjectChildren: State<Map<String, NewProjectChild>>,
+    startupFailed: Boolean,
+): State<ChatListPresentation> {
+    val pendingProjectChildren =
+        remember(composerInput) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                composerInput?.value?.journal?.unconfirmedProjectChildren().orEmpty()
+            }
+        }
+    return remember(listState, awaitingProjectChildren, pendingProjectChildren, startupFailed) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val observed = listState.value
+            val awaiting = awaitingProjectChildren.value
+            val pending = pendingProjectChildren.value
+            if (awaiting.isEmpty() && pending.isEmpty()) {
+                return@derivedStateOf ChatListPresentation(observed, startupFailed = startupFailed)
+            }
+            val childStatus = awaiting.mapValues { (id, child) ->
+                observed.projectChildStatus(id, child)
+            }
+            val expandProjects = childStatus.filterValues { it == ProjectChildStatus.Expand }.keys
+            val hiddenGroups =
+                awaiting.filterKeys {
+                    childStatus[it] != ProjectChildStatus.Expand &&
+                        childStatus[it] != ProjectChildStatus.Retire
+                } + pending
+            val list =
+                observed.withoutHiddenProjectEntries(
+                    hiddenProjectIds = hiddenGroups.keys,
+                    hiddenThreadIds = hiddenGroups.values.mapTo(hashSetOf()) { it.threadId },
+                )
+            ChatListPresentation(list, expandProjects, startupFailed)
+        }
+    }
+}
+
+@Composable
 internal fun WorkspaceChatListPane(
     listState: State<ChatListUiState>,
     listOwner: ChatListModel?,
@@ -91,7 +132,7 @@ internal fun WorkspaceChatListPane(
     projectExpansion: ProjectExpansionModel?,
     namePresentation: WorkspaceNamePresentation?,
     forYouState: State<ForYouState>?,
-    awaitingProjectChildren: Map<String, NewProjectChild>,
+    chatList: State<ChatListPresentation>,
     listPositions: List<LazyListState>,
     listUndoFocus: DirectoryReturnFocus,
     moveFocus: ProjectMoveFocus?,
@@ -100,7 +141,6 @@ internal fun WorkspaceChatListPane(
     wide: Boolean,
     forYouVisible: Boolean,
     shareEpoch: Int,
-    startupFailed: Boolean = false,
     retryStartup: () -> Unit = {},
     ground: () -> Color,
     snackbar: SnackbarHostState,
@@ -115,39 +155,17 @@ internal fun WorkspaceChatListPane(
     barLeading: (@Composable () -> Unit)? = null,
     barTrailing: (@Composable () -> Unit)? = null,
 ) {
-    val observed = listState.value
-    val pendingProjectChildren by
-        remember(composerInput) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                composerInput?.value?.journal?.unconfirmedProjectChildren().orEmpty()
-            }
-        }
-    val childStatus = awaitingProjectChildren.mapValues { (id, child) ->
-        observed.projectChildStatus(id, child)
-    }
-    val expandProjects = childStatus.filterValues { it == ProjectChildStatus.Expand }.keys
-    val hiddenGroups =
-        awaitingProjectChildren.filterKeys {
-            childStatus[it] != ProjectChildStatus.Expand &&
-                childStatus[it] != ProjectChildStatus.Retire
-        } + pendingProjectChildren
-    val list =
-        if (hiddenGroups.isEmpty()) observed
-        else
-            observed.withoutHiddenProjectEntries(
-                hiddenProjectIds = hiddenGroups.keys,
-                hiddenThreadIds = hiddenGroups.values.mapTo(hashSetOf()) { it.threadId },
-            )
+    val presentation = chatList.value
+    val list = presentation.state
     val forYouUnreadCount by
         remember(forYouState) {
             derivedStateOf(structuralEqualityPolicy()) { forYouState?.value?.unreadCount }
         }
     key(shareEpoch) {
         ChatListScreen(
-            list,
+            presentation,
             rememberChatDraftIds(list.threads, composerInput, list.draftListReadOrder),
             onOpenChat,
-            list.acceptedNewChats,
             onOpenProvisionalChat,
             onRowAction,
             moveFocus = moveFocus,
@@ -166,7 +184,6 @@ internal fun WorkspaceChatListPane(
             confirmingProjectDelete = confirmingProjectDelete,
             projectExpansion = projectExpansion,
             listState = listPositions[list.filter.ordinal],
-            expandProjects = expandProjects,
             undoReturnFocus = listUndoFocus,
             newChat = onNewChat,
             openProjectCreation =
@@ -179,12 +196,11 @@ internal fun WorkspaceChatListPane(
             newChatEnabled = composer != null,
             chatActionsEnabled = chats != null,
             cachedRowsOpen = cachedStartupChats != null,
-            startupPending = chats == null && !startupFailed,
+            startupPending = chats == null && !presentation.startupFailed,
             ground = ground,
-            startupFailed = chats == null && startupFailed,
-            retryLoad = {
-                if (startupFailed) retryStartup()
-                chats?.retryListReads()
+            retryLoad = { resource ->
+                if (chats != null) chats.retryFirstLoad(resource)
+                else if (presentation.startupFailed) retryStartup()
             },
             forYou = ForYouEntry(forYouUnreadCount ?: 0, wide && forYouVisible, onOpenForYou),
             barLeading = barLeading,

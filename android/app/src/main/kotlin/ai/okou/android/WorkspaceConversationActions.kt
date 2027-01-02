@@ -128,7 +128,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
         if (nav.target == chatTarget && nav.searchMessageAnchor == anchor) {
             state.navigation = nav.copy(searchMessageAnchor = null)
             if (!found) {
-                showConversationNavigationError(threadId, platform.strings.missingMessage)
+                showConversationNavigationError(threadId, platform.strings.missingSearchMessage)
             }
         }
     }
@@ -439,7 +439,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
     ) {
         if (state.navigation.target == chatTarget && state.linkPosition === position) {
             state.linkPosition = null
-            showConversationNavigationError(threadId, platform.strings.missingMessage)
+            showConversationNavigationError(threadId, platform.strings.missingNotificationRun)
         }
     }
 

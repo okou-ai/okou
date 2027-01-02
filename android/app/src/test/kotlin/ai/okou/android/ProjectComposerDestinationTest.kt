@@ -19,7 +19,7 @@ private const val SecondProject = "44444444-4444-4444-8444-555555555555"
 private const val LongProjectName =
     "Research notes for the winter customer interviews and the international launch next spring"
 
-class ProjectComposerRootApplication : ComposerRootApplication() {
+open class ProjectComposerRootApplication : ComposerRootApplication() {
     override fun onCreate() {
         super.onCreate()
         remoteDeviceDirectoryService = fixture.workspace.remoteDeviceDirectory
@@ -27,6 +27,15 @@ class ProjectComposerRootApplication : ComposerRootApplication() {
             """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},{"id":"$SecondProject","name":"$LongProjectName","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}"""
                 .toJsonResponse()
         }
+    }
+}
+
+class EmptyProjectComposerApplication : ProjectComposerRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        fixture.chats.setInitialEvents("")
+        fixture.chats.indicators = { """{"threads":{},"unreadAt":{}}""".toJsonResponse() }
+        fixture.chats.projects = { httpStatusResponse(400) }
     }
 }
 
@@ -73,6 +82,77 @@ internal class WorkspaceFirstSendNavigationTest : ProjectComposerRootTestFixture
         fixture.beforeHistoryReturn = { threadId ->
             if (fixture.created.any { it.str("clientThreadId") == threadId }) sendGate.await()
         }
+    }
+
+    @Test
+    @Config(application = EmptyProjectComposerApplication::class)
+    fun firstChatWaitingForItsNewProjectOffersOnlyInlineProjectRetry() {
+        val current = app
+        val api = current.fixture.chats
+        holdCreatedReceipts()
+        api.historyCatchUp = { emptyCatchUpResponse() }
+        startComposer()
+        val chats = activeChats()
+        unmergedTag("composer_destination").performClick()
+        text("New project").assertDisplayedAndClick()
+        desc("Project name").performTextInput("Interviews")
+        text("Use this name").performClick()
+        input.performTextInput("First interview")
+        send.assertEnabledAndClick()
+        awaitConversation { current.fixture.inputs.size == 1 }
+        val created = current.fixture.created.single()
+        val threadId = created.str("clientThreadId")
+        val projectId = created.str("projectId")
+        api.setInitialEvents(
+            chatEventWire(
+                id = created.str("eventId"),
+                thread = threadId,
+                title = "Interview notes",
+                extra = ",\"projectId\":\"$projectId\"",
+            ),
+        )
+        onIdle { chats.refreshList() }
+        awaitConversation { chats.uiState.value.threads.singleOrNull()?.id == threadId }
+
+        val projects = LatchGate()
+        projects.holdWhile {
+            api.projects = {
+                projects.hold()
+                httpStatusResponse(400)
+            }
+            current.sendGate.signalAndAwait {
+                awaitConversation {
+                    projects.isStarted && editor?.uiState?.value?.firstInputPending == false
+                }
+            }
+            clickBackAndExpect { waitTag("chat_list") }
+            tag("chat_$threadId").assertDoesNotExist()
+        }
+        awaitTagNode("chat_list_first_read_status").assertIsDisplayed()
+        node(listFeedback("Retry")).assertDoesNotExist()
+        val retry = text("Retry").assertIsDisplayed()
+
+        val reads = CopyOnWriteArrayList<String>()
+        api.interceptCommand { request ->
+            when (val path = checkNotNull(request.requestUrl).encodedPath) {
+                "/api/chat-threads/snapshot",
+                "/api/chat-threads/events",
+                "/api/indicators",
+                "/api/projects/snapshot",
+                "/api/projects/events" -> reads += path
+            }
+            null
+        }
+        api.projects = {
+            """{"projects":[{"id":"$projectId","name":"Interviews","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}"""
+                .toJsonResponse()
+        }
+        retry.performClick()
+        awaitTagNode("chat_$threadId").assertIsDisplayed()
+        text("Interviews").assertIsDisplayed()
+        text("Interview notes").assertIsDisplayed()
+        retry.assertDoesNotExist()
+        assertEquals(listOf("/api/projects/snapshot", "/api/projects/events"), reads)
     }
 
     @Test

@@ -237,11 +237,9 @@ fun PaneFeedbackRetry(
     val latestRetry = rememberUpdatedState(retry)
     val acknowledge = rememberUpdatedState(onDismissed)
     LaunchedEffect(snackbar, receipt) {
-        try {
-            val result = snackbar.showFeedbackVisuals(ChatFeedbackSnackbar(content))
-            if (result == SnackbarResult.ActionPerformed) latestRetry.value()
-        } finally {
-            acknowledge.value()
-        }
+        // A filter can temporarily hide this offer. Its owner retires it on success or exit.
+        val result = snackbar.showFeedbackVisuals(ChatFeedbackSnackbar(content))
+        if (result == SnackbarResult.ActionPerformed) latestRetry.value()
+        acknowledge.value()
     }
 }
