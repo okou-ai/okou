@@ -47,10 +47,14 @@ internal enum class LinkPhase {
 
 internal const val MODEL_ACCOUNT_LIMIT_PER_PROVIDER = 10
 
+internal fun WorkspaceSettingsState.additionEnabled(provider: ModelAccountProvider): Boolean =
+    provider != ModelAccountProvider.Grok || conversationOptions.value?.grokSubscription == true
+
 internal fun WorkspaceSettingsState.canAdd(provider: ModelAccountProvider): Boolean =
-    accounts.value?.let { list ->
-        list.count { it.provider == provider } < MODEL_ACCOUNT_LIMIT_PER_PROVIDER
-    } == true
+    additionEnabled(provider) &&
+        accounts.value?.let { list ->
+            list.count { it.provider == provider } < MODEL_ACCOUNT_LIMIT_PER_PROVIDER
+        } == true
 
 /** One workspace-owned browser attempt survives backgrounding but never enters saved state. */
 internal class ModelAccountAccess(
@@ -139,7 +143,7 @@ internal class ModelAccountAccess(
                 val completed =
                     try {
                         if (created.interval != null) {
-                            poll(created, created.interval * 1000)
+                            poll(created, created.interval)
                         } else {
                             awaitCode(pending, created)
                         }
@@ -162,9 +166,11 @@ internal class ModelAccountAccess(
                 onFailure(error)
                 if (authorized()) {
                     val phase =
-                        if (error is ApiFailure.Http && error.code == "CODEX_UNSUPPORTED_REGION")
-                            LinkPhase.UnsupportedRegion
-                        else LinkPhase.Failed
+                        when ((error as? ApiFailure.Http)?.code) {
+                            "CODEX_UNSUPPORTED_REGION" -> LinkPhase.UnsupportedRegion
+                            "GROK_SIGN_IN_EXPIRED" -> LinkPhase.Expired
+                            else -> LinkPhase.Failed
+                        }
                     mutable.value = start.copy(phase = phase)
                 }
             } finally {
@@ -175,12 +181,17 @@ internal class ModelAccountAccess(
 
     private suspend fun poll(
         session: ModelAccountSession,
-        interval: Long,
+        initialInterval: Long,
     ): Boolean {
+        var interval = initialInterval
         while (authorized()) {
-            delay(minOf(interval, session.remainingMillis))
-            if (confirmChange(session) { beforeWrite -> service.poll(session, beforeWrite) })
-                return true
+            delay(minOf(interval * 1000, session.remainingMillis))
+            val completed =
+                confirmChange(session) { beforeWrite ->
+                    interval = service.poll(session, beforeWrite) ?: return@confirmChange true
+                    false
+                }
+            if (completed) return true
         }
         return false
     }

@@ -39,7 +39,8 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                         when (provider) {
                             "codex-oauth-token" -> "codex"
                             "claude-code-oauth-token" -> "claude"
-                            "antigravity" -> "antigravity"
+                            "antigravity",
+                            "grok" -> provider
                             else -> "built-in"
                         }
                     val modelItem =
@@ -56,10 +57,10 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                     read(Json.encodeToString(mapOf("enabled" to emptyList<String>())))
                 }
                 path == "/api/billing/status" -> read(billing)
-                path == "/api/me/3rd-party-subscriptions" ->
+                path == "/api/me/model-providers" ->
                     read(
                         subscriptions
-                            ?: """{"subscriptions":[{"id":"$account","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"fixture@example.test","subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}""",
+                            ?: """{"modelProviders":[{"id":"$account","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"fixture@example.test","subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}""",
                     )
                 path.endsWith("/subscription-reset") -> {
                     val body = request.jsonBody()

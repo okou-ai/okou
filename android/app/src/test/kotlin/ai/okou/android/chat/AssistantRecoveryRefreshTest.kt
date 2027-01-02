@@ -38,7 +38,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     private fun countRecoveryReads(api: ChatListApiFixture, counter: AtomicInteger) =
         api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
-            if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions")
+            if (path == "/api/v2/models" || path == "/api/me/model-providers")
                 counter.incrementAndGet()
             null
         }
@@ -132,7 +132,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val deniedReads = AtomicInteger()
             f.api.interceptCommand { request ->
                 val path = request.requestUrl?.encodedPath.orEmpty()
-                if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
+                if (path == "/api/v2/models" || path == "/api/me/model-providers") {
                     when (f.remote.readStatus) {
                         503 -> transientReads.incrementAndGet()
                         403 -> deniedReads.incrementAndGet()
@@ -190,7 +190,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             fun deny() =
                 errorResponse("FORBIDDEN", "Access denied", 403).also { rejected.set(true) }
             if (denyChat) f.api.historyRows = { deny() }
-            else f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") { deny() }
+            else f.api.interceptCommandPath("/api/me/model-providers") { deny() }
             f.composer.edit(target, "Keep draft on denial")
             f.composer.recover(target, RecoveryApi.FAILURE)
             f.idle()
@@ -289,7 +289,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val previous = f.api.commandResponse
             withGate(
                 install = { entered, release ->
-                    f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+                    f.api.interceptCommandPath("/api/me/model-providers") {
                         entered.complete(Unit)
                         release.await(5, TimeUnit.SECONDS)
                         null
@@ -631,7 +631,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     errorResponse("FORBIDDEN", "Access denied", 403)
                 } else null
             }
-            api.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+            api.interceptCommandPath("/api/me/model-providers") {
                 if (denySubscriptions.get()) {
                     deniedSubscriptionReads.incrementAndGet()
                     errorResponse("FORBIDDEN", "Access denied", 403)
@@ -716,7 +716,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val delivered = CompletableDeferred<Unit>()
             withGate(
                 install = { entered, release ->
-                    f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+                    f.api.interceptCommandPath("/api/me/model-providers") {
                         if (holdFirst.compareAndSet(true, false)) {
                             entered.complete(Unit)
                             check(release.await(10, TimeUnit.SECONDS))

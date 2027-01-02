@@ -46,7 +46,7 @@
     <string name="settings_account_open">Buka %1$s</string>
     <string name="settings_account_restart">Login ulang</string>
     <string name="settings_account_starting">Menyiapkan proses masuk…</string>
-    <string name="settings_account_device_help">Salin kode ini, buka ChatGPT, lalu masukkan kode untuk masuk. Kembali ke sini setelah menyetujui akses.</string>
+    <string name="settings_account_device_help">Salin kode ini, buka %1$s, lalu masukkan kode untuk masuk. Kembali ke sini setelah menyetujui akses.</string>
     <string name="settings_account_claude_help">Masuk ke Claude dan setujui akses. Salin kode otorisasi dan tempel di sini.</string>
     <string name="settings_account_google_help">Masuk ke Google. Salin alamat lengkap halaman terakhir dan tempel di sini, meskipun halaman gagal dimuat.</string>
     <string name="settings_account_code">Kode otorisasi</string>
@@ -74,6 +74,7 @@
     <string name="settings_minute_quota">Batas %1$d menit</string>
     <string name="settings_day_quota">Batas %1$d hari</string>
     <string name="settings_weekly_quota">Batas mingguan</string>
+    <string name="settings_monthly_quota">Batas bulanan</string>
     <string name="settings_model_weekly_quota">Batas mingguan %1$s</string>
     <string name="settings_quota_unavailable">Penggunaan tidak tersedia</string>
     <string name="settings_quota_remaining">Sisa %1$s</string>

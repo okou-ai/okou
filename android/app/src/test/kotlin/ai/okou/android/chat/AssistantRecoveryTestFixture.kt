@@ -233,7 +233,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
     }
 
     protected fun subscriptionsBody(vararg entries: String) =
-        """{"subscriptions":[${entries.joinToString(",")}]}"""
+        """{"modelProviders":[${entries.joinToString(",")}]}"""
 
     protected suspend fun Fixture.idle() {
         composer.uiState.first {

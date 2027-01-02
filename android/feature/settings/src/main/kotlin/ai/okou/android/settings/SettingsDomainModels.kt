@@ -30,6 +30,7 @@ enum class ModelProvider(val key: String) {
     CODEX("codex"),
     CLAUDE("claude"),
     ANTIGRAVITY("antigravity"),
+    GROK("grok"),
 }
 
 enum class ModelAvailability {
@@ -130,14 +131,13 @@ enum class SubscriptionResetOutcome {
 
 data class SubscriptionResetResult(val outcome: SubscriptionResetOutcome)
 
-data class ModelAccountActivation(val id: String, val isActive: Boolean? = null)
-
 @Serializable
 enum class ModelAccountType {
     @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
     @SerialName("openrouter-codex") OPENROUTER_CODEX,
     @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
     @SerialName("antigravity") ANTIGRAVITY,
+    @SerialName("grok") GROK,
     @SerialName("built-in") BUILT_IN,
 }
 
@@ -145,6 +145,7 @@ enum class ModelAccountType {
 enum class ModelAccountFramework {
     @SerialName("claude-code") CLAUDE_CODE,
     @SerialName("codex") CODEX,
+    @SerialName("grok") GROK,
 }
 
 @Serializable
@@ -170,6 +171,7 @@ data class SubscriptionUsage(
     val fiveHour: SubscriptionQuotaWindow?,
     val weekly: SubscriptionQuotaWindow?,
     val modelWindows: List<SubscriptionModelWindow>? = null,
+    val monthly: SubscriptionQuotaWindow? = null,
 )
 
 @Serializable data class SubscriptionCredits(val balance: Double?, val unlimited: Boolean)
@@ -186,6 +188,7 @@ data class ModelAccountSubscription(
     val createdAt: String,
     val updatedAt: String,
     val accountEmail: String? = null,
+    val accountLabel: String? = null,
     val workspaceName: String? = null,
     val planType: String? = null,
     val subscriptionResetPeriod: String? = null,
@@ -201,7 +204,9 @@ data class ModelAccountSubscription(
 ) {
     val visibleName: String?
         get() =
-            accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
+            accountEmail?.takeIf(String::isNotBlank)
+                ?: accountLabel?.takeIf(String::isNotBlank)
+                ?: workspaceName?.takeIf(String::isNotBlank)
 
     fun matchesReviewedAccount(reviewed: ModelAccountSubscription): Boolean =
         id == reviewed.id && visibleName == reviewed.visibleName

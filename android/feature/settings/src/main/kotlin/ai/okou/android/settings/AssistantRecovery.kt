@@ -63,6 +63,8 @@ private fun ModelAccountSubscription.matchesRecoveryProvider(provider: ModelProv
                 type == ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN &&
                     framework == ModelAccountFramework.CLAUDE_CODE
             ModelProvider.ANTIGRAVITY -> type == ModelAccountType.ANTIGRAVITY
+            ModelProvider.GROK ->
+                type == ModelAccountType.GROK && framework == ModelAccountFramework.GROK
             ModelProvider.BUILT_IN -> false
         }
 
@@ -73,11 +75,13 @@ private fun ParsedSubscriptionUsage.recoveryResetTimes(
     when (period) {
         QuotaPeriod.Short -> listOfNotNull(fiveHour?.rawResetAt)
         QuotaPeriod.Week -> listOfNotNull(weekly?.rawResetAt)
+        QuotaPeriod.Month -> listOfNotNull(monthly?.rawResetAt)
         QuotaPeriod.ModelWeek -> listOfNotNull(limitModel?.let { modelWindow(it)?.rawResetAt })
         QuotaPeriod.Unknown ->
             listOfNotNull(
                 fiveHour?.takeIf { it.isExhausted }?.rawResetAt,
                 weekly?.takeIf { it.isExhausted }?.rawResetAt,
+                monthly?.takeIf { it.isExhausted }?.rawResetAt,
             )
         null -> emptyList()
     }

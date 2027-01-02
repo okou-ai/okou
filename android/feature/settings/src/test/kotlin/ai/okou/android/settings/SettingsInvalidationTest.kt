@@ -180,6 +180,10 @@ internal class SettingsInvalidationTest : SettingsModelTestFixture() {
     fun runModelsAndResyncRefreshActiveDefaultModelAccountsAndModelUsageInPlace() =
         withSettingsApi { api, fixture ->
             DefaultModelApiFixture(fixture.commands)
+            // The open usage page must retain access when Subscriptions refreshes switches.
+            fixture.commands.interceptCommandPath("/api/feature-switches/enabled") {
+                """{"enabled":["usageSubscriptionTokens"]}""".toJsonResponse()
+            }
             val accountsSecond = gate()
             val accountsThird = gate()
             val usageSecond = gate()

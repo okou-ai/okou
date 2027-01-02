@@ -7,6 +7,7 @@ import kotlin.time.Instant
 enum class QuotaPeriod {
     Short,
     Week,
+    Month,
     ModelWeek,
     Unknown,
 }
@@ -34,6 +35,7 @@ data class ParsedQuotaWindow(
 data class ParsedSubscriptionUsage(
     val fiveHour: ParsedQuotaWindow?,
     val weekly: ParsedQuotaWindow?,
+    val monthly: ParsedQuotaWindow?,
     val modelWindows: List<ParsedQuotaWindow>,
 ) {
     fun modelWindow(family: String): ParsedQuotaWindow? {
@@ -77,6 +79,7 @@ private fun SubscriptionUsage.parsed(): ParsedSubscriptionUsage =
     ParsedSubscriptionUsage(
         fiveHour = fiveHour?.parse(),
         weekly = weekly?.parse(),
+        monthly = monthly?.parse(),
         modelWindows = modelWindows.orEmpty().mapNotNull { it.parseOrNull() },
     )
 
@@ -95,7 +98,8 @@ internal val ModelAccountSubscription.resetEligibility: ResetEligibility
     get() =
         when {
             needsReconnect -> ResetEligibility.Reconnect
-            subscriptionResetSupported != true -> ResetEligibility.Unsupported
+            type != ModelAccountType.CODEX_OAUTH_TOKEN || subscriptionResetSupported != true ->
+                ResetEligibility.Unsupported
             subscriptionResetCredits == null -> ResetEligibility.UnknownCredits
             subscriptionResetCredits <= 0 -> ResetEligibility.NoCredit
             else -> ResetEligibility.Eligible
@@ -165,12 +169,24 @@ internal fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
                 )
             }
         }
+        val month = usage?.monthly
+        if (month != null && (month.remaining != null || month.resetAt != null)) {
+            add(
+                ModelAccountQuota(
+                    QuotaPeriod.Month,
+                    month.remaining,
+                    month.resetAt,
+                    month.windowSeconds,
+                ),
+            )
+        }
     }
     if (quotas.isNotEmpty()) return quotas
     val reset = parseQuotaResetAt(subscriptionNextResetAt) ?: return emptyList()
     return listOf(
         when (subscriptionResetPeriod) {
             "weekly" -> ModelAccountQuota(QuotaPeriod.Week, null, reset)
+            "monthly" -> ModelAccountQuota(QuotaPeriod.Month, null, reset)
             "5-hour window" -> ModelAccountQuota(QuotaPeriod.Short, null, reset, 18_000.0)
             "hourly" -> ModelAccountQuota(QuotaPeriod.Short, null, reset, 3_600.0)
             "daily" -> ModelAccountQuota(QuotaPeriod.Short, null, reset, 86_400.0)

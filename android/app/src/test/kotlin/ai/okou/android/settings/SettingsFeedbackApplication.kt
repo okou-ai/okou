@@ -10,10 +10,7 @@ class SettingsFeedbackApplication : SettingsTestApplication() {
 
     override fun onCreate() {
         transport.interceptCommand { request ->
-            if (
-                failAccounts.get() &&
-                    request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions"
-            )
+            if (failAccounts.get() && request.requestUrl?.encodedPath == "/api/me/model-providers")
                 errorResponse("UNAVAILABLE", "Unavailable", 400)
             else null
         }

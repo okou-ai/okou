@@ -34,6 +34,7 @@ enum class RecoveryFramework {
     Codex,
     Claude,
     Antigravity,
+    Grok,
 }
 
 enum class RecoveryLimit {
