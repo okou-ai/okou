@@ -9,6 +9,7 @@
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelClaudeAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelCodexAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelGoogleAiAccountAuthResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelGrokAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CompleteClaudeAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CompleteGoogleAiAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.DeletedFeatureSwitches
