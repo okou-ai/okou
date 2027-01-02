@@ -1186,6 +1186,8 @@ internal class ChatComposerOwner(
                             )
                         }
                     }
+                // A failed move can deliver its IOException even after Clear draft cancelled us.
+                currentCoroutineContext().ensureActive()
                 val latestJournal = mutable.value.journal ?: return@launchAttachmentRead
                 val latestKey = selection.key
                 if (latestJournal.forkLocked(latestKey)) return@launchAttachmentRead
