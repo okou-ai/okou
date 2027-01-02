@@ -363,7 +363,6 @@ function AgentComputer({
   return (
     <>
       <GuideSection
-        step={1}
         title={t(($) => {
           return $.onboarding.developer.prompt.stepComputer;
         })}
@@ -419,7 +418,6 @@ function AgentComputer({
         </GuidePicker>
       </GuideSection>
       <GuideSection
-        step={2}
         title={t(
           ($) => {
             return $.onboarding.developer.prompt.stepCopy;

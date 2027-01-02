@@ -39,7 +39,7 @@ import {
   GuidePicker,
   GuideSection,
 } from "./developer-guide-parts.tsx";
-import { ClientMark, TaskScene } from "./developer-guide-visual.tsx";
+import { TaskScene } from "./developer-guide-visual.tsx";
 import { stepSurface } from "./onboarding-step-parts.tsx";
 
 const taskExamples = {
@@ -69,18 +69,17 @@ function PromptCard({
   readonly answer: string;
 }) {
   const { t } = useTranslation();
-  const { client: key } = useGet(developerGuide$);
   const client = useClientName();
   const copied = useGet(promptCopied$);
   const copy = useSet(markPromptCopied$);
   return (
     <div className={stepSurface({ className: "overflow-hidden" })}>
-      <div className="grid gap-4 p-4 sm:p-6">
+      <div className="grid gap-4 p-4 sm:p-5">
         {tasks}
         <p className="min-h-21 sm:min-h-14 text-base leading-7 text-pretty wrap-anywhere select-text">
           {prompt}
         </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-h-10 items-center gap-3">
           <CopyButton
             copyAction={async () => {
               await navigator.clipboard.writeText(prompt);
@@ -118,7 +117,7 @@ function PromptCard({
           />
           <p
             role="status"
-            className="min-w-0 text-sm leading-5 text-muted-foreground max-sm:min-h-5 max-sm:basis-full"
+            className="min-w-0 flex-1 text-sm leading-5 text-muted-foreground"
           >
             {copied &&
               t(
@@ -130,23 +129,16 @@ function PromptCard({
           </p>
         </div>
       </div>
-      <div className="flex gap-3 bg-muted p-4 sm:gap-4 sm:p-6">
-        <span className="grid size-8 shrink-0 place-items-center">
-          <ClientMark client={key} className="size-7" />
-        </span>
-        <div className="grid min-w-0 gap-1">
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t(
-              ($) => {
-                return $.onboarding.developer.prompt.reply;
-              },
-              { client },
-            )}
-          </p>
-          <p className="min-h-12 text-base leading-6 text-pretty wrap-anywhere">
-            {answer}
-          </p>
-        </div>
+      <div className="grid gap-0.5 bg-muted p-4 sm:px-5">
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t(
+            ($) => {
+              return $.onboarding.developer.prompt.reply;
+            },
+            { client },
+          )}
+        </p>
+        <p className="text-sm leading-5 text-pretty wrap-anywhere">{answer}</p>
       </div>
     </div>
   );
@@ -340,7 +332,6 @@ export function DeveloperAppStep() {
       ) : (
         <>
           <GuideSection
-            step={1}
             title={t(($) => {
               return $.onboarding.developer.prompt.stepApp;
             })}
@@ -355,7 +346,6 @@ export function DeveloperAppStep() {
             </GuidePicker>
           </GuideSection>
           <GuideSection
-            step={2}
             title={t(
               ($) => {
                 return $.onboarding.developer.prompt.stepCopy;

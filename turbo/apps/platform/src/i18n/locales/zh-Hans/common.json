@@ -4644,7 +4644,7 @@
         "title": "领取你的免费云电脑"
       },
       "computer": {
-        "add": "添加另一台电脑",
+        "add": "添加电脑",
         "choose": "你想控制哪台电脑？",
         "chooseHint": "选择一台电脑，在 Okou 中打开。",
         "connect": "连接另一台电脑",
@@ -4696,7 +4696,7 @@
         "computerTitle": "用 {{client}} 试一个任务",
         "hint": "这些示例只会读取信息。",
         "openOkou": "打开 Okou",
-        "paste": "准备好后，把提示词粘贴到 {{client}}。",
+        "paste": "现在粘贴到 {{client}}。",
         "reply": "{{client}} 的示例回复",
         "stepApp": "选择应用",
         "stepComputer": "选择电脑",

@@ -4705,7 +4705,7 @@
         "title": "Obtenez votre ordinateur cloud gratuit"
       },
       "computer": {
-        "add": "Ajouter un autre ordinateur",
+        "add": "Ajouter un ordinateur",
         "choose": "Quel ordinateur voulez-vous contrôler ?",
         "chooseHint": "Sélectionnez un ordinateur pour l’ouvrir dans Okou.",
         "connect": "Connectez un autre ordinateur",
@@ -4757,7 +4757,7 @@
         "computerTitle": "Essayez une tâche depuis {{client}}",
         "hint": "Ces exemples ne font que lire des informations.",
         "openOkou": "Ouvrir Okou",
-        "paste": "Collez le prompt dans {{client}} quand vous êtes prêt.",
+        "paste": "Collez-le dans {{client}}.",
         "reply": "Exemple de réponse de {{client}}",
         "stepApp": "Choisissez une application",
         "stepComputer": "Choisissez un ordinateur",

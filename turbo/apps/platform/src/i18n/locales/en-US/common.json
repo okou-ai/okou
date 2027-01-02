@@ -4663,7 +4663,7 @@
         "title": "Claim your free cloud computer"
       },
       "computer": {
-        "add": "Add another computer",
+        "add": "Add computer",
         "choose": "Which computer do you want to control?",
         "chooseHint": "Select a computer to open it in Okou.",
         "connect": "Connect another computer",
@@ -4715,7 +4715,7 @@
         "computerTitle": "Try a task from {{client}}",
         "hint": "These examples only read information.",
         "openOkou": "Open Okou",
-        "paste": "Paste the prompt into {{client}} when you’re ready.",
+        "paste": "Now paste it into {{client}}.",
         "reply": "Example reply from {{client}}",
         "stepApp": "Choose an app",
         "stepComputer": "Choose a computer",

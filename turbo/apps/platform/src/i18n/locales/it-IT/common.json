@@ -4705,7 +4705,7 @@
         "title": "Ottieni il tuo computer cloud gratuito"
       },
       "computer": {
-        "add": "Aggiungi un altro computer",
+        "add": "Aggiungi computer",
         "choose": "Quale computer vuoi controllare?",
         "chooseHint": "Seleziona un computer per aprirlo in Okou.",
         "connect": "Collega un altro computer",
@@ -4757,7 +4757,7 @@
         "computerTitle": "Prova un’attività da {{client}}",
         "hint": "Questi esempi leggono soltanto informazioni.",
         "openOkou": "Apri Okou",
-        "paste": "Incolla il prompt in {{client}} quando vuoi.",
+        "paste": "Ora incollalo in {{client}}.",
         "reply": "Risposta di esempio di {{client}}",
         "stepApp": "Scegli un’app",
         "stepComputer": "Scegli un computer",

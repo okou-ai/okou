@@ -234,9 +234,7 @@ test("a coding agent gets a prompt for the only online computer and survives a f
     findAction("button", "Open this device"),
   ).resolves.toBeDisabled();
   click(await findAction("button", "Copy prompt"));
-  await screen.findByText(
-    "Paste the prompt into Claude Code when you’re ready.",
-  );
+  await screen.findByText("Now paste it into Claude Code.");
   expect(clipboard.writes.at(-1)).toContain("Studio Mac");
   expect(location.search).not.toContain("Studio");
   await expect(findAction("button", "Open this device")).resolves.toBeEnabled();
@@ -272,7 +270,7 @@ test("choosing another computer swaps the prompt and asks for a new copy", async
   click(await findPick("Studio Mac"));
   await screen.findByText(/free on Studio Mac/);
   click(await findAction("button", "Copy prompt"));
-  await screen.findByText(/^Paste the prompt into/);
+  await screen.findByText(/^Now paste it into/);
   await expect(findAction("button", "Open this device")).resolves.toBeEnabled();
   click(await findPick("Build server"));
   await screen.findByText(/free on Build server/);
@@ -291,7 +289,7 @@ test("setup waits only after the command is copied, survives reload, and Back re
   await expect(
     findAction("button", "Open this device"),
   ).resolves.toBeDisabled();
-  click(await findAction("button", "Add another computer"));
+  click(await findAction("button", "Add computer"));
   await screen.findByRole("heading", { name: "Connect another computer" });
   click(await findAction("tab", "Linux"));
   await screen.findByText("curl -fsSL https://node.okou.ai | sh");
@@ -327,7 +325,7 @@ test("opening a computer finishes setup with that computer beside the chat", asy
     expect(bar).toHaveAttribute("aria-valuemax", "4");
   }
   await expect(
-    findAction("button", "Add another computer"),
+    findAction("button", "Add computer"),
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "Open this device"));
   await waitFor(() => {
@@ -367,7 +365,7 @@ test("a connected app shows its prompt below the apps", async () => {
   click(await findAction("tab", "Failed checks"));
   await screen.findByText(/most recent failed check/);
   click(await findAction("button", "Copy prompt"));
-  await screen.findByText(/Paste the prompt into Cursor/);
+  await screen.findByText(/Now paste it into Cursor/);
   click(await findAction("button", "Open Okou"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");

@@ -4705,7 +4705,7 @@
         "title": "Consigue tu ordenador en la nube gratis"
       },
       "computer": {
-        "add": "Añadir otro ordenador",
+        "add": "Añadir ordenador",
         "choose": "¿Qué ordenador quieres controlar?",
         "chooseHint": "Selecciona un ordenador para abrirlo en Okou.",
         "connect": "Conecta otro ordenador",
@@ -4757,7 +4757,7 @@
         "computerTitle": "Prueba una tarea desde {{client}}",
         "hint": "Estos ejemplos solo leen información.",
         "openOkou": "Abrir Okou",
-        "paste": "Pega el prompt en {{client}} cuando quieras.",
+        "paste": "Ahora pégalo en {{client}}.",
         "reply": "Respuesta de ejemplo de {{client}}",
         "stepApp": "Elige una app",
         "stepComputer": "Elige un ordenador",

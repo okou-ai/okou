@@ -240,31 +240,17 @@ export function GuideChoice({
   );
 }
 
-/** One of two things to do on a page, in order. */
+/** One of the things to do on a page, in order. */
 export function GuideSection({
-  step,
   title,
   children,
 }: {
-  readonly step: 1 | 2;
   readonly title: string;
   readonly children: ReactNode;
 }) {
-  const id = `guide-section-${step}`;
   return (
-    <section
-      aria-labelledby={id}
-      className={cn("grid grid-cols-1 gap-3", step > 1 && "mt-8")}
-    >
-      <h2
-        id={id}
-        className="flex items-center gap-2 text-base leading-6 font-medium"
-      >
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs">
-          {step}
-        </span>
-        {title}
-      </h2>
+    <section className="grid grid-cols-1 gap-3 not-first:mt-8">
+      <h2 className="text-base leading-6 font-medium">{title}</h2>
       {children}
     </section>
   );
@@ -313,7 +299,7 @@ export function GuidePick({
           "flex min-h-26 min-w-0 flex-col items-center justify-center gap-2 px-1 py-2 text-center focus-visible:ring-2 focus-visible:ring-ring",
           // Beside its icon a long word breaks, so narrow cards stay stacked.
           "sm:max-lg:min-h-18 sm:max-lg:flex-row sm:max-lg:justify-start sm:max-lg:gap-3 sm:max-lg:p-3 sm:max-lg:text-left",
-          "xl:min-h-18 xl:flex-row xl:justify-start xl:gap-3 xl:p-3 xl:text-left",
+          "xl:min-h-18 xl:flex-row xl:justify-start xl:gap-3 xl:px-4 xl:py-3 xl:text-left",
           add && "border-dashed shadow-none",
           disabled && "opacity-60",
         ),
@@ -342,7 +328,7 @@ export function GuidePick({
 /** Holds the prompt's place, so choosing does not move the page. */
 export function GuideAwaiting({ children }: { readonly children: ReactNode }) {
   return (
-    <p className="grid min-h-84 place-items-center rounded-surface bg-muted/60 p-6 text-center text-sm text-muted-foreground">
+    <p className="grid min-h-68 place-items-center rounded-surface bg-muted/60 p-6 text-center text-sm text-muted-foreground">
       {children}
     </p>
   );

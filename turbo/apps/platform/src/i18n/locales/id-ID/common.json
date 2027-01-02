@@ -4644,7 +4644,7 @@
         "title": "Dapatkan komputer cloud gratis"
       },
       "computer": {
-        "add": "Tambahkan komputer lain",
+        "add": "Tambahkan komputer",
         "choose": "Komputer mana yang ingin Anda kontrol?",
         "chooseHint": "Pilih komputer untuk dibuka di Okou.",
         "connect": "Hubungkan komputer lain",
@@ -4696,7 +4696,7 @@
         "computerTitle": "Coba tugas dari {{client}}",
         "hint": "Contoh ini hanya membaca informasi.",
         "openOkou": "Buka Okou",
-        "paste": "Tempelkan prompt ke {{client}} saat Anda siap.",
+        "paste": "Sekarang tempelkan ke {{client}}.",
         "reply": "Contoh jawaban dari {{client}}",
         "stepApp": "Pilih aplikasi",
         "stepComputer": "Pilih komputer",

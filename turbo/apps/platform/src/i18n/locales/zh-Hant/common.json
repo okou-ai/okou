@@ -4644,7 +4644,7 @@
         "title": "領取你的免費雲端電腦"
       },
       "computer": {
-        "add": "新增另一台電腦",
+        "add": "新增電腦",
         "choose": "你想控制哪台電腦？",
         "chooseHint": "選擇一台電腦，在 Okou 中開啟。",
         "connect": "連接另一台電腦",
@@ -4696,7 +4696,7 @@
         "computerTitle": "用 {{client}} 試一個任務",
         "hint": "這些範例只會讀取資訊。",
         "openOkou": "開啟 Okou",
-        "paste": "準備好後，將提示詞貼到 {{client}}。",
+        "paste": "現在貼到 {{client}}。",
         "reply": "{{client}} 的範例回覆",
         "stepApp": "選擇應用程式",
         "stepComputer": "選擇電腦",

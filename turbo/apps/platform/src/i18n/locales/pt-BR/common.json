@@ -4705,7 +4705,7 @@
         "title": "Garanta seu computador na nuvem grátis"
       },
       "computer": {
-        "add": "Adicionar outro computador",
+        "add": "Adicionar computador",
         "choose": "Qual computador você quer controlar?",
         "chooseHint": "Selecione um computador para abri-lo no Okou.",
         "connect": "Conecte outro computador",
@@ -4757,7 +4757,7 @@
         "computerTitle": "Teste uma tarefa pelo {{client}}",
         "hint": "Estes exemplos só leem informações.",
         "openOkou": "Abrir Okou",
-        "paste": "Cole o prompt no {{client}} quando quiser.",
+        "paste": "Agora cole no {{client}}.",
         "reply": "Exemplo de resposta do {{client}}",
         "stepApp": "Escolha um app",
         "stepComputer": "Escolha um computador",

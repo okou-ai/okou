@@ -4644,7 +4644,7 @@
         "title": "무료 클라우드 컴퓨터 받기"
       },
       "computer": {
-        "add": "다른 컴퓨터 추가",
+        "add": "컴퓨터 추가",
         "choose": "어떤 컴퓨터를 제어할까요?",
         "chooseHint": "Okou에서 열 컴퓨터를 선택하세요.",
         "connect": "다른 컴퓨터 연결",
@@ -4696,7 +4696,7 @@
         "computerTitle": "{{client}}에서 작업 해보기",
         "hint": "이 예시는 정보를 읽기만 합니다.",
         "openOkou": "Okou 열기",
-        "paste": "준비되면 프롬프트를 {{client}}에 붙여넣으세요.",
+        "paste": "이제 {{client}}에 붙여넣으세요.",
         "reply": "{{client}}의 답변 예시",
         "stepApp": "앱 선택",
         "stepComputer": "컴퓨터 선택",

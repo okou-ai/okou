@@ -4644,7 +4644,7 @@
         "title": "無料のクラウドパソコンを受け取る"
       },
       "computer": {
-        "add": "別のパソコンを追加",
+        "add": "パソコンを追加",
         "choose": "どのパソコンを操作しますか？",
         "chooseHint": "Okou で開くパソコンを選んでください。",
         "connect": "別のパソコンを接続",
@@ -4696,7 +4696,7 @@
         "computerTitle": "{{client}} からタスクを試す",
         "hint": "これらの例は情報を読み取るだけです。",
         "openOkou": "Okou を開く",
-        "paste": "準備ができたら、プロンプトを {{client}} に貼り付けてください。",
+        "paste": "{{client}} に貼り付けてください。",
         "reply": "{{client}} の返信例",
         "stepApp": "アプリを選ぶ",
         "stepComputer": "パソコンを選ぶ",
