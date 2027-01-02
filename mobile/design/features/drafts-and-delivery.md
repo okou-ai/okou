@@ -145,6 +145,8 @@ media, paste and drag and drop. Insert accompanying text once, immediately,
 without inserting a file's URI as text. Keep editing available while files are
 checked. Add eligible external files to the original draft in selection order.
 A wholly invalid selection leaves the draft and any file being replaced untouched.
+When the user chooses `Clear draft`, discard files still being checked for that
+draft. Keep later input and other drafts intact.
 
 While the camera opens, show progress in place of `+` without moving the
 composer. Keep the draft and selection, and block another picker or Send.

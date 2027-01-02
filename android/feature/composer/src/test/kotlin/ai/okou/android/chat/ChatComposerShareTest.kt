@@ -305,6 +305,42 @@ internal class ChatComposerReceiveContentMetadataTest : ChatComposerModelTestFix
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture() {
     @Test
+    fun clearingOnlyTheReceivingDraftDropsTheSlowClipAndQueuedShare() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            val uploads = mutableListOf<String>()
+            service.enableAttachments { uploads += it.filename }
+            val home = Target()
+            val composer = openIdle(create, home, text = "Caption")
+            advanceUntilIdle()
+            val item = ClipData.Item(store.registerAttachment("stale.txt"))
+            val incoming = partitionReceivedClipData(app.packageName, clip("text/plain", item))
+            gate.holdingNextRead(
+                start = {
+                    runStep {
+                        composer.addAttachmentSources(home.key, home.key, incoming.attachments)
+                    }
+                },
+            ) {
+                runStep { composer.receiveShare("Queued", emptyList()) }
+                composer.clearAttachments(existing)
+                assertFalse(composer.uiState.value.canSend(home))
+                runStep {
+                    composer.clearAttachments(home)
+                    composer.edit(home, "")
+                    composer.edit(home, "New draft")
+                }
+                assertTrue(composer.uiState.value.canSend(home))
+            }
+            composer.addAttachments(home.key, home.key, listOf(store.registerAttachment("new.txt")))
+            advanceUntilIdle()
+            assertEquals("New draft", composer.entry(home).text)
+            assertEquals(listOf("new.txt"), composer.attachments(home).map { it.filename })
+            assertEquals(listOf("new.txt"), uploads)
+        }
+    }
+
+    @Test
     fun slowClipKeepsItsDraftAndSelectionOrderThroughEditsAndANewerShare() {
         val gate = StorageGate()
         check(storageDispatcher = gate::wrap) { service, store, create ->

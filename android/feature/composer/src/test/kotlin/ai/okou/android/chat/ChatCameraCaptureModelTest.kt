@@ -43,6 +43,31 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun clearingWhileInspectingACaptureDiscardsTheTemporaryPhoto() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val composer = openIdle(create, home, text = "Caption")
+            advanceUntilIdle()
+            val file = createCaptureFile(store.cacheDir)
+            gate.holdingNextRead(
+                start = {
+                    runStep {
+                        assertTrue(composer.addCapturedPhoto(DraftInput(home.key), file, file.name))
+                    }
+                },
+            ) {
+                assertFalse(composer.uiState.value.canSend(home))
+                composer.clearAttachments(home)
+                assertTrue(composer.uiState.value.canSend(home))
+            }
+            advanceUntilIdle()
+            assertTrue(composer.attachments(home).isEmpty())
+            assertFalse(checkNotNull(file.parentFile).exists())
+        }
+    }
+
+    @Test
     fun zeroByteCapturedPhotoDeletesTempDirectoryAndLeavesDraftUnchanged() =
         assertInvalidPhotoIgnored(bytes = ByteArray(0))
 

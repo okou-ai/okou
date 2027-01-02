@@ -875,7 +875,7 @@ fun ChatComposerField(
         current.draft(target)?.feedbackBlocks.orEmpty().forEach {
             model.removeFeedback(target, it.id, focusedBlockId)
         }
-        current.attachments(target).forEach { model.removeAttachment(it.key, target.key) }
+        model.clearAttachments(target)
         controller.applyEdit(ComposerTextEdit(ComposerInlineContent(""), TextRange.Zero))
         voice?.input?.error = 0
     }
