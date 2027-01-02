@@ -172,67 +172,6 @@ internal class ConnectorDirectoryTest : ConnectorModelTestFixture() {
         }
 
     @Test
-    fun mixedResultsKeepLocalAndServerMatchesInTheirOwnGroups() =
-        withSingleThreadMainModel { fixture, model ->
-            fixture.addConnectedAcme()
-            fixture.setAccountName(acmeAccountId, "Google reports")
-            fun add(id: Int, slug: String, name: String) {
-                fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        "52000000-0000-4000-8000-00000000000$id",
-                        slug,
-                        name,
-                        prefixTemplates = listOf("https://google.example.com"),
-                    ),
-                )
-            }
-            add(1, "_billing", "Billing")
-            add(2, "_work", "atlas")
-            add(3, "_home", "Atlas")
-            fixture.addCustomConnector(
-                FixtureCustomConnector(
-                    "52000000-0000-4000-8000-000000000004",
-                    "_feishu",
-                    "Google Sync",
-                    authMode = "oauth",
-                    providerAdapter = "feishu",
-                ),
-            )
-            model.setOpen(true)
-            val ready = model.await {
-                it.browse.data != null &&
-                    it.customConnectors.data != null &&
-                    it.connected.confirmedAt != null
-            }
-            val all =
-                checkNotNull(ready.connectorCatalog(ConnectorDirectoryScope.All, null, "").sections)
-            assertEquals(
-                listOf("_acme", CONNECTOR_CALENDAR, "slack"),
-                all.connected.map { it.slug },
-            )
-            val unconnected = listOf("_work", "_home", "_billing")
-            assertEquals(unconnected, all.custom.map { it.slug })
-            assertEquals(listOf("gmail"), all.discover.map { it.slug })
-
-            val query = "Google"
-            val filter = checkNotNull(ConnectorBrowseFilter.of(query, null))
-            model.setFilter(filter)
-            val matched = model.await { it.matches?.entries?.data != null }
-            val results =
-                checkNotNull(
-                    matched.connectorCatalog(ConnectorDirectoryScope.All, filter, query).sections,
-                )
-            assertEquals(listOf("_acme", CONNECTOR_CALENDAR), results.connected.map { it.slug })
-            assertTrue(results.custom.isEmpty())
-            assertEquals(unconnected + "google-drive", results.discover.map { it.slug })
-            val custom =
-                checkNotNull(
-                    matched.connectorCatalog(ConnectorDirectoryScope.Custom, null, query).sections,
-                )
-            assertEquals(listOf("_acme") + unconnected, custom.discover.map { it.slug })
-        }
-
-    @Test
     fun openingAndRefreshingKeepsTheNewestAccountFirstEvenWhenAnotherIsDefault() =
         withSingleThreadMainModel { fixture, model ->
             fixture.selectDefaultAccount(CONNECTOR_CALENDAR_SECONDARY)

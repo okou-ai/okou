@@ -201,6 +201,60 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
 
 internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixture() {
     @Test
+    fun mixedResultsKeepLocalAndServerMatchesInTheirOwnGroups() {
+        fun service(id: Int, slug: String, name: String) =
+            FixtureCustomConnector(
+                "52000000-0000-4000-8000-00000000000$id",
+                slug,
+                name,
+                prefixTemplates = listOf("https://google.example.com"),
+            )
+
+        withCustomModel(
+            httpConnector(),
+            service(1, "_outbox", "Outbox"),
+            service(2, "_work", "ledger"),
+            service(3, "_home", "Ledger"),
+            FixtureCustomConnector(
+                "52000000-0000-4000-8000-000000000004",
+                "_feishu",
+                "Google Sync",
+                authMode = "oauth",
+                providerAdapter = "feishu",
+            ),
+            configure = { it.addHttpAccount(name = "Google reports") },
+        ) { _, model ->
+            val ready = model.await { it.browse.data != null && it.connected.confirmedAt != null }
+            val all =
+                checkNotNull(ready.connectorCatalog(ConnectorDirectoryScope.All, null, "").sections)
+            assertEquals(
+                listOf("_billing", CONNECTOR_CALENDAR, "slack"),
+                all.connected.map { it.slug },
+            )
+            val unconnected = listOf("_work", "_home", "_outbox")
+            assertEquals(unconnected, all.custom.map { it.slug })
+            assertEquals(listOf("gmail"), all.discover.map { it.slug })
+
+            val query = "Google"
+            val filter = checkNotNull(ConnectorBrowseFilter.of(query, null))
+            model.setFilter(filter)
+            val matched = model.await { it.matches?.entries?.data != null }
+            val results =
+                checkNotNull(
+                    matched.connectorCatalog(ConnectorDirectoryScope.All, filter, query).sections,
+                )
+            assertEquals(listOf("_billing", CONNECTOR_CALENDAR), results.connected.map { it.slug })
+            assertTrue(results.custom.isEmpty())
+            assertEquals(unconnected + "google-drive", results.discover.map { it.slug })
+            val custom =
+                checkNotNull(
+                    matched.connectorCatalog(ConnectorDirectoryScope.Custom, null, query).sections,
+                )
+            assertEquals(listOf("_billing") + unconnected, custom.discover.map { it.slug })
+        }
+    }
+
+    @Test
     fun customScopeTabEntryWithholdsExpiredCustomSnapshotWhileKeepingBrowse() {
         val clock = TestTimeSource()
         withCustomModel(httpConnector(), clock = clock) { _, model ->

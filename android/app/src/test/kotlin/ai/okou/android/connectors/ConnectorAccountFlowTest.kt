@@ -221,6 +221,29 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
 @Config(qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 internal class ConnectorSearchRecoveryTest : ActivityComposeFixture() {
     @Test
+    fun replacingAPendingQueryOpensTheServiceInTheNewResults() =
+        compose.withConnectorHub { fixture, model ->
+            compose.waitText("Google Calendar")
+            val first = LatchGate()
+            fixture.keywordDiscoveryRequested = first.started
+            fixture.keywordDiscoveryGate = first.release
+            releaseLatches(first.release) {
+                tag(SEARCH_TAG).performTextReplacement("Gmail")
+                compose.waitUntil(5_000) { first.started.count == 0L }
+
+                fixture.keywordDiscoveryGate = null
+                tag(SEARCH_TAG).performTextReplacement("Drive")
+                compose.waitText("Google Drive")
+                first.release.countDown()
+
+                tag(SEARCH_TAG).assertTextContains("Drive")
+                tag(GMAIL_TAG).assertDoesNotExist()
+                text("Google Drive").performClick()
+                waitIdle { model.uiState.value.slug == "google-drive" }
+            }
+        }
+
+    @Test
     fun failedDiscoveryOnlyKeepsAnEmptyResultAfterItWasConfirmed() =
         compose.withConnectorHub { fixture, model ->
             compose.waitText("Google Calendar")
