@@ -4938,3 +4938,193 @@ async fn tree_reuse_pipelining_fault_injection_preserves_commit_and_avoids_deadl
         assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), body0);
     }
 }
+
+#[tokio::test]
+async fn tree_reuse_prefetches_third_batch_and_isolates_later_basis_failure() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let t1 = UNIX_EPOCH + Duration::new(1_720_200_000, 111_000_000);
+    let t2 = UNIX_EPOCH + Duration::new(1_720_200_200, 222_000_000);
+    const SIZE: usize = 5 * 1024 * 1024;
+    let make_pattern = |seed: u8| -> Vec<u8> {
+        (0..SIZE)
+            .map(|i| seed.wrapping_add((i.wrapping_mul(31) ^ (i >> 7)) as u8))
+            .collect()
+    };
+
+    // 1. Four consecutive packed reuse batches (Reuse -> Reuse -> Reuse -> Reuse) in one
+    // window exercise PrefetchReuseSigs spawning, consumption, and slab recycling end-to-end.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let mut expected = Vec::new();
+        for i in 0..4u8 {
+            let name = format!("f{i}.bin");
+            let basis = make_pattern(10 + i);
+            let mut edited = basis.clone();
+            edited[0] ^= 0x5a;
+            edited[SIZE / 2] ^= 0xa5;
+            fs::write(dst.join(&name), &basis).unwrap();
+            fs::File::open(dst.join(&name))
+                .unwrap()
+                .set_modified(t1)
+                .unwrap();
+            fs::write(src.join(&name), &edited).unwrap();
+            fs::File::open(src.join(&name))
+                .unwrap()
+                .set_modified(t2)
+                .unwrap();
+            expected.push((name, edited));
+        }
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (sender, receiver) = duplex(64 * 1024);
+        let (sent, received) = tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(
+                Endpoint::Send(src.clone()).transfer(sender, None),
+                Endpoint::Receive(Box::new(dest)).transfer(receiver, None),
+            )
+        })
+        .await
+        .expect("4-batch consecutive reuse prefetch must not deadlock");
+        let (sent, received) = (sent.unwrap(), received.unwrap());
+        assert_eq!(sent.manifest_windows, 1);
+        assert_eq!(received.manifest_windows, 1);
+        assert_eq!(sent.batches, 4);
+        assert_eq!(received.batches, 4);
+        assert!(
+            sent.payload_bytes < 128 * 1024,
+            "expected small delta wire bytes across 4 x 5 MiB reuse batches, got {}",
+            sent.payload_bytes
+        );
+        for (name, bytes) in expected {
+            assert_eq!(fs::read(dst.join(&name)).unwrap(), bytes);
+            assert_eq!(
+                fs::metadata(dst.join(&name)).unwrap().modified().unwrap(),
+                t2
+            );
+        }
+    }
+
+    // 2. Three consecutive packed reuse batches where batch 2's basis disappears after prepare:
+    // PrefetchReuseSigs fails for batch 2 while batches 0 and 1 still commit and acknowledge.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let dst = tmp.path().join("dst");
+        fs::create_dir_all(&dst).unwrap();
+
+        let bases: Vec<Vec<u8>> = (0..3u8).map(|i| make_pattern(50 + i)).collect();
+        let edited: Vec<Vec<u8>> = bases
+            .iter()
+            .map(|b| {
+                let mut next = b.clone();
+                next[4096] ^= 0xff;
+                next
+            })
+            .collect();
+        for (i, basis) in bases.iter().enumerate() {
+            let path = dst.join(format!("f{i}.bin"));
+            fs::write(&path, basis).unwrap();
+            fs::File::open(&path).unwrap().set_modified(t1).unwrap();
+        }
+
+        let send_delta_batch = |raw_sig: Vec<u8>, source: &[u8]| -> Vec<u8> {
+            let sig = delta::Signature::decode_from(&mut raw_sig.as_slice()).unwrap();
+            let mut raw = Vec::new();
+            let mut scratch = delta::DeltaScratch::default();
+            delta::encode_packed(source, sig, None, &mut scratch, &mut raw).unwrap();
+            let mut wire = Vec::with_capacity(8 + raw.len());
+            wire.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+            wire.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+            wire.extend_from_slice(&raw);
+            wire
+        };
+
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (mut peer, io) = duplex(64 * 1024);
+        let edited_clone = edited.clone();
+        let dst_clone = dst.clone();
+        let mock_sender = async move {
+            let entries = vec![
+                json!({"directory":["",[0, 1_720_200_200, 0, 0o755]]}),
+                stamped_file("f0.bin", SIZE as u64, 1_720_200_200, 222_000_000),
+                stamped_file("f1.bin", SIZE as u64, 1_720_200_200, 222_000_000),
+                stamped_file("f2.bin", SIZE as u64, 1_720_200_200, 222_000_000),
+                json!("leave"),
+            ];
+            send_entries(&mut peer, &entries).await;
+            let req: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(req, json!({"copy":[],"compare":[],"reuse":[0,1,2]}));
+
+            // Remove batch 2's basis before batch 0 commits so PrefetchReuseSigs for batch 2
+            // fails during batch 0/1 pipelining while batches 0 and 1 must still succeed.
+            fs::remove_file(dst_clone.join("f2.bin")).unwrap();
+
+            let mut dec = None;
+            // Batch 0: read sig(0), send delta(0) + COMMIT_0.
+            let sig0 = delta::read_signature_frame(&mut peer, &mut dec)
+                .await
+                .unwrap();
+            peer.write_all(&send_delta_batch(sig0, &edited_clone[0]))
+                .await
+                .unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+
+            // Receive COMMITTED_0 and sig(1) in either order.
+            let sig1 = match delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+                .await
+                .unwrap()
+            {
+                delta::SignatureOrReceipt::Committed => {
+                    delta::read_signature_frame(&mut peer, &mut dec)
+                        .await
+                        .unwrap()
+                }
+                delta::SignatureOrReceipt::Signature(raw) => {
+                    assert_eq!(
+                        frame::read_json::<String>(&mut peer).await.unwrap(),
+                        stream::COMMITTED
+                    );
+                    raw
+                }
+                delta::SignatureOrReceipt::Failure(msg) => panic!("unexpected failure: {msg}"),
+            };
+
+            // Batch 1: send delta(1) + COMMIT_1.
+            peer.write_all(&send_delta_batch(sig1, &edited_clone[1]))
+                .await
+                .unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+
+            // Receiver must acknowledge batch 1 before reporting batch 2's prefetched failure.
+            let reply1 = delta::read_signature_frame_or_receipt(&mut peer, &mut dec)
+                .await
+                .unwrap();
+            assert!(
+                matches!(reply1, delta::SignatureOrReceipt::Committed),
+                "expected COMMITTED_1 before batch 2 failure"
+            );
+            let reply2 = delta::read_signature_frame(&mut peer, &mut dec).await;
+            assert!(
+                matches!(reply2, Err(TransferError::Rejected(ref msg)) if msg.contains("not_found")),
+                "expected not_found failure for batch 2 after COMMITTED_1, got {reply2:?}"
+            );
+        };
+
+        let (received, ()) = tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(
+                receive::tree(io, dest, None, PER_TRANSFER_DIRECTORIES),
+                mock_sender
+            )
+        })
+        .await
+        .expect("prefetched batch 2 basis failure must not hang");
+        assert!(received.is_err());
+        assert_eq!(fs::read(dst.join("f0.bin")).unwrap(), edited[0]);
+        assert_eq!(fs::read(dst.join("f1.bin")).unwrap(), edited[1]);
+    }
+}
