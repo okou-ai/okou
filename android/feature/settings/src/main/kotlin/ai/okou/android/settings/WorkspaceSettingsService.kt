@@ -95,14 +95,9 @@ import ai.okou.android.preferences.CanonicalMemberPreferencesService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
-import java.io.IOException
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.time.Instant
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 interface DefaultModelService {
@@ -207,23 +202,12 @@ class CanonicalWorkspaceSettingsService(
     override suspend fun updateDefaultModelPreference(
         onAttemptFailed: () -> Unit,
         prepare: () -> DefaultModelPreferenceUpdate?,
-    ): DefaultModelPreference {
-        val owner = currentCoroutineContext().minusKey(Job)
-        return transport
-            .write(api) { token ->
-                val update =
-                    withContext(owner) { prepare() }
-                        ?: throw CancellationException("Default model save retired")
-                try {
-                    updateDefaultModelPreference(token, update.toWire())
-                } catch (error: IOException) {
-                    // The transport can suspend for renewal and invoke this block again.
-                    withContext(owner) { onAttemptFailed() }
-                    throw error
-                }
+    ): DefaultModelPreference =
+        transport
+            .writeModelPreference(api, onAttemptFailed, prepare) { token, update ->
+                updateDefaultModelPreference(token, update.toWire())
             }
             .toDomain()
-    }
 
     override suspend fun emailSubscription(): EmailSubscription =
         transport.read(api) { emailSubscription(it) }.toDomain()

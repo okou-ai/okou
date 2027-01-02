@@ -65,7 +65,7 @@ class SettingsServiceTest {
             val tools = service.builtInTools
             assertEquals(setOf("web-search"), tools.disabledTools())
             assertTrue(tools.setEnabled("web-search", true))
-            assertEquals("gpt-image-2", tools.selectImageModel("gpt-image-2"))
+            assertEquals("gpt-image-2", tools.selectImageModel { "gpt-image-2" })
 
             val email = service.emailSubscription()
             assertTrue(email.subscribed)

@@ -219,7 +219,10 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
 
         override suspend fun imageModel() = currentImage
 
-        override suspend fun selectImageModel(id: String) = onSelectImage(id)
+        override suspend fun selectImageModel(
+            onAttemptFailed: () -> Unit,
+            prepare: () -> String?,
+        ) = onSelectImage(checkNotNull(prepare()))
 
         override suspend fun paidImageModelsAvailable() = paidModels
     }

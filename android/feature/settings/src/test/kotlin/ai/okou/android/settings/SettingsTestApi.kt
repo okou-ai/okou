@@ -7,15 +7,34 @@ import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.MockApiCommands
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.SettingsApiFixture
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.testApiTransport
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.*
 import org.junit.rules.TemporaryFolder
+
+internal class GatedModelTokens : WorkspaceTokenProvider {
+    val held = SuspendGate()
+    val holdLookup = AtomicBoolean(false)
+    @Volatile private var current = "fixture-token"
+
+    override suspend fun token(): String {
+        if (holdLookup.getAndSet(false)) held.hold()
+        return current
+    }
+
+    override suspend fun renew(rejectedToken: String): String {
+        held.hold()
+        current = "renewed-token"
+        return current
+    }
+}
 
 internal class SettingsTestApi(
     val identity: WorkspaceIdentity,
