@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.11...guest-contracts-v0.53.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+
 ## [0.52.11](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.10...guest-contracts-v0.52.11) (2027-01-01)
 
 ## [0.52.10](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.9...guest-contracts-v0.52.10) (2026-12-31)

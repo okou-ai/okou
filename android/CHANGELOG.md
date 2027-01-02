@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.252.0](https://github.com/okou-ai/okou/compare/android-v0.251.0...android-v0.252.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+
+
+### Bug Fixes
+
+* **android:** bind subscription sign-in actions to the displayed attempt ([#62222](https://github.com/okou-ai/okou/issues/62222)) ([077a019](https://github.com/okou-ai/okou/commit/077a019ef8a32f2065722409adcf7cbbe7ec95ae))
+* **android:** keep background chat refresh failures quiet with cached data ([#62124](https://github.com/okou-ai/okou/issues/62124)) ([c5c8ce6](https://github.com/okou-ai/okou/commit/c5c8ce6c3eabb87944b9bee63528030ef7ae7781))
+* **android:** keep usage retry budgets across foreground pauses ([#62223](https://github.com/okou-ai/okou/issues/62223)) ([ff0d950](https://github.com/okou-ai/okou/commit/ff0d950194c24eba98b615dc71e23eeb753e8fd0))
+* **android:** preserve default model catalog retries across pauses and invalidations ([#62230](https://github.com/okou-ai/okou/issues/62230)) ([b2a0c3c](https://github.com/okou-ai/okou/commit/b2a0c3c5500f4a92aca745f36880355a1d32bcaf))
+* **android:** preserve effective switch retries across chat and settings pauses ([#62234](https://github.com/okou-ai/okou/issues/62234)) ([4611f9b](https://github.com/okou-ai/okou/commit/4611f9b8f01664809e93cc3682d63b59be78cb80))
+* **android:** refresh matching approvals on member resolution events ([#62224](https://github.com/okou-ai/okou/issues/62224)) ([9545eae](https://github.com/okou-ai/okou/commit/9545eae04679a94561c3dafbdf6810c5f2d29b0d))
+
+
+### Refactoring
+
+* **android:** isolate artifact sync decisions and share signed archive downloads ([#62205](https://github.com/okou-ai/okou/issues/62205)) ([16fd522](https://github.com/okou-ai/okou/commit/16fd5221c0c8099c58f23606dde93eccb1aed6ff))
+* **android:** pass only paired sync decisions to the connector directory ([#62206](https://github.com/okou-ai/okou/issues/62206)) ([1ffab44](https://github.com/okou-ai/okou/commit/1ffab442f3da4343b48dfea25726f07b17fb2267))
+* **android:** pass only the owned device sync decision to saved computers ([#62204](https://github.com/okou-ai/okou/issues/62204)) ([3fcf9fb](https://github.com/okou-ai/okou/commit/3fcf9fb254d234a7748d51991d37cabeee63b865))
+* **android:** render inline reply media and galleries in artifacts ([#62207](https://github.com/okou-ai/okou/issues/62207)) ([044542c](https://github.com/okou-ai/okou/commit/044542c48589c40511f972aed818df1f07a73bc8))
+* **android:** share attachment and reply result presentation in core media ([#62203](https://github.com/okou-ai/okou/issues/62203)) ([f2e59be](https://github.com/okou-ai/okou/commit/f2e59be23cff66612c7a98f6f655b71754416a4d))
+* **android:** share reply artifact identity across cards, previews and return focus ([#62208](https://github.com/okou-ai/okou/issues/62208)) ([8c1ba72](https://github.com/okou-ai/okou/commit/8c1ba72427cddeac48a199f66bb3a47136032299))
+
 ## [0.251.0](https://github.com/okou-ai/okou/compare/android-v0.250.2...android-v0.251.0) (2027-01-02)
 
 

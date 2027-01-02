@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.74.0](https://github.com/okou-ai/okou/compare/desktop-v1.73.0...desktop-v1.74.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+
 ## [1.73.0](https://github.com/okou-ai/okou/compare/desktop-v1.72.9...desktop-v1.73.0) (2027-01-02)
 
 

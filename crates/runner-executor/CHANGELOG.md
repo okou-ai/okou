@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.18...runner-executor-v0.40.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+
 ## [0.39.18](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.17...runner-executor-v0.39.18) (2027-01-01)
 
 ## [0.39.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.16...runner-executor-v0.39.17) (2027-01-01)

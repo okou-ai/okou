@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.160.0](https://github.com/okou-ai/okou/compare/ios-v0.159.0...ios-v0.160.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+
+
+### Bug Fixes
+
+* **ui:** keep inline reference chips within line height across composer and user messages ([#62200](https://github.com/okou-ai/okou/issues/62200)) ([39406d5](https://github.com/okou-ai/okou/commit/39406d5d4b67596865666d54838cb8be8b3257c0))
+
 ## [0.159.0](https://github.com/okou-ai/okou/compare/ios-v0.158.1...ios-v0.159.0) (2027-01-02)
 
 

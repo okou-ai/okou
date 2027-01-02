@@ -18,6 +18,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [11.84.0](https://github.com/okou-ai/okou/compare/cli-v11.83.0...cli-v11.84.0) (2027-01-02)
+
+
+### Features
+
+* support personal grok subscriptions and models in the cli and mcp ([#62167](https://github.com/okou-ai/okou/issues/62167)) ([39a76fe](https://github.com/okou-ai/okou/commit/39a76fe52cc74825f07e8493fd61ecea3be5eba5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 4.8.0
+    * @okouai/core bumped to 8.1084.0
+    * @okouai/pi-agent-runtime bumped to 1.59.143
+
 ## [11.83.0](https://github.com/okou-ai/okou/compare/cli-v11.82.4...cli-v11.83.0) (2027-01-02)
 
 

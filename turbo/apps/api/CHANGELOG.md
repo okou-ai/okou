@@ -12,6 +12,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.9.0](https://github.com/okou-ai/okou/compare/api-v4.8.0...api-v4.9.0) (2027-01-02)
+
+
+### Features
+
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+* **runner:** pin grok build and bind direct cli requests to the run account ([#62171](https://github.com/okou-ai/okou/issues/62171)) ([43f31cc](https://github.com/okou-ai/okou/commit/43f31ccf6f15448259e292337cdb149b4d04037f))
+* support personal grok subscriptions and models in the cli and mcp ([#62167](https://github.com/okou-ai/okou/issues/62167)) ([39a76fe](https://github.com/okou-ai/okou/commit/39a76fe52cc74825f07e8493fd61ecea3be5eba5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.8.0
+    * @okouai/core bumped to 8.1084.0
+    * @okouai/db bumped to 3.68.0
+    * @okouai/pi-agent-runtime bumped to 1.59.143
+
 ## [4.8.0](https://github.com/okou-ai/okou/compare/api-v4.7.3...api-v4.8.0) (2027-01-02)
 
 

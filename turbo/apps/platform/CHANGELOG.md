@@ -15,6 +15,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.29.0](https://github.com/okou-ai/okou/compare/app-v1.28.0...app-v1.29.0) (2027-01-02)
+
+
+### Features
+
+* **app:** complete grok quota display in shared subscription views ([#62166](https://github.com/okou-ai/okou/issues/62166)) ([4f4dece](https://github.com/okou-ai/okou/commit/4f4dece2776bfd9a0ef0230433f13e1fcf4b3c32))
+* **app:** snap workspace divider to 50% and persist ratio widths ([#62201](https://github.com/okou-ai/okou/issues/62201)) ([2d007d2](https://github.com/okou-ai/okou/commit/2d007d2702061041504e010d7845d518ae120643))
+* expire old approvals and add mac desktop approval popup ([#62172](https://github.com/okou-ai/okou/issues/62172)) ([9576dd4](https://github.com/okou-ai/okou/commit/9576dd498acd79d00634582207daa0024def2ac3))
+
+
+### Bug Fixes
+
+* **app:** show tooltip on unconnected sidebar subscription ring ([#62252](https://github.com/okou-ai/okou/issues/62252)) ([f014bb7](https://github.com/okou-ai/okou/commit/f014bb78a2980543d2e048f1328ab6528af87de0))
+* **platform:** keep sidebar subscription usage slot mounted to prevent MCP shift ([#62221](https://github.com/okou-ai/okou/issues/62221)) ([a23fc25](https://github.com/okou-ai/okou/commit/a23fc25ffe6baaa7fa2a04fcdd1b9d04c66536e0))
+* **platform:** preserve artifact sidebar preview and share menu across refreshes ([#62248](https://github.com/okou-ai/okou/issues/62248)) ([c6c8e7e](https://github.com/okou-ai/okou/commit/c6c8e7e0dc050b808acf624788a03dcab1b213a7))
+* **platform:** recover expired artifact sync reads and prune retired android doc tasks ([#62202](https://github.com/okou-ai/okou/issues/62202)) ([d14bbb5](https://github.com/okou-ai/okou/commit/d14bbb567758ad77fe44d590b8cde51a2df34594))
+* **ui:** keep inline reference chips within line height across composer and user messages ([#62200](https://github.com/okou-ai/okou/issues/62200)) ([39406d5](https://github.com/okou-ai/okou/commit/39406d5d4b67596865666d54838cb8be8b3257c0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.8.0
+    * @okouai/core bumped to 8.1084.0
+    * @okouai/ui bumped to 1.44.1
+
 ## [1.28.0](https://github.com/okou-ai/okou/compare/app-v1.27.2...app-v1.28.0) (2027-01-02)
 
 
