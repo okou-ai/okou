@@ -139,12 +139,17 @@ describe("chat-owned Browser context", () => {
     const owner = await member();
     signIn(owner);
     const threadId = await noRunThread();
-    await accept(
+    const opened = await accept(
       browser().open({ headers, params: { threadId }, body: {} }),
       [200],
     );
     expect(provider.sessionRequests).toHaveLength(1);
-    return { provider, owner, threadId };
+    return {
+      provider,
+      owner,
+      threadId,
+      window: requireActiveWindow(opened.body.browser),
+    };
   }
 
   async function expectEveryThreadRequestMissing(threadId: string) {
@@ -927,6 +932,41 @@ describe("chat-owned Browser context", () => {
         }),
     ).toStrictEqual([LAST_PAGE_URL]);
   });
+
+  it.each([
+    ["withhold", 503, "BROWSER_USE_TIMEOUT"],
+    ["disconnect", 502, "BROWSER_USE_WINDOW_CREATION_UNCERTAIN"],
+  ] as const)(
+    "browser-open-004 preserves the sibling and avoids replaying window creation on %s",
+    async (reply, status, code) => {
+      const {
+        provider,
+        threadId: threadA,
+        window: windowA,
+      } = await ownerWithOpenedBrowser();
+      const threadB = await noRunThread();
+      const createdBefore = provider.native.created.length;
+      provider.native.createReply = reply;
+      const create = () => {
+        return accept(
+          browser().open({ headers, params: { threadId: threadB }, body: {} }),
+          [status],
+        );
+      };
+      const deadline =
+        reply === "withhold" ? requestDeadline(15_000) : undefined;
+      provider.native.beforeCreateReply = deadline?.expire;
+      const failed = await (deadline ? deadline.run(create) : create());
+      expect(failed.body.error.code).toBe(code);
+      expect(provider.native.created).toHaveLength(createdBefore + 1);
+
+      const sibling = await accept(
+        browser().get({ headers, params: { threadId: threadA } }),
+        [200],
+      );
+      expect(requireActiveWindow(sibling.body.browser)).toStrictEqual(windowA);
+    },
+  );
 
   it("browser-open-003 closes the losing candidate window when concurrent opens race on the same healthy chat", async () => {
     const provider = installProvider();

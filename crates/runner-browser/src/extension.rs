@@ -54,6 +54,7 @@ struct Observation {
 struct Readiness {
     target: String,
     session: Option<String>,
+    worker_version: Option<String>,
     lost: bool,
 }
 
@@ -63,6 +64,7 @@ struct State {
     observer: Option<Readiness>,
     worker: Option<String>,
     worker_target: Option<String>,
+    worker_lost: bool,
     sequence: Option<(String, u64)>,
     bootstrap: Vec<NativeEvent>,
     hello_failure: Option<ExtensionFailureReason>,
@@ -76,6 +78,7 @@ impl Default for State {
             observer: None,
             worker: None,
             worker_target: None,
+            worker_lost: false,
             sequence: None,
             bootstrap: Vec::new(),
             hello_failure: None,
@@ -310,6 +313,7 @@ impl ExtensionClient {
                     state.observer = Some(Readiness {
                         target: page.target_id().into(),
                         session: None,
+                        worker_version: None,
                         lost: false,
                     });
                 }
@@ -348,7 +352,7 @@ impl ExtensionClient {
                 self.set_stage(ExtensionStartupStage::WaitWorker);
                 let outcome = loop {
                     {
-                        let state = self.lock();
+                        let mut state = self.lock();
                         if state
                             .observer
                             .as_ref()
@@ -359,10 +363,17 @@ impl ExtensionClient {
                         if let Some(worker) = state.worker_target.as_ref() {
                             break WaitOutcome::Worker(worker.clone());
                         }
+                        // A running worker can disappear before triggerAction replies.
+                        // Share the single recovery with a failed worker attach.
+                        if wake_sent && state.worker_lost && !worker_recovered {
+                            worker_recovered = true;
+                            wake_sent = false;
+                        }
                         if !wake_sent {
                             if let Some(tab) =
                                 targets.iter().find(|target| target.target_type() == "tab")
                             {
+                                state.worker_lost = false;
                                 break WaitOutcome::NeedWake(tab.target_id().to_owned());
                             }
                             if state.observer.is_none() {
@@ -530,8 +541,13 @@ impl ExtensionClient {
             .browser
             .as_deref()
             .is_some_and(|id| channel == Some(id));
-        if state.worker.is_none()
-            && let Some(observer) = state.observer.as_mut()
+        if let State {
+            worker: None,
+            observer: Some(observer),
+            worker_target,
+            worker_lost,
+            ..
+        } = &mut *state
         {
             let detached = method == Some("Target.detachedFromTarget")
                 && observer
@@ -551,21 +567,35 @@ impl ExtensionClient {
                 && method == Some("ServiceWorker.workerVersionUpdated")
                 && let Some(versions) = params.get("versions").and_then(Value::as_array)
             {
-                let mut matched = false;
+                let mut lost = false;
                 let mut running = None;
                 for version in versions.iter().filter_map(Value::as_object) {
-                    if text_field(version, "scriptURL").is_some_and(|url| self.worker_url(url)) {
-                        matched = true;
-                        if text_field(version, "runningStatus") == Some("running")
-                            && let Some(target_id) =
-                                text_field(version, "targetId").filter(|id| !id.is_empty())
-                        {
-                            running = Some(target_id.to_owned());
-                        }
+                    if !text_field(version, "scriptURL").is_some_and(|url| self.worker_url(url)) {
+                        continue;
+                    }
+                    let target = text_field(version, "targetId").filter(|id| !id.is_empty());
+                    let version_id = text_field(version, "versionId");
+                    if text_field(version, "runningStatus") == Some("running")
+                        && let Some(id) = target
+                    {
+                        running = Some((id, version_id));
+                    } else if let Some(current) = worker_target.as_deref() {
+                        // Chrome can omit targetId once a version stops. A delayed
+                        // stop for a previous version must not retire its replacement.
+                        lost |= match target {
+                            Some(id) => id == current,
+                            None => {
+                                version_id.is_some()
+                                    && version_id == observer.worker_version.as_deref()
+                            }
+                        };
                     }
                 }
-                if matched {
-                    state.worker_target = running;
+                if running.is_some() || lost {
+                    *worker_lost = running.is_none();
+                    *worker_target = running.map(|(id, _)| id.to_owned());
+                    observer.worker_version =
+                        running.and_then(|(_, version)| version.map(str::to_owned));
                     self.changed.notify_one();
                 }
             }
@@ -598,6 +628,7 @@ impl ExtensionClient {
             } else {
                 // Before attaching to a worker, target turnover stays inside the
                 // bounded readiness phase so we can observe/wake a fresh worker.
+                state.worker_lost = true;
                 state.worker_target = None;
                 self.changed.notify_one();
                 None

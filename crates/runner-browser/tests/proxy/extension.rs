@@ -451,8 +451,8 @@ async fn worker_destruction_during_bootstrap_fails_immediately() {
     provider.join().await;
 }
 
-#[tokio::test]
-async fn running_worker_is_selected_even_when_redundant_stopped_version_follows_in_same_batch() {
+#[tokio::test(start_paused = true)]
+async fn stopped_updates_for_an_old_target_or_version_do_not_displace_the_running_worker() {
     let (provider, connector) = Harness::provider();
     provider
         .edit(|browser| {
@@ -476,15 +476,28 @@ async fn running_worker_is_selected_even_when_redundant_stopped_version_follows_
         );
         provider
             .edit(move |browser| {
+                let stale = json!({
+                    "scriptURL": script, "runningStatus": "stopped",
+                    "versionId": "2", "targetId": "OLD-WORKER"
+                });
                 browser.emit_session(
                     &observer,
                     "ServiceWorker.workerVersionUpdated",
                     json!({
                         "versions": [
-                            {"scriptURL": script, "runningStatus": "running", "targetId": "WORKER"},
-                            {"scriptURL": script, "runningStatus": "stopped", "targetId": "OLD-WORKER"}
+                            {"scriptURL": script, "runningStatus": "running",
+                             "versionId": "2", "targetId": "WORKER"},
+                            stale
                         ]
                     }),
+                );
+                browser.emit_session(
+                    &observer,
+                    "ServiceWorker.workerVersionUpdated",
+                    json!({"versions": [
+                        stale,
+                        {"scriptURL": script, "runningStatus": "stopped", "versionId": "1"}
+                    ]}),
                 );
             })
             .await;
@@ -611,6 +624,90 @@ async fn pre_attach_worker_turnover_recovers_once_via_wake_within_readiness_dead
         call.method == "Target.attachToTarget" && call.params["targetId"] == "WORKER-2"
     }));
     Harness { proxy, provider }.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn worker_lost_before_wake_reply_can_be_woken_again() {
+    for destroyed in [true, false] {
+        let (provider, connector) = Harness::provider();
+        provider.edit(|browser| browser.ready = false).await;
+        let mut wake = provider.hold("Extensions.triggerAction", None).await;
+        let startup = Harness::start(
+            &connector,
+            Arc::new(AllowAllPolicy),
+            ProxyLimits::default(),
+            CancellationToken::new(),
+        );
+        let turnover = async {
+            wake.observed().await;
+            provider
+                .edit(move |browser| {
+                    browser.set_worker_running(true);
+                    if destroyed {
+                        browser.remove("WORKER");
+                        browser.worker_id = "WORKER-2".into();
+                    } else {
+                        browser.set_worker_running(false);
+                    }
+                })
+                .await;
+            wake.receipt(&provider, json!({})).await;
+        };
+        let (proxy, ()) = tokio::join!(startup, turnover);
+        assert_eq!(
+            provider
+                .calls()
+                .await
+                .iter()
+                .filter(|call| call.method == "Extensions.triggerAction")
+                .count(),
+            2
+        );
+        Harness {
+            proxy: proxy.expect("the replacement worker must be usable"),
+            provider,
+        }
+        .finish()
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn wake_and_attachment_share_one_worker_recovery() {
+    let (provider, connector) = Harness::provider();
+    provider.edit(|browser| browser.ready = false).await;
+    let mut wake = provider.hold("Extensions.triggerAction", None).await;
+    let mut attach = provider.hold("Target.attachToTarget", Some("WORKER")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let turnover = async {
+        wake.observed().await;
+        provider
+            .edit(|browser| {
+                browser.set_worker_running(true);
+                browser.set_worker_running(false);
+            })
+            .await;
+        wake.receipt(&provider, json!({})).await;
+        attach.observed().await;
+        provider.edit(|browser| browser.remove("WORKER")).await;
+        attach.resume(&provider).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, turnover);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::AttachWorker,
+                reason: ExtensionFailureReason::CdpRequestFailed { code: Some(-32000) },
+            }
+        ))
+    ));
+    provider.join().await;
 }
 
 #[tokio::test]
