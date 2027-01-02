@@ -58,6 +58,7 @@ final class VoiceComposerState: Sendable {
     var discardGate: VoiceResponseGate?
     var packetOffsets: [Int] = []
     var samples: Int?
+    var fileReads: [String] = []
   }
   let value = Mutex(State())
 
@@ -88,10 +89,11 @@ final class VoiceComposerState: Sendable {
 
 final class VoiceComposerFixture: Sendable {
   static let voiceClipID = "73000000-0000-4000-8000-000000000002"
+  static let legacyClipID = "73000000-0000-4000-8000-000000000003"
   let state: VoiceComposerState
   let http: ChatHTTPFixture
-  init(clipRead: XCTestExpectation? = nil) {
-    let delivered = voiceClipReadCompletion(clipRead)
+  let commands: ChatCommands
+  init() {
     let state = VoiceComposerState()
     self.state = state
     let recording = Bundle(for: VoiceComposerFixture.self).url(
@@ -123,11 +125,11 @@ final class VoiceComposerFixture: Sendable {
           "size": .number(32044), "url": .string("/artifacts/voice.wav")
         ])
       case ("GET", "/api/web/file-url", _):
-        // The draft's voice chip resolves the uploaded clip to show its length.
         guard
-          matchesChatRequest(
-            request, method: "GET", path: "/api/web/file-url",
-            query: ["file_id": VoiceComposerFixture.voiceClipID]),
+          let id = [Self.voiceClipID, Self.legacyClipID].first(where: {
+            matchesChatRequest(
+              request, method: "GET", path: "/api/web/file-url", query: ["file_id": $0])
+          }),
           let recording
         else { throw URLError(.unsupportedURL) }
         var file: [String: MessageJSON] = [
@@ -135,13 +137,19 @@ final class VoiceComposerFixture: Sendable {
           "downloadUrl": .string(recording.absoluteString),
           "publicUrl": .null, "expiresAt": .string("2099-01-01T00:00:00Z")
         ]
-        if let samples = state.value.withLock({ $0.samples }) {
+        let samples = state.value.withLock {
+          $0.fileReads.append(id)
+          return $0.samples
+        }
+        if id == Self.voiceClipID, let samples {
           file["voiceDurationSeconds"] = .number(Decimal(samples) / 16_000)
         }
-        return try ChatHTTPResponse(didDeliver: delivered, json: file)
+        return try ChatHTTPResponse(json: file)
       default: throw URLError(.unsupportedURL)
       }
     }
+    let client = http.client
+    commands = ChatCommands(client: client, sync: ChatSync(client: client))
   }
 
   func storage(root: URL) -> ChatDraftStorage {
@@ -157,24 +165,11 @@ final class VoiceComposerFixture: Sendable {
   )
     -> ComposerDraftStore
   {
-    let client = http.client
-    return ComposerDraftStore(
-      target: target,
-      commands: ChatCommands(client: client, sync: ChatSync(client: client)),
+    ComposerDraftStore(
+      target: target, commands: commands,
       graph: makeTestWorkspaceGraph(),
       storage: storage(root: root),
       didFail: didFail, voiceCapture: capture)
-  }
-}
-
-/// A clip may appear more than once. Only its first completed file-URL response releases the case.
-func voiceClipReadCompletion(_ expectation: XCTestExpectation?) -> @Sendable () -> Void {
-  let pending = Mutex(expectation)
-  return {
-    pending.withLock { value in
-      value?.fulfill()
-      value = nil
-    }
   }
 }
 

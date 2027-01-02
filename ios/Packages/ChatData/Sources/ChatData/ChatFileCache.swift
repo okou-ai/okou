@@ -2,7 +2,7 @@ import ChatDomain
 import Foundation
 import Synchronization
 
-/// Disposable file bytes owned by one workspace, shared by uploads, cards and previews.
+/// Disposable file data owned by one workspace, shared by uploads, cards and previews.
 final class ChatFileCache: Sendable {
   private struct Entry {
     let file: ChatAttachmentFile
@@ -12,6 +12,7 @@ final class ChatFileCache: Sendable {
 
   private struct State {
     var entries: [ChatArtifact.Source: Entry] = [:]
+    var voiceDurations: [String: (seconds: TimeInterval, access: UInt64)] = [:]
     // One device upload may outlive its draft even when it exceeds the shared byte budget.
     var largeVideo: ChatAttachmentFile?
     var size = 0
@@ -22,6 +23,30 @@ final class ChatFileCache: Sendable {
   private let state = Mutex(State())
   private let maximumSize = 256 * 1024 * 1024
   private let maximumCount = 64
+  private let maximumVoiceDurations = 256
+
+  func voiceDuration(for id: String) -> TimeInterval? {
+    state.withLock { state in
+      guard let duration = state.voiceDurations[id] else { return nil }
+      state.clock &+= 1
+      state.voiceDurations[id]?.access = state.clock
+      return duration.seconds
+    }
+  }
+
+  func rememberVoiceDuration(_ seconds: TimeInterval, for id: String) {
+    guard seconds > 0, seconds < Double(Int32.max) else { return }
+    state.withLock { state in
+      guard !state.closed else { return }
+      state.clock &+= 1
+      state.voiceDurations[id] = (seconds, state.clock)
+      if state.voiceDurations.count > maximumVoiceDurations,
+        let oldest = state.voiceDurations.min(by: { $0.value.access < $1.value.access })
+      {
+        state.voiceDurations[oldest.key] = nil
+      }
+    }
+  }
 
   func file(for source: ChatArtifact.Source, uploadedOnly: Bool = false) -> ChatAttachmentFile? {
     state.withLock { state in
@@ -77,6 +102,7 @@ final class ChatFileCache: Sendable {
       state.closed = true
       state.largeVideo = nil
       state.entries.removeAll()
+      state.voiceDurations.removeAll()
       state.size = 0
     }
   }

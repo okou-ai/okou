@@ -159,16 +159,32 @@ final class VoiceDraftJourneyTests: XCTestCase {
 
   func testVoiceTimingUsesRecordedSamplesInsteadOfThePreviewAssetsDuration() async throws {
     let service = VoiceComposerFixture()
-    let session = try await mount(service)
+    defer { service.commands.closeFileCache() }
     let id = VoiceComposerFixture.voiceClipID
-    let playback = session.draft.voicePlayback
-    let original = await playback.duration([id])
-    XCTAssertGreaterThan(try XCTUnwrap(original), 0)
+    let legacy = VoiceComposerFixture.legacyClipID
+    let playback = VoiceClipPlayback(artifacts: service.commands.artifacts)
+    let original = await playback.duration([legacy])
+    XCTAssertEqual(try XCTUnwrap(original), 1, accuracy: 0.0001)
     service.state.value.withLock { $0.samples = 4_936_704 }
-    let duration = await playback.duration([id])
+    let mixed = await playback.duration([legacy, id])
+    XCTAssertEqual(try XCTUnwrap(mixed), 309.544, accuracy: 0.0001)
+
+    let transcript = VoiceClipPlayback(artifacts: service.commands.artifacts)
+    let duration = await transcript.duration([id])
     XCTAssertEqual(try XCTUnwrap(duration), 308.544, accuracy: 0.0001)
-    let combined = await playback.duration([id, id])
+    let combined = await transcript.duration([id, id])
     XCTAssertEqual(try XCTUnwrap(combined), 617.088, accuracy: 0.0001)
+    let player = VoiceClipControl(fileIDs: [legacy, id], style: .full, playback: nil, fontSize: 17)
+    player.playback = transcript
+    XCTAssertEqual(
+      player.accessibilityValue,
+      Duration.seconds(309).formatted(.units(allowed: [.minutes, .seconds], width: .wide)))
+    XCTAssertEqual(service.state.value.withLock { $0.fileReads }, [legacy, id])
+
+    let other = VoiceComposerFixture()
+    let otherPlayback = VoiceClipPlayback(artifacts: other.commands.artifacts)
+    player.playback = otherPlayback
+    XCTAssertNil(player.accessibilityValue)
   }
 
   func testDiscardAllowsAnotherRecordingWhileTheServerClearsStagedAudio() async throws {
@@ -199,8 +215,7 @@ final class VoiceDraftJourneyTests: XCTestCase {
   }
 
   func testPrivateVoiceMessageAppearsAsAPlayableClip() async throws {
-    let ready = expectation(description: "Player resolves the uploaded file")
-    let service = VoiceComposerFixture(clipRead: ready)
+    let service = VoiceComposerFixture()
     let staged = expectation(description: "The first five seconds upload during capture")
     service.state.value.withLock { $0.staged = staged }
     let session = try await mount(service)
@@ -211,7 +226,15 @@ final class VoiceDraftJourneyTests: XCTestCase {
     await session.voice.finish()
     XCTAssertEqual(service.state.value.withLock { $0.packetOffsets }, [0, 250])
     XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
-    await fulfillment(of: [ready], timeout: 4)
+    let ids = session.draft.document.voiceClipIDs
+    let transcript = VoiceClipPlayback(artifacts: service.commands.artifacts)
+    let player = VoiceClipControl(fileIDs: ids, style: .full, playback: transcript, fontSize: 17)
+    XCTAssertEqual(
+      player.accessibilityValue,
+      Duration.seconds(6).formatted(.units(allowed: [.minutes, .seconds], width: .wide)))
+    let duration = await transcript.duration(ids)
+    XCTAssertEqual(try XCTUnwrap(duration), 6, accuracy: 0.0001)
+    XCTAssertEqual(service.state.value.withLock { $0.fileReads }, [])
     session.draft.removeVoiceClips()
     XCTAssertFalse(session.draft.hasContent)
   }

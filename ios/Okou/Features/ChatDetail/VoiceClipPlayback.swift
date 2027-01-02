@@ -27,13 +27,29 @@ final class VoiceClipPlayback {
 
   func owns(_ control: VoiceClipControl) -> Bool { clip === control }
 
+  func rememberDuration(_ seconds: TimeInterval, for id: String) {
+    artifacts.rememberVoiceDuration(seconds, for: id)
+  }
+
+  func cachedDuration(_ ids: [String]) -> TimeInterval? {
+    var total: TimeInterval = 0
+    for id in ids {
+      guard let seconds = artifacts.cachedVoiceDuration(for: id) else { return nil }
+      total += seconds
+    }
+    return total
+  }
+
   func duration(_ ids: [String]) async -> TimeInterval? {
     var total: TimeInterval = 0
     for id in ids {
-      guard !Task.isCancelled, let source = try? await resolve(id),
-        let seconds = source.duration
-      else { return nil }
-      total += seconds
+      guard !Task.isCancelled else { return nil }
+      if let seconds = artifacts.cachedVoiceDuration(for: id) {
+        total += seconds
+      } else {
+        guard let seconds = try? await resolve(id).duration else { return nil }
+        total += seconds
+      }
     }
     return total
   }
@@ -135,9 +151,7 @@ final class VoiceClipPlayback {
       source: .file(id), filename: "Voice recording", contentType: "audio/*", size: nil)
     let resolved = try await artifacts.resolve(attachment)
     try Task.checkCancellation()
-    let recorded = resolved.voiceDurationSeconds.flatMap {
-      $0 > 0 && $0 < Double(Int32.max) ? $0 : nil
-    }
+    let recorded = artifacts.cachedVoiceDuration(for: id)
     // Remote Ogg duration estimates can change between renders and playback.
     // Only older uploads need the player to inspect the media for timing.
     let asset = AVURLAsset(
@@ -150,6 +164,8 @@ final class VoiceClipPlayback {
     guard let seconds = try? await asset.load(.duration).seconds,
       seconds.isFinite, seconds > 0, seconds < Double(Int32.max)
     else { return (asset, nil) }
+    try Task.checkCancellation()
+    rememberDuration(seconds, for: id)
     return (asset, seconds)
   }
 

@@ -83,6 +83,9 @@ public struct ChatArtifacts: Sendable {
     case .file(let id):
       let response: FileResponse = try await client.request(
         "/api/web/file-url", query: [URLQueryItem(name: "file_id", value: id)])
+      if let seconds = response.voiceDurationSeconds {
+        files.rememberVoiceDuration(seconds, for: id)
+      }
       return ChatArtifactResolution(
         artifact: artifact, contentURL: response.url, downloadURL: response.downloadUrl,
         previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt, fileID: id,
@@ -278,6 +281,15 @@ public struct ChatArtifacts: Sendable {
       }
     }
     throw APIClientError.invalidResponse
+  }
+
+  /// Timing is immutable for a clip. Playback still needs a fresh authorized URL.
+  public func cachedVoiceDuration(for id: String) -> TimeInterval? {
+    files.voiceDuration(for: id)
+  }
+
+  public func rememberVoiceDuration(_ seconds: TimeInterval, for id: String) {
+    files.rememberVoiceDuration(seconds, for: id)
   }
 
   /// Only bytes selected on this device may open without another remote authorization lookup.
