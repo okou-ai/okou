@@ -1163,7 +1163,7 @@ class ApprovalModelTest {
     }
 
     @Test
-    fun lateResumeCannotRestoreOptionsAfterAConflictReadback() = runTest {
+    fun approvalWaitsForResumeAndKeepsNewerOptionsAfterAConflictReadback() = runTest {
         val resume = RequestBarrier()
         val dispatcher =
             object : Dispatcher() {
@@ -1185,11 +1185,17 @@ class ApprovalModelTest {
             val card = model(transport) {}.mount()
             card.awaitView()
             card.selectDuration(card.current, "24h")
-            card.refresh()
-            resume.run {
+            card.pause()
+            card.resume()
+            val decision = resume.run {
                 resume.await()
-                assertFalse(card.decide(card.current, allow = true))
+                val grant = async { card.decide(card.current, allow = true) }
+                runCurrent()
+                assertTrue(card.current.busy)
+                assertEquals(2, server.requestCount)
+                grant
             }
+            assertFalse(decision.await())
             val state = card.current
             assertFalse(state.busy)
             assertEquals(ApprovalError.Changed, state.error)
@@ -1262,6 +1268,70 @@ class ApprovalModelTest {
 }
 
 class ApprovalVerificationTest {
+    private fun holdSecondRequest(refresh: SuspendGate): WorkspaceTokenProvider {
+        var requests = 0
+        return WorkspaceTokenProvider {
+            if (++requests == 2) refresh.hold()
+            "token"
+        }
+    }
+
+    @Test
+    fun startingVerificationKeepsAnEarlierPolicyRefresh() = runTest {
+        val refresh = SuspendGate()
+        withMockApiTransport(tokens = holdSecondRequest(refresh)) { server, transport ->
+            server.enqueueJson(view(), view(durations = """["7d"]"""))
+            val owner = model(transport) {}
+            val card = owner.mount()
+            card.selectDuration(card.awaitView(), "24h")
+            val prior = card.current
+            owner.onChatChanges(ChatChanges(remoteDevices = true))
+            refresh.started.await()
+            val decision = async { card.decide(prior, allow = true) }
+            completeOnExit(refresh.release) {
+                runCurrent()
+                assertTrue(card.current.busy)
+            }
+            assertFalse(decision.await())
+            assertEquals(ApprovalError.Changed, card.current.error)
+            assertEquals("7d", card.current.duration)
+            repeat(2) { server.requireRequest("GET", readPath) }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun cancellingVerificationUnlocksCopiesWhileThePolicyRefreshContinues() = runTest {
+        val refresh = SuspendGate()
+        val identity = SuspendGate()
+        withMockApiTransport(tokens = holdSecondRequest(refresh)) { server, transport ->
+            server.enqueueJson(view(), view(durations = """["7d"]"""))
+            val owner =
+                model(transport) {
+                    identity.hold()
+                    throw CancellationException("Dismissed")
+                }
+            val first = owner.mount()
+            val copy = owner.mount()
+            first.selectDuration(first.awaitView(), "24h")
+            val decision = launch { first.decide(first.current, allow = true) }
+            completeOnExit(refresh.release) {
+                completeOnExit(identity.release) {
+                    identity.started.await()
+                    owner.onChatChanges(ChatChanges(remoteDevices = true))
+                    refresh.started.await()
+                }
+                runCurrent()
+                assertTrue(decision.isCancelled)
+                assertTrue(copy.isCurrent(copy.current))
+                assertEquals("24h", copy.current.duration)
+            }
+            assertEquals("7d", first.state.first { it.error == ApprovalError.Changed }.duration)
+            repeat(2) { server.requireRequest("GET", readPath) }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test
     fun cancelledVerificationRestoresBothCopiesAndAllowsDenialWithoutAnotherCheck() = runTest {
         withMockApiTransport { server, transport ->
@@ -1410,20 +1480,32 @@ class ApprovalVerificationTest {
     @Test
     fun leavingTheChatRetiresVerificationEvenIfTheRowStaysMounted() = runTest {
         withMockApiTransport { server, transport ->
-            server.enqueueJson(view())
-            val verification = SuspendGate()
+            server.enqueueJson(view(), view(status = "approved"))
+            val original = SuspendGate()
+            val replacement = SuspendGate()
+            var verification = original
             val owner = model(transport) { verification.hold() }
             val card = owner.mount()
             card.selectDuration(card.awaitView(), "24h")
             val decision = async { card.decide(card.current, allow = true) }
-            completeOnExit(verification.release) {
-                verification.started.await()
-                owner.discardSelections()
+            completeOnExit(replacement.release) {
+                completeOnExit(original.release) {
+                    original.started.await()
+                    owner.discardSelections()
+                    assertFalse(card.current.busy)
+                    assertEquals("1h", card.current.duration)
+                    verification = replacement
+                    launch { assertTrue(card.decide(card.current, allow = true)) }
+                    replacement.started.await()
+                }
+                assertFalse(decision.await())
+                assertTrue(card.current.busy)
+                assertEquals(1, server.requestCount)
             }
-            assertFalse(decision.await())
-            assertFalse(card.current.busy)
-            assertEquals("1h", card.current.duration)
-            assertEquals(1, server.requestCount)
+            assertEquals(ChatActionViewStatus.APPROVED, card.state.first { !it.busy }.view?.status)
+            server.requireRequest("GET", readPath)
+            assertEquals("1h", server.requireRequest("POST", writePath).jsonBody().str("duration"))
+            assertEquals(2, server.requestCount)
         }
     }
 
@@ -1447,23 +1529,45 @@ class ApprovalVerificationTest {
             assertFalse(card.decide(reviewed, allow = true))
             repeat(4) { server.requireRequest("GET", readPath) }
             assertEquals(4, server.requestCount)
+
+            server.enqueueJson(view(), view(status = "approved"))
+            owner.onChatChanges(ChatChanges(resync = true))
+            assertTrue(card.decide(card.current, allow = true))
+            server.requireRequest("GET", readPath)
+            server.requireRequest("POST", writePath)
+            assertEquals(6, server.requestCount)
         }
     }
 
     @Test
-    fun sessionFailureDuringVerificationClearsTheReviewWithoutCheckingStatus() = runTest {
-        withMockApiTransport { server, transport ->
-            server.enqueueJson(view())
+    fun sessionFailureDuringVerificationRetiresAnOutstandingRefreshImmediately() = runTest {
+        val refresh = SuspendGate()
+        val identity = SuspendGate()
+        withMockApiTransport(tokens = holdSecondRequest(refresh)) { server, transport ->
+            server.enqueueJson(view(), view())
             val failures = mutableListOf<ApiFailure>()
-            val card =
+            val owner =
                 model(transport, onSessionFailure = { failures.add(it) }) {
-                        throw ApiFailure.Unauthenticated()
-                    }
-                    .mount()
-            assertFalse(card.decide(card.awaitView(), allow = true))
+                    identity.hold()
+                    throw ApiFailure.Unauthenticated()
+                }
+            val card = owner.mount()
+            val reviewed = card.awaitView()
+            val decision = async { card.decide(reviewed, allow = true) }
+            completeOnExit(refresh.release) {
+                completeOnExit(identity.release) {
+                    identity.started.await()
+                    owner.onChatChanges(ChatChanges(organization = true))
+                    refresh.started.await()
+                }
+                runCurrent()
+                assertNull(card.current.view)
+                assertFalse(card.current.canInteract)
+                assertTrue(failures.single() is ApiFailure.Unauthenticated)
+            }
+            assertFalse(decision.await())
+            joinFixtureJobs(coroutineContext.job.children.toList())
             assertNull(card.current.view)
-            assertFalse(card.current.canInteract)
-            assertTrue(failures.single() is ApiFailure.Unauthenticated)
             assertEquals(1, server.requestCount)
         }
     }

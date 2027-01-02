@@ -136,9 +136,10 @@ private constructor(
         Unconfirmed,
     }
 
-    private enum class Verification {
-        Active,
-        Failed,
+    private sealed interface Verification {
+        class Active : Verification
+
+        data object Failed : Verification
     }
 
     private class Facts(
@@ -151,7 +152,7 @@ private constructor(
         get() = facts?.response
 
     val view = snapshot.takeIf { read == Read.Ready || read == Read.RefreshFailed }
-    internal val verifying = verification == Verification.Active
+    internal val verifying = verification is Verification.Active
     internal val submitting = facts?.decision == Decision.Submitting
     val busy = verifying || submitting
     val canCheckStatus = read == Read.Failed && facts?.decision == Decision.Unconfirmed
@@ -191,7 +192,13 @@ private constructor(
     internal fun discardSelection() =
         if (submitting || (!verifying && selected == null)) this else ApprovalState(facts, read)
 
-    internal fun beginVerification() = ApprovalState(facts, read, selected, Verification.Active)
+    internal fun beginVerification() = ApprovalState(facts, read, selected, Verification.Active())
+
+    internal fun isVerifying(attempt: ApprovalState) =
+        verifying && verification === attempt.verification
+
+    internal fun hasReviewedFacts(attempt: ApprovalState) =
+        this === attempt || (read == Read.Ready && facts === attempt.facts)
 
     internal fun endVerification(failed: Boolean) =
         if (failed) ApprovalState(facts, Read.Ready, selected, Verification.Failed)
@@ -204,8 +211,9 @@ private constructor(
         if (next.status != ChatActionViewStatus.PENDING)
             return ApprovalState(Facts(next), Read.Ready)
 
-        // Only an unchanged review can carry an in-flight verification through a refresh.
-        if (verifying && next == pending) return this
+        // An identical recheck clears any read error without changing the reviewed facts.
+        if (verification != null && next == pending)
+            return ApprovalState(facts, Read.Ready, selected, verification)
 
         // A pending GET never confirms an earlier submission, even after a successful refresh.
         val decision =
@@ -220,7 +228,7 @@ private constructor(
             Facts(next, decision, changed),
             Read.Ready,
             selected?.takeIf { it in next.approveAction?.durations.orEmpty() },
-            if (verifying) Verification.Active else null,
+            verification.takeIf { verifying },
         )
     }
 
@@ -331,13 +339,13 @@ class ApprovalModel(
             if (!isCurrent(reviewed) || !reviewed.canApprove || (!allow && !reviewed.canDeny))
                 return false
 
-            reads[key]?.cancel()
             val submitting = reviewed.beginSubmission()
             return scope
                 .async(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         if (allow && pending.requiresVerification && !verify(key, reviewed))
                             return@async false
+                        reads[key]?.cancel()
                         publish(key, submitting)
                         submit(key, pending, allow, reviewed.duration)
                     } finally {
@@ -410,9 +418,9 @@ class ApprovalModel(
                 (status == ChatActionViewStatus.COMPLETED &&
                     request.actionType == "wallet.approval"))
 
-    private fun createRead(key: Key, owner: CoroutineScope = scope) =
+    private fun createRead(key: Key) =
         CoalescedRead(
-            scope = owner,
+            scope = scope,
             canRead = { canRead(key) },
             read = {
                 changesDuringLoad.remove(key)
@@ -429,32 +437,31 @@ class ApprovalModel(
         )
 
     private suspend fun verify(key: Key, reviewed: ApprovalState): Boolean {
-        val verifying = reviewed.beginVerification()
-        // A refresh started by a policy change or resume must finish before dispatch.
-        val (check, failure) =
-            coroutineScope {
-                val check = createRead(key, this)
-                reads[key] = check
-                publish(key, verifying)
-                val failure =
-                    try {
-                        service.verifyIdentity()
-                        null
-                    } catch (failure: Exception) {
-                        ensureActive()
-                        failure
-                    }
-                check to failure
+        val attempt = reviewed.beginVerification()
+        publish(key, attempt)
+        val failure =
+            try {
+                service.verifyIdentity()
+                null
+            } catch (failure: Exception) {
+                failure
             }
         currentCoroutineContext().ensureActive()
+        // Only a successful challenge needs to wait for overlapping policy checks.
+        if (failure == null && stateFor(key).isVerifying(attempt) && canRead(key))
+            reads[key]?.awaitIdle()
         val current = stateFor(key)
         val cancelled = failure is CancellationException
-        if (reads.remove(key, check) && current.verifying) {
+        if (current.isVerifying(attempt)) {
+            val unchanged = current.hasReviewedFacts(attempt)
             when {
-                failure == null && current === verifying && canRead(key) -> return true
-                failure != null && failure.isAuthorizationLostFailure() -> readFailed(key, failure)
+                failure == null && unchanged && canRead(key) -> return true
+                failure != null && failure.isAuthorizationLostFailure() -> {
+                    reads[key]?.cancel()
+                    readFailed(key, failure)
+                }
                 else -> {
-                    val failed = current === verifying && failure != null && !cancelled
+                    val failed = unchanged && failure != null && !cancelled
                     publish(key, current.endVerification(failed))
                 }
             }
