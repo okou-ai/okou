@@ -333,9 +333,9 @@ internal class ChatComposerDeferredAttachmentTest : ChatComposerModelTestFixture
                 assertTrue(composer.uiState.value.canSend(home))
             }
             composer.addAttachments(home.key, home.key, listOf(store.registerAttachment("new.txt")))
-            advanceUntilIdle()
-            assertEquals("New draft", composer.entry(home).text)
-            assertEquals(listOf("new.txt"), composer.attachments(home).map { it.filename })
+            val ready = composer.uiState.first { it.canSend(home) }
+            assertEquals("New draft", ready.entry(home).text)
+            assertEquals(listOf("new.txt"), ready.attachments(home).map { it.filename })
             assertEquals(listOf("new.txt"), uploads)
         }
     }
