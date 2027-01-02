@@ -136,11 +136,27 @@ class CaptureScenario {
                     ui {
                         val view = View(activity)
                         view.setBackgroundColor(Color.BLUE)
+                        view.setOnDragListener { _, event ->
+                            if (event.action == DragEvent.ACTION_DRAG_ENDED) {
+                                Log.i("IntakeMeasure", "Drag ended, handled=${event.result}")
+                            }
+                            true
+                        }
                         view.setOnTouchListener { v, e ->
                             if (e.action == MotionEvent.ACTION_DOWN) {
                                 val started =
-                                    v.startDragAndDrop(clip, View.DragShadowBuilder(v), null, 0)
+                                    v.startDragAndDrop(
+                                        ClipData(
+                                            "drop",
+                                            arrayOf("image/png"),
+                                            ClipData.Item(first.toString(), null, first),
+                                        ),
+                                        View.DragShadowBuilder(v),
+                                        null,
+                                        View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ,
+                                    )
                                 Log.i("IntakeMeasure", "Drag started: $started")
+                                check(started)
                             }
                             true
                         }
@@ -155,13 +171,14 @@ class CaptureScenario {
                 val origin = IntArray(2)
                 ui { checkNotNull(drag).getLocationOnScreen(origin) }
                 val bounds = editor(enabled = true).visibleBounds
+                Log.i("IntakeMeasure", "Drop in $bounds from ${origin.toList()}")
                 check(
                     device.swipe(
                         origin[0] + 36,
                         origin[1] + 36,
-                        bounds.centerX(),
-                        bounds.centerY(),
-                        90,
+                        bounds.right - bounds.width() / 5,
+                        bounds.top + bounds.height() / 3,
+                        45,
                     ),
                 )
             }
@@ -252,12 +269,15 @@ class CaptureScenario {
             try {
                 runDelivery("ime", "fast", true, 0)
                 runDelivery("ime", "fast", false, 0)
-                for (round in 1..2) {
-                    captureTrace(round) {
-                        for (kind in listOf("ime", "paste", "single", "multi", "drop")) {
-                            for (mode in listOf("fast", "slow", "fail")) {
-                                runDelivery(kind, mode, round == 1, round)
-                                runDelivery(kind, mode, round != 1, round)
+                val groups = listOf(listOf("ime", "paste", "single", "multi"), listOf("drop"))
+                for ((group, kinds) in groups.withIndex()) {
+                    for (round in 1..2) {
+                        captureTrace(2 * group + round) {
+                            for (kind in kinds) {
+                                for (mode in listOf("fast", "slow", "fail")) {
+                                    runDelivery(kind, mode, round == 1, round)
+                                    runDelivery(kind, mode, round != 1, round)
+                                }
                             }
                         }
                     }
