@@ -20,6 +20,7 @@ import { expect, test } from "vitest";
 import { readBuildTemplateCliVersions } from "../../../../scripts/subscription-usage-cli-capture.mjs";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import androidClientCompatibility from "../../../lib/android-client-compatibility.json";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -231,22 +232,86 @@ test("grok-device-auth-001 requires opt-in for add and keeps secrets out of the 
   );
 });
 
-test("installed model lists omit unpublished providers even with a linked account", async () => {
+test("mobile pickers follow the member catalog when additions close and the last account is removed", async () => {
+  const fixture = setup();
+  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
+  const list = async (client: string, version?: string) => {
+    const response = await accept(
+      v2.list({
+        headers,
+        extraHeaders: {
+          "X-Client-Type": client,
+          ...(version && { "X-Client-Version": version }),
+        },
+      }),
+      [200],
+    );
+    return response.body;
+  };
+  const android = () => {
+    return list("Android", androidClientCompatibility.minimumSupportedVersion);
+  };
+  const ios = () => {
+    return list("iOS", "0.159.0");
+  };
+  const before = await list("App");
+  expect(before.models).toMatchObject([{ id: "auto" }]);
+  await expect(android()).resolves.toStrictEqual(before);
+  await expect(ios()).resolves.toStrictEqual(before);
+
+  await fixture.toggle(true);
+  await fixture.connect("mobile");
+  const [account] = await fixture.list();
+  if (!account) {
+    throw new Error("Expected the connected Grok account");
+  }
+  const linked = await list("App");
+  expect(linked.providerClis?.grok?.name).toBe("Grok");
+  await fixture.toggle(false);
+  await accept(fixture.api.start(add), [404]);
+  await expect(android()).resolves.toStrictEqual(linked);
+  await expect(ios()).resolves.toStrictEqual(linked);
+  const previousIos = await list("iOS", "0.158.1");
+  expect(previousIos.models).toStrictEqual(before.models);
+
+  const bdd = createBddApi(context);
+  const actor = bdd.user(fixture.member);
+  bdd.authenticate(actor);
+  const { token } = await createRunsApi(context).createCliToken(actor);
+  const cli = await accept(
+    v2.list({ headers: { authorization: `Bearer ${token}` } }),
+    [200],
+  );
+  expect(cli.body).toStrictEqual(linked);
+  const mcp = createMcpWebApi(context);
+  const read = mcp.authorize(actor)({ scope: "user:org:read okou:chat:read" });
+  expect((await mcp.call(read, "list_models")).structuredContent).toMatchObject(
+    {
+      models: linked.models.map(({ id }) => {
+        return { model: id };
+      }),
+    },
+  );
+
+  await accept(
+    fixture.accounts.delete({ headers, params: { id: account.id } }),
+    [204],
+  );
+  await expect(fixture.list()).resolves.toStrictEqual([]);
+  await expect(android()).resolves.toStrictEqual(before);
+  await expect(ios()).resolves.toStrictEqual(before);
+});
+
+test("legacy model lists omit unpublished providers even with a linked account", async () => {
   const fixture = setup();
   await fixture.toggle(true);
   await fixture.connect("preview");
   const model = "grok-4.7";
-  const v2 = setupApp({ context, routes: modelsV2Routes })(modelsV2Contract);
   const catalog = setupApp({ context, routes: modelCatalogRoutes })(
     modelCatalogContract,
   );
   const runModels = setupApp({ context, routes: runModelsRoutes })(
     runModelsMainContract,
-  );
-  const models = (await accept(v2.list({ headers }), [200])).body;
-  expect(models.providerClis?.grok?.name).toBe("Grok");
-  expect(models.models).not.toContainEqual(
-    expect.objectContaining({ provider: "grok" }),
   );
   const legacy = (await accept(catalog.get({ headers }), [200])).body;
   expect(legacy.models).not.toContainEqual(expect.objectContaining({ model }));

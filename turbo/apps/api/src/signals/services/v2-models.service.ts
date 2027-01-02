@@ -4,7 +4,6 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { getModelRunOptions } from "@okouai/api-contracts/contracts/model-run-options";
 import {
-  publishedV2ModelProviderSchema,
   subscriptionTypeToV2ModelProvider,
   v2ModelTierSchema,
   type V2ModelItem,
@@ -139,11 +138,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
   const member$ = memberModelRouteContext(identity$);
 
   return command(
-    async (
-      { get, set },
-      fullProviderSet: boolean,
-      signal: AbortSignal,
-    ): Promise<V2ModelsResponse> => {
+    async ({ get, set }, signal: AbortSignal): Promise<V2ModelsResponse> => {
       const params = get(identity$);
       const catalog = await get(modelCatalog$);
       signal.throwIfAborted();
@@ -174,13 +169,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       };
 
       const eligible = member.subscriptions.filter((subscription) => {
-        return (
-          isRuntimeModelProviderType(subscription.type) &&
-          (fullProviderSet ||
-            publishedV2ModelProviderSchema.safeParse(
-              subscriptionTypeToV2ModelProvider(subscription.type),
-            ).success)
-        );
+        return isRuntimeModelProviderType(subscription.type);
       });
       if (eligible.length === 0) {
         return {
