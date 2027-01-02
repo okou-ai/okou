@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.OkouColorPalette as Palette
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.httpError
 import ai.okou.android.artifacts.ArtifactImageFiles
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
@@ -18,10 +19,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import org.junit.*
@@ -157,6 +162,49 @@ class BrowserSessionCardTest {
             }
         } finally {
             compose.runOnUiThread { job.cancel() }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun removingAPausedPreviewReleasesTheOverdueRetry() {
+        val clock = TestCoroutineScheduler()
+        val attempts = mutableListOf<Long>()
+        val service =
+            object : BrowserSessionService {
+                override suspend fun read(threadId: String): BrowserSessionSummary {
+                    attempts += clock.currentTime
+                    throw httpError(429, retryAfter = 9)
+                }
+            }
+        withFixtureScope(StandardTestDispatcher(clock)) { scope ->
+            val model = BrowserSessionModel(service, { throw it }, scope)
+            var mounted by mutableStateOf(true)
+            lateinit var owner: TestLifecycleOwner
+            compose.setContent {
+                owner = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    OkouTheme {
+                        if (mounted)
+                            BrowserSessionCard(defaultSessionUrl, BROWSER_TEST_THREAD, model)
+                    }
+                }
+            }
+            card().assertIsDisplayed()
+            compose.runOnIdle {
+                clock.runCurrent()
+                owner.currentState = Lifecycle.State.STARTED
+                clock.advanceTimeBy(11_000)
+                assertEquals(listOf(0L), attempts)
+                assertTrue(scope.coroutineContext.job.children.any())
+                mounted = false
+            }
+            card().assertDoesNotExist()
+            compose.runOnUiThread {
+                clock.runCurrent()
+                assertTrue(model.state.value.isEmpty())
+                assertTrue(scope.coroutineContext.job.children.none())
+            }
         }
     }
 

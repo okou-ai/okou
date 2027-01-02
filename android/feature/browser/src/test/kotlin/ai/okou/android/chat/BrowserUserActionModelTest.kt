@@ -124,10 +124,14 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     @Test
     fun pendingLinkCanBeReplacedOnlyAfterItsLastPresentationCloses() = modelTest { _, model, _ ->
         val updated = request.copy(callbackPrompt = "Resume with the updated prompt")
+        model.mount(request)
         model.activate(request)
         model.deactivate(request)
-        assertEquals(BrowserActionProblem.Unavailable, model.currentEntry(updated)?.problem)
+        model.unmount(request)
         model.deactivate(request)
+        assertEquals(BrowserActionProblem.Unavailable, model.currentEntry(updated)?.problem)
+        model.unmount(request)
+        model.mount(updated)
         model.activate(updated)
         val loaded = model.observe(updated).first { it != null && it.operation == null }
         assertTrue(checkNotNull(loaded).canStart)
@@ -379,6 +383,7 @@ abstract class BrowserUserActionModelFixture {
                 model = activeModel
                 ownerScope.launch { changes.collect(activeModel::onChatChanges) }
                 try {
+                    activeModel.mount(request)
                     activeModel.activate(request)
                     activeModel.settled { it.action != null }
                     test(api, activeModel, changes)

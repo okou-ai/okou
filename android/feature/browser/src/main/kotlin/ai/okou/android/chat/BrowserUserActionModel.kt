@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -129,13 +130,15 @@ class BrowserUserActionModel(
 ) {
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
     private val jobs = ConversationCardTracker<BrowserUserActionRequest>(scope)
+    private val resumed = VisibleConversationCards<BrowserUserActionRequest>()
+    private val pausedReceipts = ConversationCardTracker<BrowserUserActionRequest>(scope)
     private val reads = mutableMapOf<BrowserUserActionRequest, CoalescedRead<BrowserUserAction>>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
     private var retired = false
 
     fun onChatChanges(changes: ChatChanges) {
         if (retired || (!changes.resync && changes.browserUserActionThreads.isEmpty())) return
-        for (request in jobs.visibleKeys) {
+        for (request in resumed.keys) {
             if (changes.resync || request.threadId in changes.browserUserActionThreads) {
                 refresh(request)
             }
@@ -201,17 +204,40 @@ class BrowserUserActionModel(
         )
     }
 
+    internal fun mount(request: BrowserUserActionRequest) {
+        jobs.activate(request)
+    }
+
+    internal fun unmount(request: BrowserUserActionRequest) {
+        if (!jobs.deactivate(request)) return
+        reads[request]?.cancel()
+        prune(request)
+    }
+
     fun activate(request: BrowserUserActionRequest) {
-        if (jobs.activate(request)) refresh(request)
+        if (!resumed.enter(request)) return
+        pausedReceipts.cancel(request)
+        if (request in reads && currentEntry(request)?.isSettled == true) {
+            reads[request]?.cancel()
+            return
+        }
+        refresh(request)
     }
 
     fun deactivate(request: BrowserUserActionRequest) {
-        if (!jobs.deactivate(request)) return
-        reads[request]?.cancel(keepScheduledRetry = true)
-        if (current(request)?.operation == BrowserActionOperation.Reading) {
-            update(request) { it.copy(operation = null) }
+        resumed.leave(request)
+        if (request in resumed) return
+        val read = reads[request] ?: return
+        read.pause()
+        if (!read.running) return
+
+        // A parked retry cannot reach the dispatch-time receipt check until the card returns.
+        val eventId = current(request)?.followupEventId ?: return
+        val receipts = continuation.observeRecorded(request.threadId, eventId) ?: return
+        pausedReceipts.launchExclusive(request) {
+            receipts.first { it != null }
+            read.cancel()
         }
-        prune(request)
     }
 
     fun check(request: BrowserUserActionRequest) {
@@ -490,7 +516,7 @@ class BrowserUserActionModel(
     }
 
     private fun drainInvalidation(request: BrowserUserActionRequest) {
-        if (jobs.takePending(request) && jobs.isVisible(request)) refresh(request)
+        if (jobs.takePending(request) && request in resumed) refresh(request)
     }
 
     private fun run(
@@ -519,7 +545,7 @@ class BrowserUserActionModel(
     }
 
     private fun refresh(request: BrowserUserActionRequest) {
-        if (retired || !scope.isActive || !jobs.isVisible(request)) return
+        if (retired || !scope.isActive || request !in resumed) return
         val current = entries.value[request.token]
         if (current?.request != request) {
             if (current != null) {
@@ -555,7 +581,7 @@ class BrowserUserActionModel(
         CoalescedRead(
             scope = scope,
             canRead = {
-                !retired && jobs.isVisible(request) && current(request)?.isSettled == false
+                !retired && request in resumed && current(request)?.isSettled == false
             },
             read = {
                 // History can settle during backoff. In-flight responses still report session loss.
@@ -577,10 +603,11 @@ class BrowserUserActionModel(
             },
             isAccessDenied = Exception::isBrowserActionUnavailable,
             onFinish = {
+                pausedReceipts.cancel(request)
                 if (!retired) {
                     reads.remove(request)
-                    if (jobs.isVisible(request) && current(request) != null) {
-                        update(request) { it.copy(operation = null) }
+                    update(request) { it.copy(operation = null) }
+                    if (request in resumed) {
                         returnedFiles.remove(request.token)?.let { (key, uris) ->
                             pickFiles(request, key, uris)
                         }

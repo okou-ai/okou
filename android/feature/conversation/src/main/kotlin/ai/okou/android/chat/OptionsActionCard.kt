@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -270,6 +271,10 @@ internal fun OptionsPickerSheet(
 
 @Composable
 fun OptionsActionModel.activeCard(request: OptionsActionRequest): OptionsCardState {
+    DisposableEffect(this, request) {
+        mount(request)
+        onDispose { unmount(request) }
+    }
     LifecycleResumeEffect(this, request) {
         activate(request)
         onPauseOrDispose { deactivate(request) }

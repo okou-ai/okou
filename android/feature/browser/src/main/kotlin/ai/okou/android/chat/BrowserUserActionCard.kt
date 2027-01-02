@@ -12,6 +12,7 @@ import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -130,6 +131,10 @@ internal fun BrowserActionFacts(action: BrowserUserAction) {
 
 @Composable
 fun BrowserUserActionModel.activeEntry(request: BrowserUserActionRequest): BrowserActionEntry? {
+    DisposableEffect(this, request) {
+        mount(request)
+        onDispose { unmount(request) }
+    }
     LifecycleResumeEffect(this, request) {
         activate(request)
         onPauseOrDispose { deactivate(request) }

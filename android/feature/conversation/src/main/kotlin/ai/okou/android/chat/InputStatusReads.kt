@@ -62,8 +62,13 @@ internal class InputStatusReads<K : Any, T : Any>(
         }
     }
 
-    fun cancel(key: K, keepScheduledRetry: Boolean = false) {
-        reads[key]?.cancel(keepScheduledRetry = keepScheduledRetry && isEligible(key))
+    fun pause(key: K) {
+        val slot = reads[key] ?: return
+        if (isEligible(key)) slot.pause() else slot.cancel()
+    }
+
+    fun cancel(key: K) {
+        reads[key]?.cancel()
     }
 
     fun clear() {
