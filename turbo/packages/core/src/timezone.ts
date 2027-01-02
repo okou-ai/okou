@@ -18,6 +18,8 @@ export function getGmtOffset(iana: string): string {
 }
 
 const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/u;
+const EXPLICIT_ISO_DATE_TIME_RE =
+  /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:[zZ]|[+-]\d{2}:?\d{2})$/u;
 const LOCAL_DATE_TIME_RE =
   /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/u;
 const MINUTE_MS = 60_000;
@@ -226,15 +228,34 @@ export function parseScheduledAtTime(
     };
   }
   if (hasExplicitDateTimeOffset(value)) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return {
-        ok: false,
-        code: "invalid-at-time",
-        message: `Invalid atTime: ${input}`,
-      };
+    const match = EXPLICIT_ISO_DATE_TIME_RE.exec(value);
+    const date = match ? new Date(value) : null;
+    if (match && date && !Number.isNaN(date.getTime())) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const hour = Number(match[4]);
+      const minute = Number(match[5]);
+      const second = match[6] === undefined ? 0 : Number(match[6]);
+      const check = new Date(0);
+      check.setUTCFullYear(year, month - 1, day);
+      check.setUTCHours(hour, minute, second, 0);
+      if (
+        check.getUTCFullYear() === year &&
+        check.getUTCMonth() + 1 === month &&
+        check.getUTCDate() === day &&
+        check.getUTCHours() === hour &&
+        check.getUTCMinutes() === minute &&
+        check.getUTCSeconds() === second
+      ) {
+        return { ok: true, date, hasExplicitOffset: true };
+      }
     }
-    return { ok: true, date, hasExplicitOffset: true };
+    return {
+      ok: false,
+      code: "invalid-at-time",
+      message: `Invalid atTime: ${input}`,
+    };
   }
 
   const wallTime = parseLocalDateTime(value);
