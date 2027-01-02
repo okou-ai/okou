@@ -222,7 +222,9 @@ one, visible without a notice when background refreshes fail together.
   then check whether an empty Inbox needs Projects or the Unread filter
   needs unread status. Keep other requests and server waits intact.
   If personal chats are visible but project information is unavailable,
-  offer `Retry` to reload only Projects. In any filter, offer `Retry` if the app
+  offer `Retry` to reload only Projects. If another filter needs its own
+  first-load error, show the pending Projects action again when returning
+  to Chats. In any filter, offer `Retry` if the app
   cannot refresh unread status after a successful `Mark all as read`.
   Keep that offer across filter changes until dismissal, recovery or leaving
   the list. This `Retry` checks only unread status. If the check fails again,

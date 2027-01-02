@@ -341,13 +341,10 @@ internal fun ChatListUiState.missingFirstLoadResource(
         else -> null
     }
 
-private fun ProjectListUiState.clearFilterFailures() =
-    copy(refreshFailureOrder = null, organizationFailure = null)
-
 private fun ChatListUiState.clearRefreshFailures() =
     copy(
         markAllRead = markAllRead.takeIf { markingAllRead },
-        projectList = projectList.clearFilterFailures(),
+        projectList = projectList.copy(refreshFailureOrder = null, organizationFailure = null),
     )
 
 fun ChatListUiState.isUnread(threadId: String): Boolean {
@@ -777,9 +774,12 @@ class ChatListModel(
     fun selectFilter(value: ChatListFilter) {
         val state = mutable.value
         if (!current() || state.filter == value) return
-        // Mark all as read applies across filters for the lifetime of this list visit.
+        // Missing Projects and Mark all as read belong to the list visit, across filters.
         mutable.value =
-            state.copy(filter = value, projectList = state.projectList.clearFilterFailures())
+            state.copy(
+                filter = value,
+                projectList = state.projectList.copy(organizationFailure = null),
+            )
         if (
             value == ChatListFilter.Unread &&
                 (state.indicators == null ||

@@ -312,7 +312,7 @@ class ConversationSharingTest {
             sourceSeqId = sequence,
         )
 
-    private class ShareService : ConversationShareService {
+    internal class ShareService : ConversationShareService {
         val attempts = mutableListOf<CreateConversationShareRequest>()
         val reads = mutableListOf<String>()
         val updates = mutableListOf<UpdateConversationShareVisibilityRequest>()

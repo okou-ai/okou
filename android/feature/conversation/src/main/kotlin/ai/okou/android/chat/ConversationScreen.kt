@@ -593,11 +593,17 @@ fun ConversationRoute(
                             }
                         } ?: -1
                     }
-                // Keep cached rows readable while an absent target waits for catch-up.
+                // A new target can be in history before its row reaches the normal timeline.
+                // Share selection retains its own rows and restores its own scroll position.
                 val waitingForAnchor =
-                    (pendingFind != null && foundIndex < 0 ||
-                        restoredAnchor != null && restoredIndex < 0) &&
-                        state.phase == HistoryPhase.Loading
+                    when {
+                        pendingFind != null &&
+                            (shareVisit != null || restoringSharePosition || holdTimeline) -> true
+                        state.phase != HistoryPhase.Loading -> false
+                        else ->
+                            pendingFind != null && foundIndex < 0 ||
+                                restoredAnchor != null && restoredIndex < 0
+                    }
                 val canPosition =
                     restored != null &&
                         !positioned &&

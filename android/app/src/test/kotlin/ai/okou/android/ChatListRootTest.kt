@@ -186,6 +186,29 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun missingProjectsCanStillBeRetriedAfterUnreadShowsItsOwnLoadError() {
+        val fixture = chatApp.fixture
+        val projects = fixture.projects
+        fixture.projects = { httpStatusResponse(400) }
+        fixture.indicators = { httpStatusResponse(400) }
+        startList()
+        val failure = listFeedback(str(ChatListR.string.chat_metadata_unavailable))
+        awaitMatch(failure).assertIsDisplayed()
+
+        openFilter("Unread")
+        awaitLabel(str(ChatListR.string.chat_first_load_failed)).assertIsDisplayed()
+        node(failure).assertDoesNotExist()
+
+        openFilter("Chats")
+        awaitMatch(failure).assertIsDisplayed()
+        fixture.projects = projects
+        node(listFeedback("Retry")).performClick()
+        waitList { it.projectsPhase == ChatReadPhase.Ready }
+        text("Research").assertIsDisplayed()
+        node(failure).assertDoesNotExist()
+    }
+
+    @Test
     fun unreadFilterRetriesOnlyMissingIndicators() {
         val app = chatApp
         val fixture = app.fixture

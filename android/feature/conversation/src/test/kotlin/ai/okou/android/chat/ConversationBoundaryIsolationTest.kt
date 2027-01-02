@@ -202,12 +202,20 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
-    fun retryPositionsANotificationRunBeyondTheVisibleHistory() {
+    fun retryPositionsANotificationRunBeyondTheVisibleHistory() =
+        retryNotificationRun(duringShare = false)
+
+    @Test
+    fun aNotificationRunThatLoadsDuringShareSelectionJumpsAfterReturning() =
+        retryNotificationRun(duringShare = true)
+
+    private fun retryNotificationRun(duringShare: Boolean) {
         val earlier =
             testHistoryEvent(
                 eventId(1),
                 1,
-                payload = """{"content":"Earlier reply"}""",
+                type = "input.prompt",
+                payload = promptPayload("Earlier message"),
                 run = eventId(50),
             )
         val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
@@ -215,6 +223,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         val feedback = SnackbarHostState()
         val target = ConversationFindTarget(HISTORY_RUN, null, isRun = true)
         var position by mutableStateOf<ConversationLinkPosition?>(null)
+        var share by mutableStateOf<ConversationShareVisit?>(null)
         var unavailable = false
         compose.setOkouContent {
             ConversationRoute(
@@ -223,28 +232,57 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 EmptyConversationThreadState,
                 feedback = feedback,
                 linkPosition = position,
+                shareVisit = share,
                 onNotificationRunUnavailable = { unavailable = true },
             )
         }
         onIdle { model.open(testConfirmedChat()) }
-        awaitLabel("Earlier reply").assertIsDisplayed()
+        awaitLabel("Earlier message").assertIsDisplayed()
         onIdle {
             service.rowsRead = { _, _ -> throw httpError(400) }
             model.open(testConfirmedChat(), refreshIfSame = true)
             position = ConversationLinkPosition(destination = target)
         }
         awaitLabel(str(R.string.history_failed)).assertIsDisplayed()
-        text("Earlier reply").assertIsDisplayed()
+        text("Earlier message").assertIsDisplayed()
         assertFalse(target.positioned)
         assertFalse(unavailable)
 
         val reply = testHistoryEvent(eventId(2), 2, payload = """{"content":"Notified reply"}""")
+        val release = CompletableDeferred<Unit>()
         onIdle {
             service.rowsRead = { _, cursor ->
+                if (duringShare) release.await()
                 if (cursor.seqId == 1L) historyPage(reply) else emptyHistoryPage(cursor)
             }
         }
         text(str(UiR.string.recovery_retry)).performClick()
+        if (duringShare) {
+            val visit =
+                ConversationShareVisit(
+                    CHAT_PERSONAL,
+                    ConversationSharingTest.ShareService(),
+                    scope,
+                    history = { model.uiState.value.transcript },
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                    onCreated = {},
+                )
+            onIdle {
+                share = visit
+                visit.prepare()
+            }
+            waitIdle { visit.state.value.canChoose }
+            assertEquals(1, visit.state.value.rows.size)
+            onIdle { release.complete(Unit) }
+            waitIdle { model.uiState.value.phase == HistoryPhase.Ready }
+            text("Notified reply").assertDoesNotExist()
+            assertFalse(target.positioned)
+            onIdle {
+                visit.close()
+                share = null
+            }
+        }
         waitIdle { target.positioned }
         text("Notified reply").assertIsDisplayed()
         onIdle {

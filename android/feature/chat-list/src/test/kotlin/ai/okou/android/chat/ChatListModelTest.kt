@@ -835,14 +835,15 @@ internal class ChatListMarkAllReadConfirmationTest : ChatListTestFixture() {
             assertTrue(offer.order < projectError)
 
             advanceAndRun(1_000)
+            model.selectFilter(Filter.Archived)
+            assertEquals(projectError, model.state.projectList.refreshFailureOrder)
+            assertEquals(offer, model.state.markAllReadFeedback)
             runStep { model.retryFirstLoad(ChatListResource.Projects) }
             assertEquals(Phase.Ready, model.state.projectsPhase)
             assertNull(model.state.projectList.refreshFailureOrder)
             assertEquals(1, indicators)
             assertEquals(offer, model.state.markAllReadFeedback)
 
-            model.selectFilter(Filter.Archived)
-            assertEquals(offer, model.state.markAllReadFeedback)
             runStep { model.retryUnreadConfirmation(offer) }
             model.selectFilter(Filter.Unread)
             assertFalse(model.isUnread())
