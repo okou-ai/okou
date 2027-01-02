@@ -4,6 +4,7 @@ package ai.okou.android.chat
 internal class WorkspaceSearchProjection(
     private val keyword: String,
     type: WorkspaceSearchType,
+    val chatRead: SearchRead<ConfirmedChat>? = null,
     remote: WorkspaceSearchResults? = null,
     workflowResults: SearchRead<SearchWorkflowHit>? = null,
     connectorResults: SearchRead<SearchConnectorHit>? = null,
@@ -32,7 +33,8 @@ internal class WorkspaceSearchProjection(
         connectorResults.whilePreparingWorkspace(workspacePreparation).takeIf { grouped }
     val computerRead =
         computerResults.whilePreparingWorkspace(workspacePreparation).takeIf { grouped }
-    val reads = listOf(messageRead, workflowRead, artifactRead, connectorRead, computerRead)
+    val reads =
+        listOf(chatRead, messageRead, workflowRead, artifactRead, connectorRead, computerRead)
 
     val messageHits = messageRead.rowsOrEmpty()
     val workflows = workflowRead.rowsOrEmpty()
@@ -42,40 +44,24 @@ internal class WorkspaceSearchProjection(
     fun topMatches(): List<SearchItem> =
         if (grouped) topSearchMatches(keyword, workflows, connectors, computers) else emptyList()
 
-    fun titleMatches(
-        threadsByRecency: List<ConfirmedChat>,
-        untitled: String,
-    ): SearchChatMatches {
-        if (!showChats) return SearchChatMatches(emptyList())
-        val rows = mutableListOf<ConfirmedChat>()
-        var total = 0
-        for (chat in threadsByRecency) {
-            if (chat.hidden == true) continue
-            if (!chat.searchTitle(untitled).contains(keyword, ignoreCase = true)) continue
-            total++
-            if (!grouped || total <= GroupedSearchResultLimit) rows += chat
-        }
-        return SearchChatMatches(rows, total)
-    }
-
     fun groups(
         list: ChatListUiState,
-        chats: SearchChatMatches,
         messages: SearchMessageGroups,
         topMatches: List<SearchItem>,
     ): List<SearchItem> = buildList {
         addGroup(WorkspaceSearchType.All, topMatches, compact = false, item = { it })
         val chatsSettled =
             keyword.isNotEmpty() &&
+                chatRead.settled() != null &&
                 list.confirmedAt != null &&
                 list.listReadFailure == null &&
                 list.listPhase != ChatReadPhase.Loading
+        val chats = chatRead.rowsOrEmpty()
         addGroup(
             WorkspaceSearchType.Chats,
-            chats.rows,
+            chats,
             grouped,
-            more = chats.total > chats.rows.size,
-            count = if (chatsSettled) SearchCount(chats.total) else null,
+            count = if (chatsSettled) SearchCount(chats.size) else null,
             item = { SearchItem.Chat(it) },
         )
         addGroup(
@@ -110,7 +96,27 @@ internal class WorkspaceSearchProjection(
     }
 }
 
-internal data class SearchChatMatches(val rows: List<ConfirmedChat>, val total: Int = rows.size)
+internal inline fun matchingChatTitles(
+    threadsByRecency: List<ConfirmedChat>,
+    keyword: String,
+    untitled: String,
+    checkActive: () -> Unit = {},
+): List<ConfirmedChat> = threadsByRecency.filter {
+    checkActive()
+    it.hidden != true && it.searchTitle(untitled).contains(keyword, ignoreCase = true)
+}
+
+/** While rescanning the same query, only unchanged, still accessible titles are known matches. */
+internal fun retainedChatTitles(
+    previous: List<ConfirmedChat>,
+    current: List<ConfirmedChat>,
+): List<ConfirmedChat> {
+    if (previous.isEmpty()) return emptyList()
+    val matches = previous.associateBy { it.id }
+    return current.filter { chat ->
+        chat.hidden != true && matches[chat.id]?.let { it.title == chat.title } == true
+    }
+}
 
 internal data class SearchMessageGroups(
     val rows: List<SearchItem.Message>,
@@ -194,7 +200,7 @@ internal class SearchStatus(
     val showListRetry = needsChatList && !search.preparationFailed && list.listRetryProgressVisible
     private val waitingForMessages =
         search.messageRead.isPending || needsMessageChats && waitingForList
-    private val remotePending = search.reads.any { it.isPending }
+    private val pendingRead = search.reads.any { it.isPending }
     val reading = waitingForList || search.reads.any { it.isReading }
     private val chatRefreshFailed =
         needsChatList && (listFailed || search.preparationFailed && list.confirmedAt == null)
@@ -204,7 +210,7 @@ internal class SearchStatus(
             search.reads.any { it.hasFailure }
     val outcome =
         when {
-            waitingForList || remotePending -> SearchOutcome.Pending
+            waitingForList || pendingRead -> SearchOutcome.Pending
             failed -> if (groups.isEmpty()) SearchOutcome.Failed else SearchOutcome.Partial
             groups.isNotEmpty() -> SearchOutcome.Results
             else -> SearchOutcome.Empty
@@ -212,18 +218,20 @@ internal class SearchStatus(
     val canRetainEmpty =
         groups.isEmpty() &&
             outcome == SearchOutcome.Pending &&
+            !search.chatRead.isPending &&
             search.reads.none { it == SearchRead.AccessLost }
     val localChatFailure = chatRefreshFailed && search.showChats && !search.grouped
     val loadingRow =
         when {
             waitingForMessages -> SearchItem.Loading.Messages
-            remotePending -> SearchItem.Loading.Remote
+            pendingRead -> SearchItem.Loading.Search
             else -> SearchItem.Loading.Chats
         }
 
     fun waitingForResult(key: String): Boolean =
         when (searchResultType(key)) {
-            WorkspaceSearchType.Chats -> search.showChats && waitingForList
+            WorkspaceSearchType.Chats ->
+                search.showChats && (waitingForList || search.chatRead.isPending)
             WorkspaceSearchType.Messages -> waitingForMessages
             WorkspaceSearchType.Workflows -> search.workflowRead.isPending
             WorkspaceSearchType.Artifacts -> search.artifactRead.isPending
@@ -371,7 +379,7 @@ internal sealed interface SearchItem {
 
     enum class Loading : SearchItem {
         Messages,
-        Remote,
+        Search,
         Chats;
 
         override val key = "search_loading"

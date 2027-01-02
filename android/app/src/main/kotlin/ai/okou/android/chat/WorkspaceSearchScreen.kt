@@ -128,6 +128,10 @@ import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.time.TimeMark
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 private val searchMatchWeight = FontWeight.Bold
 
@@ -236,6 +240,7 @@ internal fun WorkspaceSearchScreen(
     onFocused: () -> Unit = {},
     onClose: () -> Unit = {},
     onOpen: (ConfirmedChat) -> Unit,
+    titleDispatcher: CoroutineDispatcher = Dispatchers.Default,
     resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
     remote: WorkspaceSearchResults? = null,
     workflowResults: SearchRead<SearchWorkflowHit>? = null,
@@ -428,6 +433,7 @@ internal fun WorkspaceSearchScreen(
                             resultList,
                             resultThreads,
                             search,
+                            titleDispatcher,
                             resultRemote,
                             workflowResults,
                             connectorResults,
@@ -488,11 +494,66 @@ private fun SearchTypes(
     )
 }
 
+// At 300 titles, edits took similar UI CPU to a 48-title inbox on API 35. Avoid an extra frame.
+private const val InlineTitleLimit = 300
+
+private class TitleSearch {
+    var lastMatches: List<ConfirmedChat> = emptyList()
+}
+
+@Composable
+private fun rememberSearchChats(
+    search: ChatSearchState,
+    threads: List<ConfirmedChat>,
+    recentlyOpened: List<String>,
+    untitled: String,
+    dispatcher: CoroutineDispatcher,
+): SearchRead<ConfirmedChat>? {
+    val keyword = search.keyword
+    val showChats = search.type.includes(WorkspaceSearchType.Chats)
+    if (keyword.isEmpty()) {
+        // Messages neither scans the list nor evicts the recents lookup.
+        val recents by
+            remember(threads, recentlyOpened) {
+                lazy { SearchRead.Ready(recentSearchChats(threads, recentlyOpened)) }
+            }
+        return if (showChats) recents else null
+    }
+    if (!showChats) return null
+
+    // All and Chats share one scan. A list refresh may reuse hits, a new query or owner may not.
+    val query = remember(search, keyword, untitled) { TitleSearch() }
+    val matches =
+        remember(query, threads) {
+            mutableStateOf(
+                if (threads.size <= InlineTitleLimit) matchingChatTitles(threads, keyword, untitled)
+                else null,
+            )
+        }
+    val ready = matches.value
+    if (ready != null) {
+        SideEffect { query.lastMatches = ready }
+        return SearchRead.Ready(ready)
+    }
+    LaunchedEffect(matches, dispatcher) {
+        matches.value =
+            withContext(dispatcher) {
+                matchingChatTitles(threads, keyword, untitled) { ensureActive() }
+            }
+    }
+    return remember(matches) {
+        val retained = retainedChatTitles(query.lastMatches, threads)
+        if (retained.isEmpty()) SearchRead.Loading
+        else SearchRead.Ready(retained, refresh = SearchRefresh.Reading)
+    }
+}
+
 @Composable
 private fun SearchResults(
     list: ChatListUiState,
     threadsByRecency: List<ConfirmedChat>,
     search: ChatSearchState,
+    titleDispatcher: CoroutineDispatcher,
     remote: WorkspaceSearchResults?,
     workflowResults: SearchRead<SearchWorkflowHit>?,
     connectorResults: SearchRead<SearchConnectorHit>?,
@@ -524,6 +585,14 @@ private fun SearchResults(
         WorkspaceSearchProjection(
             keyword = keyword,
             type = type,
+            chatRead =
+                rememberSearchChats(
+                    search,
+                    threadsByRecency,
+                    recentlyOpened,
+                    untitled,
+                    titleDispatcher,
+                ),
             remote = remote,
             workflowResults = workflowResults.takeIf { onOpenWorkflow != null },
             connectorResults = connectorResults.takeIf { onOpenConnector != null },
@@ -531,26 +600,6 @@ private fun SearchResults(
             artifactsAvailable = onOpenArtifact != null,
             workspacePreparation = workspacePreparation,
         )
-    val chats =
-        if (keyword.isEmpty()) {
-            // All and Chats share recents. Messages neither scans the list nor evicts the lookup.
-            val recents by
-                remember(threadsByRecency, recentlyOpened) {
-                    lazy { SearchChatMatches(recentSearchChats(threadsByRecency, recentlyOpened)) }
-                }
-            if (projection.showChats) recents else SearchChatMatches(emptyList())
-        } else {
-            // Keep title scans independent of message arrivals and directory refreshes.
-            remember(
-                threadsByRecency,
-                keyword,
-                untitled,
-                projection.showChats,
-                projection.grouped,
-            ) {
-                projection.titleMatches(threadsByRecency, untitled)
-            }
-        }
     val messageHits = projection.messageHits
     val messageScopeHits = (projection.currentRemote?.messages as? SearchRead.Ready)?.rows
     val resolvedMessageChats = remember(keyword, messageScopeHits) { ResolvedMessageChatIds() }
@@ -601,7 +650,6 @@ private fun SearchResults(
         remember(
             projection.grouped,
             keyword,
-            chats,
             messages,
             topMatches,
             list.confirmedAt,
@@ -609,7 +657,7 @@ private fun SearchResults(
             list.listPhase,
             projection.reads,
         ) {
-            projection.groups(list, chats, messages, topMatches)
+            projection.groups(list, messages, topMatches)
         }
     val status = SearchStatus(projection, list, missingMessageChats, unresolvedChats, groups)
     val showFailure = status.outcome == SearchOutcome.Failed
@@ -650,7 +698,7 @@ private fun SearchResults(
     val items = remember(groups, loading) { groups.withLoading(loading) }
     // While a refresh is too young to show, retain the empty state already presented for this
     // query and tab.
-    var hadConfirmedEmpty by remember(keyword, type) { mutableStateOf(false) }
+    var hadConfirmedEmpty by remember(search, keyword, type) { mutableStateOf(false) }
     val showEmpty =
         loading == null &&
             (status.outcome == SearchOutcome.Empty || status.canRetainEmpty && hadConfirmedEmpty)
@@ -808,7 +856,7 @@ private fun SearchResults(
                                 when (row) {
                                     SearchItem.Loading.Messages ->
                                         R.string.chat_search_messages_loading
-                                    SearchItem.Loading.Remote -> UiR.string.chat_search_loading
+                                    SearchItem.Loading.Search -> UiR.string.chat_search_loading
                                     SearchItem.Loading.Chats -> ChatListR.string.chat_loading
                                 },
                             ),

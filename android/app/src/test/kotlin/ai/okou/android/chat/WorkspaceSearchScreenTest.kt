@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
+import java.util.concurrent.Executor
 import kotlin.time.*
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -214,6 +217,147 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         assertTrue(text("Search messages").displayedBounds().top > art.bottom)
         assertTrue(art.top - viewport.top > 100.dp)
         assertDisplayedWithout("Find a message by any word in it.", "Search all types")
+    }
+}
+
+internal class WorkspaceTitleSearchTest : WorkspaceSearchScreenTestFixture() {
+    private val pending = ArrayDeque<Runnable>()
+    private val worker = Executor(pending::addLast).asCoroutineDispatcher()
+    private val inbox = List(1000) { confirmedChat("other-$it", "Other $it") }
+
+    private fun finishLatest() = onIdle { pending.removeLast().run() }
+
+    private fun drain() = onIdle {
+        while (pending.isNotEmpty()) pending.removeFirst().run()
+    }
+
+    @Test
+    fun onlyCurrentTitlesPublishAndRemoteResultsCanOpenFirst() {
+        val search = ChatSearchState("Launch")
+        val hit = messageHit("notes", 7, "Launch details")
+        val notes = confirmedChat("notes", "Notes")
+        var list by mutableStateOf(chatState(listOf(confirmedChat("old"), notes) + inbox))
+        var remote by mutableStateOf(remoteResults("Launch", ready()))
+        var opened: String? = null
+        compose.setOkouContent {
+            WorkspaceSearchScreen(
+                list,
+                search,
+                titleDispatcher = worker,
+                remote = remote,
+                onOpen = { opened = it.id },
+                onOpenMessage = { opened = it.threadId },
+            )
+        }
+        assertMissing("No results", "Launch plan")
+        onIdle { remote = remoteResults("Launch", ready(listOf(hit))) }
+        text("Notes").performClick()
+        onIdle {
+            assertEquals("notes", opened)
+            search.restoreQuery("Other")
+        }
+        assertMissing("Notes", "No results")
+        onIdle {
+            search.restoreQuery("Launch")
+            list = chatState(listOf(confirmedChat("current", "Launch today"), notes) + inbox)
+            remote = remoteResults("Other", ready(listOf(hit)))
+        }
+        finishLatest()
+        assertDisplayedWithout("Launch today", "Notes", "Launch plan", "Other 0")
+        drain()
+        onIdle { remote = remoteResults("Launch", ready(listOf(hit))) }
+        assertDisplayed("Launch today", "Notes")
+        text("Launch today").performClick()
+        onIdle { assertEquals("current", opened) }
+    }
+
+    @Test
+    fun composingKeepsAuthorizedMatchesAndRemovesWithdrawnRowsBeforeRefreshCompletes() {
+        val search = ChatSearchState("Launch")
+        val ime = TestImeController()
+        val hits = (1..3).map { confirmedChat("c$it", "Launch $it") }
+        var list by mutableStateOf(chatState(hits + inbox))
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+            }
+        }
+        finishLatest()
+        assertSearchCount("Chats", 3)
+        desc("View all Chats").performClick()
+        text("Launch 3").assertIsDisplayed()
+        val field = tag("chat_search_query")
+        field.performTouchInput { click() }
+        compose.waitUntil(5_000) { ime.connection != null }
+        ime.runConnection { setComposingText("bu", 1) }
+        onIdle {
+            list =
+                chatState(
+                    listOf(hits[1].copy(hidden = true), hits[2], confirmedChat("new", "Launchbu")) +
+                        inbox,
+                )
+        }
+        assertDisplayedWithout("Launch 3", "Launch 1", "Launch 2", "No results")
+        node(hasText("Launchbu") and inResults).assertDoesNotExist()
+        assertSearchCount("Chats", null)
+        finishLatest()
+        assertSearchCount("Chats", 1)
+        field.assertIsFocused().assertTextContains("Launchbu")
+        ime.runConnection { commitText("bu", 1) }
+        finishLatest()
+        node(hasText("Launchbu") and inResults).assertIsDisplayed()
+        text("Launch 3").assertDoesNotExist()
+        field.assertIsFocused()
+        onIdle { assertEquals(8, search.input.selection.start) }
+    }
+
+    @Test
+    fun returningToChatsWaitsForTheSavedRowBeforeRestoringItsOffset() {
+        val search =
+            ChatSearchState(
+                "Other",
+                type = WorkspaceSearchType.Chats,
+                anchor = SearchResultAnchor("other-75", offset = 12, index = 40),
+            )
+        compose.setOkouContent {
+            WorkspaceSearchScreen(chatState(inbox), search, titleDispatcher = worker, onOpen = {})
+        }
+        assertMissing("No results", "Other 75")
+        finishLatest()
+        text("Other 75").assertIsDisplayed()
+        onIdle {
+            val first = search.position.layoutInfo.visibleItemsInfo.first()
+            assertEquals("other-75", first.key)
+            assertEquals(12, search.position.firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test
+    fun clearExitAndSameKeywordInAnotherWorkspaceRetireOutstandingScans() {
+        var search by mutableStateOf(ChatSearchState("Launch"))
+        var list by mutableStateOf(chatState(inbox + confirmedChat("first", "Launch here")))
+        var visible by mutableStateOf(true)
+        compose.setOkouContent {
+            if (visible) WorkspaceSearchScreen(list, search, titleDispatcher = worker, onOpen = {})
+        }
+        onIdle { search.clearQuery() }
+        assertDisplayedWithout("Recent chats", "Launch here")
+        onIdle { search.restoreQuery("Launch") }
+        onIdle { visible = false }
+        onIdle {
+            visible = true
+            search = ChatSearchState("Launch")
+            list = chatState(inbox + confirmedChat("next", "Launch there"))
+        }
+        finishLatest()
+        assertDisplayedWithout("Launch there", "Launch here")
+        onIdle {
+            search = ChatSearchState("Launch")
+            list = chatState(inbox)
+        }
+        assertMissing("Launch there", "No results")
+        drain()
+        assertDisplayedWithout("No results", "Launch there", "Launch here")
     }
 }
 
