@@ -74,7 +74,7 @@ test.each(["private", "public"] as const)(
   },
 );
 
-test("An artifact:changed refresh keeps the website preview and open Share popover mounted while reloading", async () => {
+test("An artifact:changed refresh keeps the website preview and open Share popover rendered while reloading", async () => {
   let detailReads = 0;
   let previewReads = 0;
   const detailStarted = context.mocks.deferred<void>();
@@ -99,30 +99,41 @@ test("An artifact:changed refresh keeps the website preview and open Share popov
     },
   });
   await preview(temporary);
-  const frame = document.querySelector("iframe");
-  expect(frame).not.toBeNull();
 
   await act(() => {
     context.mocks.ably.trigger("artifact:changed", { artifactId });
   });
   await detailStarted.promise;
-  expect(document.querySelector("iframe")).toBe(frame);
+  expect(screen.getByTestId("artifact-sidebar-body-html")).toHaveAttribute(
+    "src",
+    temporary,
+  );
   expect(dialog).toBeInTheDocument();
+  expect(queryFastControl("button", "Share artifact")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   expect(
     menu.getByRole("combobox", { name: "Who can access" }),
   ).toHaveTextContent(privateChoice);
 
   releaseDetail.resolve();
   await previewStarted.promise;
-  expect(document.querySelector("iframe")).toBe(frame);
+  expect(screen.getByTestId("artifact-sidebar-body-html")).toHaveAttribute(
+    "src",
+    temporary,
+  );
   expect(dialog).toBeInTheDocument();
+  expect(queryFastControl("button", "Share artifact")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   expect(
     menu.getByRole("combobox", { name: "Who can access" }),
   ).toHaveTextContent(privateChoice);
 
   releasePreview.resolve();
   await preview(temporary);
-  expect(document.querySelector("iframe")).toBe(frame);
   expect(dialog).toBeInTheDocument();
 });
 

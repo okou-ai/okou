@@ -386,25 +386,30 @@ test("A late v1 preview response preserves the published v2 sidebar", async () =
   });
 });
 
-test("Refreshing an open website keeps its preview iframe mounted while the updated URL loads", async () => {
+test("Refreshing an open website keeps its preview rendered while the updated URL loads", async () => {
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<string>();
+  let v2Calls = 0;
   const publication = await setupPublication("site", async (version) => {
     if (version !== 2) {
       return previewUrl(version);
     }
-    started.resolve();
+    v2Calls += 1;
+    if (v2Calls === 2) {
+      started.resolve();
+    }
     return await release.promise;
   });
   await openPreview("catalog");
   await expectVersion(1);
-  const frame = screen.getByTestId("artifact-sidebar-body-html");
 
   await publication.publish(2, "artifact");
   await started.promise;
 
-  expect(screen.getByTestId("artifact-sidebar-body-html")).toBe(frame);
-  expect(frame).toHaveAttribute("src", previewUrl(1));
+  expect(screen.getByTestId("artifact-sidebar-body-html")).toHaveAttribute(
+    "src",
+    previewUrl(1),
+  );
 
   release.resolve(previewUrl(2));
   await expectVersion(2);

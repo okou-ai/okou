@@ -188,7 +188,17 @@ function readerUrl(detail: CatalogArtifactDetail | undefined, url: string) {
     : url;
 }
 
-function ArtifactSidebarSelection({
+type ArtifactSidebarBodyProps = Omit<
+  ArtifactSidebarContentProps,
+  "fullscreenState" | "imageThumbnails"
+> & {
+  readonly fullscreen: boolean;
+  readonly toggleFullscreen: () => void;
+  readonly resource: ReturnType<typeof useLoadable<string | null>>;
+  readonly share: ReturnType<typeof useLoadable<string | null>>;
+};
+
+function ArtifactSidebarBody({
   catalogDetail,
   artifactKind,
   artifactRef,
@@ -205,23 +215,9 @@ function ArtifactSidebarSelection({
   syncTarget: providedSyncTarget,
   text$,
   threadId,
-}: Omit<
-  ArtifactSidebarContentProps,
-  "fullscreenState" | "imageThumbnails"
-> & {
-  readonly fullscreen: boolean;
-  readonly toggleFullscreen: () => void;
-}) {
-  // Keep resolved URLs across in-place refreshes of the same artifact.
-  // Keying this subtree by selection identity resets them on a new selection
-  // so a new document is never paired with a previous document's resolved URLs.
-  const resource = useLastLoadable(
-    artifactRef.kind === "image"
-      ? artifactRef.imageUrl$
-      : artifactRef.resourceUrl$,
-  );
-
-  const share = useLastLoadable(artifactRef.shareUrl$);
+  resource,
+  share,
+}: ArtifactSidebarBodyProps) {
   const shareUrl = share.state === "hasData" ? share.data : undefined;
   const { url, kind } = artifactRef;
   const file = item?.file;
@@ -309,6 +305,38 @@ function ArtifactSidebarSelection({
   );
 }
 
+type ArtifactSidebarSelectionProps = Omit<
+  ArtifactSidebarBodyProps,
+  "resource" | "share"
+>;
+
+function ArtifactSidebarSelection(props: ArtifactSidebarSelectionProps) {
+  // Keep resolved URLs across in-place refreshes of the same artifact.
+  // Keying this subtree by selection identity resets them on a new selection
+  // so a new document is never paired with a previous document's resolved URLs.
+  const { artifactRef } = props;
+  const resource = useLastLoadable(
+    artifactRef.kind === "image"
+      ? artifactRef.imageUrl$
+      : artifactRef.resourceUrl$,
+  );
+  const share = useLastLoadable(artifactRef.shareUrl$);
+  return <ArtifactSidebarBody {...props} resource={resource} share={share} />;
+}
+
+function ArtifactSidebarGallerySelection(props: ArtifactSidebarSelectionProps) {
+  // Gallery image navigation keeps the region mounted for keyboard focus
+  // while switching between photos, so each new photo clears the previous URL.
+  const { artifactRef } = props;
+  const resource = useLoadable(
+    artifactRef.kind === "image"
+      ? artifactRef.imageUrl$
+      : artifactRef.resourceUrl$,
+  );
+  const share = useLoadable(artifactRef.shareUrl$);
+  return <ArtifactSidebarBody {...props} resource={resource} share={share} />;
+}
+
 export function ArtifactSidebarContent({
   catalogDetail,
   artifactKind,
@@ -332,6 +360,24 @@ export function ArtifactSidebarContent({
   const toggleFullscreen = fullscreenState.toggle;
   const { url, kind } = artifactRef;
   const selectionKey = catalogDetail?.id ?? url;
+  const bodyProps: ArtifactSidebarSelectionProps = {
+    catalogDetail,
+    artifactKind,
+    artifactRef,
+    readOwner$,
+    fullscreen,
+    toggleFullscreen,
+    imageCanvasSignals,
+    imageNavigation,
+    item,
+    markdownTree$,
+    markdownSelection: selection,
+    onBack,
+    onClose,
+    syncTarget,
+    text$,
+    threadId,
+  };
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
@@ -346,25 +392,11 @@ export function ArtifactSidebarContent({
           : undefined
       }
     >
-      <ArtifactSidebarSelection
-        key={selectionKey}
-        catalogDetail={catalogDetail}
-        artifactKind={artifactKind}
-        artifactRef={artifactRef}
-        readOwner$={readOwner$}
-        fullscreen={fullscreen}
-        toggleFullscreen={toggleFullscreen}
-        imageCanvasSignals={imageCanvasSignals}
-        imageNavigation={imageNavigation}
-        item={item}
-        markdownTree$={markdownTree$}
-        markdownSelection={selection}
-        onBack={onBack}
-        onClose={onClose}
-        syncTarget={syncTarget}
-        text$={text$}
-        threadId={threadId}
-      />
+      {imageNavigation ? (
+        <ArtifactSidebarGallerySelection {...bodyProps} />
+      ) : (
+        <ArtifactSidebarSelection key={selectionKey} {...bodyProps} />
+      )}
       {imageThumbnails}
     </FullscreenPanel>
   );
