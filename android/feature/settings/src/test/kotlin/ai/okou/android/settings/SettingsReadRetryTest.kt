@@ -16,7 +16,7 @@ internal class SettingsReadRetryTest {
     fun modelUsageKeepsItsRetryBudget() = runTest {
         val service = RateLimitedReads(testScheduler)
         val model = showModels(service)
-        checkRetries(service, model::setForeground, model::refreshIfVisible) {
+        checkUsageRetries(service, model::setForeground, model::refreshIfVisible) {
             model.state.value.data
         }
     }
@@ -25,7 +25,7 @@ internal class SettingsReadRetryTest {
     fun personalUsageKeepsItsRetryBudget() = runTest {
         val service = RateLimitedReads(testScheduler)
         val model = showCredits(service, CreditUsageTab.Mine)
-        checkRetries(service, model::setForeground, model::refreshIfVisible) {
+        checkUsageRetries(service, model::setForeground, model::refreshIfVisible) {
             model.state.value.myData
         }
         assertFalse(model.state.value.mySyncPending)
@@ -35,10 +35,68 @@ internal class SettingsReadRetryTest {
     fun teamUsageKeepsItsRetryBudget() = runTest {
         val service = RateLimitedReads(testScheduler)
         val model = showCredits(service, CreditUsageTab.Team)
-        checkRetries(service, model::setForeground, model::refreshIfVisible) {
+        checkUsageRetries(service, model::setForeground, model::refreshIfVisible) {
             model.state.value.teamData
         }
         assertEquals(CreditUsageTab.Team, model.state.value.selectedTab)
+    }
+
+    @Test
+    fun losingAdminAccessWhilePausedDropsTheTeamRetryAndItsResults() = runTest {
+        val confirmed = TeamUsageSnapshot(null, emptyList())
+        val mine = UsageRecords()
+        val teamReads = mutableListOf<Long>()
+        val service =
+            object : CreditUsageService by mine {
+                override suspend fun usageMembers(
+                    range: ModelUsageRange,
+                    timezone: String,
+                ): TeamUsageSnapshot {
+                    teamReads += currentTime
+                    if (teamReads.size == 1) return confirmed
+                    throw httpError(429, retryAfter = 9)
+                }
+            }
+        val model = showCredits(service, CreditUsageTab.Team)
+        runCurrent()
+        model.refreshIfVisible()
+        advanceTimeBy(1_000)
+        model.setForeground(false)
+        advanceTimeBy(10_000)
+        assertEquals(confirmed, model.state.value.teamData.value)
+
+        model.setAdmin(false)
+        assertEquals(CreditUsageTab.Mine, model.state.value.selectedTab)
+        assertNull(model.state.value.teamData.value)
+        runCurrent()
+        assertTrue(mine.requests.isEmpty())
+        model.setForeground(true)
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 0L), teamReads)
+        assertEquals(listOf(1), mine.requests)
+        assertNotNull(model.state.value.myData.value)
+        assertNull(model.state.value.teamData.value)
+    }
+
+    @Test
+    fun leavingPausedUsagePagesRetiresTheirWaitsBeforeReentry() = runTest {
+        val models = RateLimitedReads(testScheduler)
+        val mine = RateLimitedReads(testScheduler)
+        val modelUsage = showModels(models)
+        val credits = showCredits(mine, CreditUsageTab.Mine)
+        advanceTimeBy(1_000)
+        modelUsage.setForeground(false)
+        credits.setForeground(false)
+        modelUsage.hide()
+        credits.hide()
+        advanceTimeBy(1_000)
+        modelUsage.show("UTC")
+        credits.show("UTC", isAdmin = true)
+        runCurrent()
+        assertEquals(listOf(0L, 2_000L), models.times)
+        assertEquals(listOf(0L, 2_000L), mine.times)
+        modelUsage.hide()
+        credits.hide()
     }
 
     @Test
@@ -179,6 +237,33 @@ internal class SettingsReadRetryTest {
                 throw httpError(400)
         }
 
+    private fun TestScope.checkUsageRetries(
+        service: RateLimitedReads,
+        setForeground: (Boolean) -> Unit,
+        refresh: () -> Unit,
+        state: () -> SettingsRead<*>,
+    ) {
+        checkRetries(service, setForeground, refresh, state)
+
+        fun checkOverdue(pauseAt: Long, expected: List<Long>) {
+            val start = currentTime
+            val offset = service.times.size
+            refresh()
+            advanceTimeBy(pauseAt)
+            setForeground(false)
+            val beforePause = service.times.size
+            advanceTimeBy(10_000)
+            assertEquals(beforePause, service.times.size)
+            setForeground(true)
+            advanceUntilIdle()
+            assertEquals(expected, service.times.drop(offset).map { it - start })
+            assertTrue(state().initialFailure)
+        }
+
+        checkOverdue(1_000, listOf(0L, 11_000L, 20_000L))
+        checkOverdue(10_000, listOf(0L, 9_000L, 20_000L))
+    }
+
     private fun TestScope.checkRetries(
         service: RateLimitedReads,
         setForeground: (Boolean) -> Unit,
@@ -229,7 +314,7 @@ internal class SettingsReadRetryTest {
             show("UTC")
         }
 
-    private fun TestScope.showCredits(service: RateLimitedReads, tab: CreditUsageTab) =
+    private fun TestScope.showCredits(service: CreditUsageService, tab: CreditUsageTab) =
         CreditUsageSettings(this, service, { true }, { throw it }, {}, TestTimeSource()).apply {
             show("UTC", isAdmin = true, foreground = false)
             selectTab(tab)
