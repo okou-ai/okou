@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -306,7 +307,8 @@ fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdow
 
 private const val DefaultReplyMarkdownCacheEntries = 128
 private const val DefaultReplyMarkdownCacheChars = 512 * 1024
-private const val LargeReplyChars = 4096L
+// Keep medium replies immediate. Waiting for a second frame costs more than their first parse.
+private const val LargeReplyChars = 16 * 1024L
 
 @Stable
 class ReplyMarkdownCache(
@@ -578,12 +580,9 @@ private fun List<ReplyMarkdownCache.Key>.readyOptions(
     rendering: ReplyRendering,
 ): Boolean? {
     for (input in this) {
-        val cached = cache?.get(input)
-        if (cached == null && cache != null && input.estimatedSourceChars() >= LargeReplyChars)
-            return null
         val reply =
-            cached
-                ?: input.render(rendering.parser, rendering.actions).also { cache?.put(input, it) }
+            if (cache == null) input.render(rendering.parser, rendering.actions)
+            else cache.get(input) ?: return null
         if (reply.hasOptionsCard()) return true
     }
     return false
@@ -618,6 +617,8 @@ internal fun rememberHasOptions(
         }
     if (result == null && cache != null) {
         LaunchedEffect(cache, inputs) {
+            // Let the lazy list compose its visible rows before loading any missing folded work.
+            withFrameNanos {}
             result = inputs.any { input ->
                 cache
                     .load(input) { input.render(rendering.parser, rendering.actions) }

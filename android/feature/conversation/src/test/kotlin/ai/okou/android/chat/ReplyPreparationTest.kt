@@ -26,7 +26,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
     @Test
     fun restoredReplyOpensAtTheSameOffsetOnAMissAndAHit() {
         val cache = ReplyMarkdownCache()
-        val entry = ConversationMessage(testReply(mixedReply(14)))
+        val entry = ConversationMessage(testReply(mixedReply(48)))
         var visit by mutableIntStateOf(1)
         val waiting = mutableListOf<Int>()
         compose.setOkouContent {
@@ -124,7 +124,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         }
         waitIdle("the folded Options fence is resolved") { answer == true }
         onIdle { earlier = PlanOptionsFence.prependIndent("> ") }
-        onIdle { assertEquals(false, answer) }
+        waitIdle("the quoted example is code") { answer == false }
     }
 
     @Test
@@ -148,7 +148,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
                     return null
                 }
             }
-        val source = "[Report](/artifacts/report)\n\n" + "Earlier work. ".repeat(320)
+        val source = "[Report](/artifacts/report)\n\n" + "Earlier work. ".repeat(1280)
         val previous =
             ConversationMessage(
                 listOf(testReply("Private reply")),

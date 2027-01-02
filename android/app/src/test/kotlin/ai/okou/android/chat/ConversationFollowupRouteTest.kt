@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     @Test
     fun inlineOptionsRetireAnInFlightSuggestionForTheSameInput() {
-        val reply = "Compare these alternatives.\n\n".repeat(180) + PlanOptionsFence
+        val reply = "Compare these alternatives.\n\n".repeat(640) + PlanOptionsFence
         fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", reply))
         val enabled = mutableStateOf(true)
         val requests = AtomicInteger()
