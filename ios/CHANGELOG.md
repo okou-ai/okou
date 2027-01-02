@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.160.1](https://github.com/okou-ai/okou/compare/ios-v0.160.0...ios-v0.160.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ios:** honor catalog fast mode for grok 4.7 ([#62319](https://github.com/okou-ai/okou/issues/62319)) ([828a9a9](https://github.com/okou-ai/okou/commit/828a9a9d2e706ed2f2a62a0e83575f3a814dd7b5))
+* **ios:** rename computers to devices in settings and the device directory ([#62299](https://github.com/okou-ai/okou/issues/62299)) ([b4faacb](https://github.com/okou-ai/okou/commit/b4faacbc5045f9b5a9cfecf575b040ec5ef0c126))
+* **ios:** soften the Devices list scroll edge under the navigation bar ([#62306](https://github.com/okou-ai/okou/issues/62306)) ([080f856](https://github.com/okou-ai/okou/commit/080f85680420c215ffc5d9ebfd4877b7e13e7f09))
+* remove query completeness and fragment restrictions on action and auth links ([#62304](https://github.com/okou-ai/okou/issues/62304)) ([fe988f6](https://github.com/okou-ai/okou/commit/fe988f6a7a690c0dc2e654c76c012a1db49110b7))
+
 ## [0.160.0](https://github.com/okou-ai/okou/compare/ios-v0.159.0...ios-v0.160.0) (2027-01-02)
 
 

@@ -15,6 +15,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.31.0](https://github.com/okou-ai/okou/compare/app-v1.30.1...app-v1.31.0) (2027-01-02)
+
+
+### Features
+
+* enable grok build models for linked accounts ([#62302](https://github.com/okou-ai/okou/issues/62302)) ([14f3ca6](https://github.com/okou-ai/okou/commit/14f3ca6addb8ea8ecd2c3a7c8bb384c7b5e28e0c))
+* **platform:** add task-based builder onboarding ([#61480](https://github.com/okou-ai/okou/issues/61480)) ([4c720d4](https://github.com/okou-ai/okou/commit/4c720d4cd6fdce5ef5cfe0a2d4a0f579f4225f59))
+* **platform:** ask work onboarding for industry and tools on one page ([#62307](https://github.com/okou-ai/okou/issues/62307)) ([22cd83c](https://github.com/okou-ai/okou/commit/22cd83c145c7b9ba07604bed13166c3b0a1a15d0))
+* support grok model selection and recovery on web and in messaging ([#62293](https://github.com/okou-ai/okou/issues/62293)) ([ced9ded](https://github.com/okou-ai/okou/commit/ced9dedc661a529f5709313707cb201545858505))
+
+
+### Bug Fixes
+
+* **app:** add agy mcp command and /mcp guidance for antigravity ([#62312](https://github.com/okou-ai/okou/issues/62312)) ([6fb9234](https://github.com/okou-ai/okou/commit/6fb92341023a37027705b1d216e56bc2b7e17c41))
+* **app:** keep device approval receipt name stable during directory refreshes ([#62309](https://github.com/okou-ai/okou/issues/62309)) ([efe88c7](https://github.com/okou-ai/okou/commit/efe88c7682a6cb936a1f9451ad0a5c2f528d76af))
+* **app:** shorten main tab titles before the row scrolls ([#62288](https://github.com/okou-ai/okou/issues/62288)) ([c731721](https://github.com/okou-ai/okou/commit/c73172147625d61d11bd6686c56f3dd3516bd6d1))
+* **node,app:** restart stale herdr-core and keep failed launches out of history ([#62324](https://github.com/okou-ai/okou/issues/62324)) ([6efe0a9](https://github.com/okou-ai/okou/commit/6efe0a9a331d5d1679c65baa47b7ef2159c13ee5))
+* remove query completeness and fragment restrictions on action and auth links ([#62304](https://github.com/okou-ai/okou/issues/62304)) ([fe988f6](https://github.com/okou-ai/okou/commit/fe988f6a7a690c0dc2e654c76c012a1db49110b7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.10.0
+    * @okouai/core bumped to 8.1086.0
+    * @okouai/ui bumped to 1.44.4
+
 ## [1.30.1](https://github.com/okou-ai/okou/compare/app-v1.30.0...app-v1.30.1) (2027-01-02)
 
 
