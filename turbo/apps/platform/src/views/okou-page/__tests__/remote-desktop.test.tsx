@@ -6386,3 +6386,109 @@ test("panel terminal recovers automatically when Presence returns online", async
     ).toHaveLength(2);
   });
 });
+
+test.each([
+  {
+    label: "desktop",
+    buildPath: (deviceId: string) => {
+      return `/computers/${deviceId}/desktop`;
+    },
+    expectedParams: (deviceId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+        pnl_tool: "desktop",
+      };
+    },
+    verify: async (panel: HTMLElement) => {
+      await findFastControl("button", "Open Remote Desktop", panel);
+    },
+  },
+  {
+    label: "terminal session",
+    buildPath: (deviceId: string, shellId: string) => {
+      return `/computers/${deviceId}/terminal?session=${shellId}`;
+    },
+    expectedParams: (deviceId: string, shellId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+        pnl_tool: "terminal",
+        pnl_sessionId: shellId,
+      };
+    },
+    verify: async (
+      _panel: HTMLElement,
+      requests: readonly unknown[],
+      shellId: string,
+    ) => {
+      await waitFor(() => {
+        expect(requests).toContainEqual({ type: "attach", id: shellId });
+      });
+    },
+  },
+  {
+    label: "agent session",
+    buildPath: (deviceId: string) => {
+      return `/computers/${deviceId}/agent-sessions?session=two`;
+    },
+    expectedParams: (deviceId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+        pnl_tool: "agent",
+        pnl_agentSession: "two",
+      };
+    },
+    verify: async () => {
+      await findFastControl("button", /two/);
+    },
+  },
+  {
+    label: "dashboard",
+    buildPath: (deviceId: string) => {
+      return `/computers/${deviceId}`;
+    },
+    expectedParams: (deviceId: string) => {
+      return {
+        pnl_type: "node",
+        pnl_deviceId: deviceId,
+      };
+    },
+    verify: () => {
+      expect(new URLSearchParams(location.search).get("pnl_tool")).toBeNull();
+    },
+  },
+])(
+  "durable computer deep link redirects %s into the matching device panel",
+  async ({ buildPath, expectedParams, verify }) => {
+    const deviceId = crypto.randomUUID();
+    const shellId = crypto.randomUUID();
+    mockDevice(deviceId, false, true);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const requests: unknown[] = [];
+    arrangeDesktop({ ids: [shellId], requests, agent: true });
+
+    await setupPage({
+      context,
+      path: buildPath(deviceId, shellId),
+    });
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    expect(location.pathname).toBe("/");
+    expect(
+      Object.fromEntries(new URLSearchParams(location.search)),
+    ).toMatchObject(expectedParams(deviceId, shellId));
+    await verify(panel, requests, shellId);
+  },
+);
+
+test("invalid durable computer deep links render not found without opening a panel", async () => {
+  await setupPage({
+    context,
+    path: "/computers/not-a-uuid/desktop",
+  });
+  await screen.findByRole("heading", { level: 1 });
+  expect(location.pathname).toBe("/computers/not-a-uuid/desktop");
+  expect(screen.queryByRole("region", { name: "Build Mac" })).toBeNull();
+});

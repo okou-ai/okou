@@ -9,10 +9,20 @@ import {
   deviceNodeContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { mcpDialerContract } from "@okouai/api-contracts/contracts/mcp-connect";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  REMOTE_SHARE_CAPABILITY,
+  remoteDevicesContract,
+} from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  NODE_RESOURCES_CAPABILITY,
+  NODE_SCREEN_CAPABILITY,
+  NODE_SERVICE_CAPABILITY,
+  NODE_TERMINAL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { computerUseRoutes } from "../computer-use";
@@ -683,4 +693,140 @@ test("returns a review link for a named ungranted permission and respects a late
   const blocked = await mcp.call(token, "connector_request", input);
   expect(blocked.isError).toBeTruthy();
   expect(blocked.structuredContent).not.toHaveProperty("authorizationUrl");
+});
+
+test("returns capability-scoped browser deep links from APP_URL in remote_list", async () => {
+  const appOrigin = "https://preview.okou.test";
+  mockEnv("APP_URL", appOrigin);
+  const { owner, deviceId: sharedId, hostCredential, body } = await enrollNode();
+  const hosts = createComputerUseBddApi(context);
+
+  const desktop = await hosts.startComputerUseHost(owner, {
+    hostName: "Full Desktop",
+    supportedCapabilities: [
+      NODE_TUNNEL_V3_CAPABILITY,
+      "node.v3.presence.v1",
+      NODE_SERVICE_CAPABILITY,
+      NODE_RESOURCES_CAPABILITY,
+      NODE_SCREEN_CAPABILITY,
+      NODE_TERMINAL_CAPABILITY,
+    ],
+  });
+  const headless = await hosts.startComputerUseHost(owner, {
+    hostName: "Headless Linux",
+    supportedCapabilities: [
+      NODE_TUNNEL_V3_CAPABILITY,
+      "node.v3.presence.v1",
+      NODE_SERVICE_CAPABILITY,
+      NODE_RESOURCES_CAPABILITY,
+      NODE_TERMINAL_CAPABILITY,
+    ],
+  });
+  const legacy = await hosts.startComputerUseHost(owner, {
+    hostName: "Legacy Host",
+    supportedCapabilities: [
+      NODE_TUNNEL_V3_CAPABILITY,
+      "node.v3.presence.v1",
+      NODE_SCREEN_CAPABILITY,
+      NODE_TERMINAL_CAPABILITY,
+    ],
+  });
+
+  const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
+    deviceNodeContract,
+  );
+  const registered = await accept(
+    nodes.register({
+      headers: { authorization: `Bearer ${hostCredential}` },
+      body: {
+        ...body,
+        hostName: "Shared Workstation",
+        supportedCapabilities: [
+          NODE_TUNNEL_V3_CAPABILITY,
+          "node.v3.presence.v1",
+          NODE_SERVICE_CAPABILITY,
+          NODE_RESOURCES_CAPABILITY,
+          NODE_SCREEN_CAPABILITY,
+          NODE_TERMINAL_CAPABILITY,
+          REMOTE_SHARE_CAPABILITY,
+        ],
+        irohTransport: makeIrohTransport(body.installationId).transport,
+      },
+    }),
+    [200],
+  );
+  serveAblyPresence(context, registered.body.v3Channel, sharedId);
+
+  const ownerToken = mcp.authorize(owner)({
+    scope: "user:org:read okou:remote:read",
+  });
+  const ownerList = await mcp.call(ownerToken, "remote_list");
+  const listedDevices = object({
+    devices: object({
+      deviceId: string(),
+      urls: object({
+        desktop: string().optional(),
+        terminal: string().optional(),
+        agentSessions: string().optional(),
+      }).optional(),
+    }).array(),
+  }).parse(ownerList.structuredContent).devices;
+
+  expect(
+    listedDevices.find((item) => {
+      return item.deviceId === desktop.hostId;
+    })?.urls,
+  ).toStrictEqual({
+    desktop: `${appOrigin}/computers/${desktop.hostId}/desktop`,
+    terminal: `${appOrigin}/computers/${desktop.hostId}/terminal`,
+    agentSessions: `${appOrigin}/computers/${desktop.hostId}/agent-sessions`,
+  });
+
+  expect(
+    listedDevices.find((item) => {
+      return item.deviceId === headless.hostId;
+    })?.urls,
+  ).toStrictEqual({
+    terminal: `${appOrigin}/computers/${headless.hostId}/terminal`,
+    agentSessions: `${appOrigin}/computers/${headless.hostId}/agent-sessions`,
+  });
+
+  expect(
+    listedDevices.find((item) => {
+      return item.deviceId === legacy.hostId;
+    }),
+  ).not.toHaveProperty("urls");
+
+  const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  await accept(
+    devices.setSharing({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: sharedId },
+      body: { scope: "organization" },
+    }),
+    [204],
+  );
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+    {
+      data: [{ publicUserData: { userId: peer.userId } }],
+    },
+  );
+  const peerToken = mcp.authorize(peer)({
+    scope: "user:org:read okou:remote:read",
+  });
+  const peerList = await mcp.call(peerToken, "remote_list");
+  expect(peerList.structuredContent).toMatchObject({
+    devices: [
+      {
+        deviceId: sharedId,
+        shared: true,
+        urls: {
+          desktop: `${appOrigin}/computers/${sharedId}/desktop`,
+          terminal: `${appOrigin}/computers/${sharedId}/terminal`,
+          agentSessions: `${appOrigin}/computers/${sharedId}/agent-sessions`,
+        },
+      },
+    ],
+  });
 });
