@@ -81,6 +81,7 @@ struct ComputersView: View {
       }
     }
     .background(OkouGroupedColor.background)
+    .scrollEdgeEffectStyle(.soft, for: .top)
     .navigationTitle(computerText("Devices"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
