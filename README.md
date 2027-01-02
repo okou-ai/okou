@@ -66,7 +66,15 @@ codex mcp add okou --url https://okou.ai/mcp
 claude mcp add --transport http okou https://okou.ai/mcp
 ```
 
-### Antigravity / Cursor / Any MCP Client
+### Antigravity
+
+```bash
+agy mcp add --type http okou https://okou.ai/mcp
+```
+
+Then run `/mcp` in Antigravity and select `okou` to sign in.
+
+### Cursor / Any MCP Client
 
 Add `https://okou.ai/mcp` to your MCP config (for example `~/.cursor/mcp.json` or your IDE's MCP settings):
 

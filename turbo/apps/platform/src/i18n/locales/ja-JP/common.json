@@ -4522,7 +4522,7 @@
     "addToChatGpt": "ChatGPT に追加",
     "clients": {
       "antigravity": {
-        "description": "セットアッププロンプトを Antigravity に貼り付けると、Okou MCP の接続とサインインを案内します。",
+        "description": "セットアッププロンプトを Antigravity に貼り付けます。追加後、/mcp を実行して okou を選択しサインインしてください。",
         "tab": "Antigravity",
         "title": "Antigravity に Okou を追加"
       },

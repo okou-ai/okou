@@ -4541,7 +4541,7 @@
     "addToChatGpt": "Zu ChatGPT hinzufügen",
     "clients": {
       "antigravity": {
-        "description": "Füge den Setup-Prompt in Antigravity ein. Er verbindet Okou MCP und führt durch die Anmeldung.",
+        "description": "Füge den Setup-Prompt in Antigravity ein. Führe danach /mcp aus und wähle okou zum Anmelden.",
         "tab": "Antigravity",
         "title": "Okou zu Antigravity hinzufügen"
       },

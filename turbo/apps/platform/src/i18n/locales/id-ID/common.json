@@ -4522,7 +4522,7 @@
     "addToChatGpt": "Tambahkan ke ChatGPT",
     "clients": {
       "antigravity": {
-        "description": "Tempel prompt pengaturan ke Antigravity. Ini menghubungkan Okou MCP dan memandu proses masuk.",
+        "description": "Tempel prompt pengaturan ke Antigravity. Setelah ditambahkan, jalankan /mcp lalu pilih okou untuk masuk.",
         "tab": "Antigravity",
         "title": "Tambahkan Okou ke Antigravity"
       },

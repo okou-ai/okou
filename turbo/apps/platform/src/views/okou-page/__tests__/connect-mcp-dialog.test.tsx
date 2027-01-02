@@ -101,11 +101,15 @@ test("opens the Connect MCP dialog from the workspace sidebar footer and switche
   });
 
   click(findFastControlByLabel("tab", "Antigravity", dialog));
+  expect(dialog).toHaveTextContent("/mcp");
   click(findFastControlByLabel("button", "Copy setup prompt", dialog));
   await waitFor(() => {
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining(OKOU_MCP_ENDPOINT),
+      expect.stringContaining(
+        `agy mcp add --type http okou ${OKOU_MCP_ENDPOINT}`,
+      ),
     );
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/mcp"));
   });
 
   click(findFastControlByLabel("tab", "Other agents", dialog));

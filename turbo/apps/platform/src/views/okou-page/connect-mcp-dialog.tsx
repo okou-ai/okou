@@ -48,7 +48,7 @@ function setupPromptFor(
       return `Add the Okou Streamable HTTP MCP server (${OKOU_MCP_ENDPOINT}, name: okou) — if you have shell access, run \`claude mcp add --transport http okou ${OKOU_MCP_ENDPOINT}\` — then complete OAuth sign-in. Once connected, list my online computers and available apps, and ask what I want to do first.`;
     }
     case "antigravity": {
-      return `Connect the Okou Streamable HTTP MCP server at ${OKOU_MCP_ENDPOINT} (server name: okou) and complete OAuth sign-in. Once connected, list my online computers and available apps, and ask what I want to do first.`;
+      return `Add the Okou Streamable HTTP MCP server (${OKOU_MCP_ENDPOINT}, name: okou) — if you have shell access, run \`agy mcp add --type http okou ${OKOU_MCP_ENDPOINT}\` — then guide me to run \`/mcp\` and select \`okou\` to complete OAuth sign-in. Once connected, list my online computers and available apps, and ask what I want to do first.`;
     }
     case "other": {
       return `Connect the Okou Streamable HTTP MCP server at ${OKOU_MCP_ENDPOINT} (server name: okou) and start OAuth sign-in. Once authorized, tell me which of my computers and apps are reachable through Okou, and ask before running anything.`;
