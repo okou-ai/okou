@@ -10,7 +10,7 @@ import {
   chatThreadDraftContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { initSentry } from "../../../lib/sentry.ts";
@@ -57,7 +57,10 @@ const updateDialog = { name: "Update required" } as const;
 
 test("a signed-out connector redirect starts no billing or model reads", async () => {
   const requests: string[] = [];
-  for (const route of [billingStatusContract.get, modelsV2Contract.list]) {
+  for (const route of [
+    billingStatusContract.get,
+    modelControlsContract.models,
+  ]) {
     context.mocks.api(route, ({ never }) => {
       requests.push(route.path);
       return never();
@@ -163,7 +166,7 @@ test("a replacement app keeps its account when billing and model refreshes arriv
     await release.promise;
     return respond(200, billing("limited-free-1"));
   });
-  app.mocks.api(modelsV2Contract.list, async ({ request, respond }) => {
+  app.mocks.api(modelControlsContract.models, async ({ request, respond }) => {
     if (!refreshing) {
       return respond(200, buildMockV2ModelsResponse());
     }
@@ -215,7 +218,7 @@ test("An organization 426 reloads the chat without reporting interrupted billing
     disconnect.resolve();
   });
   // Navigation can break both connections without an HTTP response.
-  const pending = [billingStatusContract.get, modelsV2Contract.list].map(
+  const pending = [billingStatusContract.get, modelControlsContract.models].map(
     ({ path }) => {
       const started = context.mocks.deferred<AbortSignal>();
       context.mocks.http.get("*" + path, async ({ request }) => {

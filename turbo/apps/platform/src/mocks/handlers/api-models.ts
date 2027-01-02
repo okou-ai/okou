@@ -1,4 +1,9 @@
 import type { ModelCatalogResponse } from "@okouai/api-contracts/contracts/model-catalog";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
+import {
+  isPersonalSubscriptionProviderType,
+  type PersonalSubscriptionProviderType,
+} from "@okouai/api-contracts/contracts/model-provider-types";
 import type { AvailableRunModel } from "@okouai/api-contracts/contracts/model-providers";
 import {
   narrowRouteReasoningEfforts,
@@ -7,7 +12,6 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { getModelRunOptions } from "@okouai/api-contracts/contracts/model-run-options";
 import {
-  modelsV2Contract,
   subscriptionTypeToV2ModelProvider,
   type V2ModelItem,
   type V2ModelTier,
@@ -29,8 +33,7 @@ function resolveMockEfforts(params: {
   readonly catalog: ModelCatalogResponse;
   readonly runModel: AvailableRunModel;
   readonly modelId: string;
-  readonly providerType:
-    "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
+  readonly providerType: PersonalSubscriptionProviderType;
   readonly route: ModelCatalogResponse["routes"][number] | undefined;
 }): {
   readonly efforts: readonly ReasoningEffort[];
@@ -95,11 +98,7 @@ function projectMockRunModel(
     };
   }
   const providerType = runModel.memberEffective.providerType;
-  if (
-    providerType !== "claude-code-oauth-token" &&
-    providerType !== "codex-oauth-token" &&
-    providerType !== "antigravity"
-  ) {
+  if (!isPersonalSubscriptionProviderType(providerType)) {
     return null;
   }
   const catalogEntry = catalog.models.find((entry) => {
@@ -170,7 +169,7 @@ export function buildMockV2ModelsResponse() {
     return projected ? [projected] : [];
   });
 
-  return modelsV2Contract.list.responses[200].parse({
+  return modelControlsContract.models.responses[200].parse({
     preference: {
       ...preference,
       ...(updatedAt !== null ? { updatedAt } : {}),
@@ -180,7 +179,7 @@ export function buildMockV2ModelsResponse() {
 }
 
 export const apiModelsV2Handlers = [
-  mockApi(modelsV2Contract.list, ({ respond }) => {
+  mockApi(modelControlsContract.models, ({ respond }) => {
     return respond(200, buildMockV2ModelsResponse());
   }),
 ];

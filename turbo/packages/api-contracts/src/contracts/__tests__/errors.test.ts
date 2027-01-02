@@ -1093,6 +1093,36 @@ describe("structured Run failure presentation", () => {
     },
   );
 
+  it.each(["reconnect_required", "invalid_credentials"] as const)(
+    "directs Grok %s to the user's subscription settings",
+    (failureReason) => {
+      const settings = "https://app.example.test/?settings=model";
+      const message = formatRunFailureForExternalSurface({
+        failureReason,
+        modelProviderType: "grok",
+        claudeCodeCredentialRecovery: {
+          modelProviderType: "grok",
+          modelProvidersUrl: settings,
+        },
+      });
+      expect(message).toBe(
+        `Grok session needs reconnection. Reconnect Grok in Settings > Models, then retry.\n\nReconnect Grok: ${settings}`,
+      );
+      expect(isActionableRunError(message)).toBe(true);
+    },
+  );
+
+  it("names Grok when an overloaded Run has no model label", () => {
+    expect(
+      formatRunFailureForExternalSurface({
+        failureReason: "provider_overloaded",
+        modelProviderType: "grok",
+      }),
+    ).toBe(
+      "Grok is overloaded. Please wait a few minutes and try again, or switch to another model.",
+    );
+  });
+
   it("formats actionable Google AI guidance for provider_overloaded", () => {
     expect(
       formatRunFailureForExternalSurface({
@@ -1137,6 +1167,10 @@ describe("personal subscription usage guidance for integrations", () => {
     {
       modelProviderType: "antigravity",
       label: "Google AI",
+    },
+    {
+      modelProviderType: "grok",
+      label: "Grok",
     },
   ] as const)(
     "generates structured subscription recovery for $label",

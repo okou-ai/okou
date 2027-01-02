@@ -1,4 +1,4 @@
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { modelControlsContract } from "@okouai/api-contracts/contracts/model-controls";
 import { connectorCatalogConnectItem } from "../../../mocks/handlers/api-connectors.ts";
 import { expect, test } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -197,7 +197,7 @@ test.each([
       });
       return respond(200, { needsOnboarding: false, onboardingComplete: true });
     });
-    context.mocks.api(modelsV2Contract.list, async ({ respond }) => {
+    context.mocks.api(modelControlsContract.models, async ({ respond }) => {
       if (completed) {
         if (!held.settled()) {
           held.resolve();
