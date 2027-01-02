@@ -375,3 +375,70 @@ test("A remounted chat list ignores releases from the previous page during its n
   });
   expect(listOverlay()).toBeNull();
 });
+
+test("Dragging the workspace divider near 50% snaps with hysteresis and persists a ratio across sidebar toggles and reload", async () => {
+  const first = await workspace(1440, true);
+  expect(first.share()).toContain("45.5%");
+  capture(first.panel);
+
+  // Move just outside the 10px enter zone (half = 720 -> desired = 708, delta = 12px): stays free px.
+  pointer(first.panel, "pointerdown", 780);
+  pointer(first.panel, "pointermove", 732);
+  await waitFor(() => {
+    expect(first.share()).toContain("708px");
+  });
+  expect(first.panel).not.toHaveAttribute("data-snapped");
+
+  // Move within 10px of 50% (desired = 711, delta = 9px): snaps to 50%.
+  pointer(first.panel, "pointermove", 729);
+  await waitFor(() => {
+    expect(first.share()).toContain("50%");
+  });
+  expect(first.panel).toHaveAttribute("data-snapped");
+  expect(first.panel).toHaveAttribute("aria-valuetext", "50%");
+
+  // Pull back to 15px off center (desired = 705): hysteresis holds 50% until > 18px.
+  pointer(first.panel, "pointermove", 735);
+  expect(first.share()).toContain("50%");
+  expect(first.panel).toHaveAttribute("data-snapped");
+
+  // Pull past 18px (desired = 700, delta = 20px): breaks free to fixed px.
+  pointer(first.panel, "pointermove", 740);
+  await waitFor(() => {
+    expect(first.share()).toContain("700px");
+  });
+  expect(first.panel).not.toHaveAttribute("data-snapped");
+
+  // Return into the 50% detent and release: persists the 50% ratio.
+  pointer(first.panel, "pointermove", 722);
+  pointer(first.panel, "pointerup", 722);
+  await waitFor(() => {
+    expect(first.share()).toContain("50%");
+  });
+  expect(first.panel).not.toHaveAttribute("data-snapped");
+  expect(first.panel).not.toHaveAttribute("aria-valuenow");
+  expect(first.panel).toHaveAttribute("aria-valuetext", "50%");
+
+  // Toggling the left sidebar and reloading keeps the 50% ratio intact.
+  await first.user.click(await findFastControl("button", "Hide sidebar"));
+  await waitFor(() => {
+    expect(first.list).toHaveAttribute("aria-valuenow", "0");
+  });
+  expect(first.share()).toContain("50%");
+  first.unload();
+
+  const reloaded = await workspace(1440, true);
+  expect(reloaded.share()).toContain("50%");
+  expect(reloaded.panel).toHaveAttribute("aria-valuetext", "50%");
+  await reloaded.user.click(await findFastControl("button", "Show sidebar"));
+  expect(reloaded.share()).toContain("50%");
+
+  // Keyboard stepping from a stored 50% ratio starts from half the container width (720 + 16 = 736px).
+  reloaded.panel.focus();
+  await reloaded.user.keyboard("{ArrowLeft}");
+  await waitFor(() => {
+    expect(reloaded.share()).toContain("736px");
+  });
+  expect(reloaded.panel).toHaveAttribute("aria-valuenow", "736");
+  expect(reloaded.panel).not.toHaveAttribute("aria-valuetext");
+});
