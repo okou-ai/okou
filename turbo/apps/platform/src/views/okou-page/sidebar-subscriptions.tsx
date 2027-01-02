@@ -43,6 +43,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import {
   subscriptionUsageDisplayWindows,
+  subscriptionUsagePlaceholders,
   subscriptionUsageWindowRemainingPercent,
   type SubscriptionUsageDisplayWindow,
 } from "../../lib/subscription-usage-windows.ts";
@@ -73,7 +74,7 @@ export function AccountMenuSubscriptionsPanel({
 }: {
   readonly loading: boolean;
   readonly rows: readonly AccountMenuSubscriptionUsageRow[];
-  readonly onOpenUsage?: () => void;
+  readonly onOpenUsage: () => void;
   readonly resetControl?: "menu" | "button";
 }) {
   return (
@@ -118,20 +119,19 @@ function AccountMenuSubscriptionsSkeleton() {
             <div className="flex h-5 items-center">
               <Skeleton className="h-3 w-20 rounded" />
             </div>
-            {(provider.type === "codex-oauth-token"
-              ? ["week"]
-              : ["fiveHour", "week"]
-            ).map((kind) => {
-              return (
-                <div key={kind} className="flex flex-col gap-1">
-                  <div className="flex h-5 items-center justify-between">
-                    <Skeleton className="h-3 w-20 rounded" />
-                    <Skeleton className="h-3 w-14 rounded" />
+            {subscriptionUsagePlaceholders(provider.type, "menu").map(
+              (kind) => {
+                return (
+                  <div key={kind} className="flex flex-col gap-1">
+                    <div className="flex h-5 items-center justify-between">
+                      <Skeleton className="h-3 w-20 rounded" />
+                      <Skeleton className="h-3 w-14 rounded" />
+                    </div>
+                    <Skeleton className="h-1 rounded-full" />
                   </div>
-                  <Skeleton className="h-1 rounded-full" />
-                </div>
-              );
-            })}
+                );
+              },
+            )}
           </div>
         );
       })}
@@ -146,25 +146,15 @@ function AccountMenuSubscriptionProviderSection({
 }: {
   readonly row: AccountMenuSubscriptionUsageRow;
   readonly resetControl: "menu" | "button";
-  readonly onOpenUsage?: () => void;
+  readonly onOpenUsage: () => void;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
-  const isCodex = row.type === "codex-oauth-token";
   const { label } = row;
-  const windows = subscriptionUsageDisplayWindows(row.usage).filter(
-    ({ kind }) => {
-      return !isCodex || kind === "week";
-    },
-  );
-  const weekly = windows.find(({ kind }) => {
-    return kind === "week";
-  });
+  const windows = subscriptionUsageDisplayWindows(row.usage);
   const exhausted =
-    isCodex &&
-    weekly !== undefined &&
-    subscriptionUsageWindowRemainingPercent(weekly.window) === 0;
+    row.type === "codex-oauth-token" && row.remainingPercent === 0;
   const resetCredits = row.resetCredits;
   const canReset =
     exhausted &&
@@ -203,11 +193,7 @@ function AccountMenuSubscriptionProviderSection({
           render={subscriptionInformationTarget(resetControl, onOpenUsage)}
           aria-label={usageLabel}
         >
-          <SubscriptionProviderHeading
-            type={row.type}
-            label={label}
-            showAction={onOpenUsage !== undefined}
-          />
+          <SubscriptionProviderHeading type={row.type} label={label} />
           <div className="flex flex-col gap-2">
             {windows.length === 0 && <SubscriptionUsageUnavailable row={row} />}
             {windows.map((item) => {
@@ -221,9 +207,7 @@ function AccountMenuSubscriptionProviderSection({
               );
             })}
           </div>
-          {windows.length > 0 && (
-            <SubscriptionUsageUpdatedAt compact timestamp={row.usageCachedAt} />
-          )}
+          <SubscriptionUsageUpdatedAt compact timestamp={row.usageCachedAt} />
           {creditBalance !== null && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">
@@ -237,7 +221,11 @@ function AccountMenuSubscriptionProviderSection({
             </div>
           )}
         </TooltipTrigger>
-        <SubscriptionResetTimes windows={windows} windowLabel={windowLabel} />
+        <SubscriptionResetTimes
+          windows={windows}
+          windowLabel={windowLabel}
+          nextResetAt={row.nextResetAt}
+        />
       </Tooltip>
       {canReset && (
         <AccountMenuCodexResetControl
@@ -255,15 +243,18 @@ function SubscriptionUsageUnavailable({
   readonly row: AccountMenuSubscriptionUsageRow;
 }) {
   const { t } = useTranslation();
-  // Some ChatGPT plans have a short quota but no weekly quota for this menu.
-  const short = row.usage?.fiveHour;
-  const hasShortQuota =
-    row.type === "codex-oauth-token" &&
-    short &&
-    subscriptionUsageWindowRemainingPercent(short) !== null;
+  if (row.unavailableReason === "resetPassed") {
+    return (
+      <span className="text-muted-foreground">
+        {t(($) => {
+          return $.settings.models.usage.resetTimePassedTitle;
+        })}
+      </span>
+    );
+  }
   return (
     <span className="text-muted-foreground">
-      {hasShortQuota
+      {row.unavailableReason === "weeklyUnavailable"
         ? t(($) => {
             return $.settings.accountMenu.subscriptions.weeklyUsageUnavailable;
           })
@@ -277,58 +268,47 @@ function SubscriptionUsageUnavailable({
 function SubscriptionProviderHeading({
   type,
   label,
-  showAction,
 }: {
   readonly type: AccountMenuSubscriptionUsageRow["type"];
   readonly label: string;
-  readonly showAction: boolean;
 }) {
   return (
     <h3 className="flex items-center gap-2 font-medium">
       <ProviderIcon type={type} size={16} />
       {label}
-      {showAction && (
-        <ChevronRight
-          aria-hidden="true"
-          strokeWidth={1.5}
-          className="ml-auto size-4 shrink-0 text-muted-foreground"
-        />
-      )}
+      <ChevronRight
+        aria-hidden="true"
+        strokeWidth={1.5}
+        className="ml-auto size-4 shrink-0 text-muted-foreground"
+      />
     </h3>
   );
 }
 
 function subscriptionInformationTarget(
   resetControl: "menu" | "button",
-  onOpenUsage: (() => void) | undefined,
+  onOpenUsage: () => void,
 ) {
   // This is a multi-line information block; all four sides share 12px padding.
   const informationClassName =
-    "flex w-full flex-col items-stretch gap-2 rounded-lg p-3 text-left text-sm font-normal leading-5 outline-none hover:bg-state-hover focus-visible:bg-state-hover";
+    "flex w-full flex-col items-stretch gap-2 rounded-lg p-3 text-left text-sm font-normal leading-5 outline-none hover:bg-state-hover focus-visible:bg-state-hover active:bg-state-pressed";
 
   if (resetControl === "menu") {
     return (
       <DropdownMenuItem
-        closeOnClick={onOpenUsage !== undefined}
         onClick={onOpenUsage}
-        className={cn(
-          informationClassName,
-          onOpenUsage && "active:bg-state-pressed",
-        )}
+        className={informationClassName}
       />
     );
   }
 
-  if (onOpenUsage) {
-    return (
-      <button
-        type="button"
-        onClick={onOpenUsage}
-        className={cn(informationClassName, "active:bg-state-pressed")}
-      />
-    );
-  }
-  return <div tabIndex={0} className={informationClassName} />;
+  return (
+    <button
+      type="button"
+      onClick={onOpenUsage}
+      className={informationClassName}
+    />
+  );
 }
 
 function subscriptionUsageDisplayWindowKey(
@@ -376,9 +356,11 @@ function resetHeadlineText(
 function SubscriptionResetTimes({
   windows,
   windowLabel,
+  nextResetAt,
 }: {
   readonly windows: readonly SubscriptionUsageDisplayWindow[];
   readonly windowLabel: (item: SubscriptionUsageDisplayWindow) => string;
+  readonly nextResetAt?: string | null;
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(zonedDateTimeFormat$);
@@ -386,11 +368,21 @@ function SubscriptionResetTimes({
   const unavailableText = t(($) => {
     return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
   });
+  const resetOnly = formatSubscriptionUsageReset(
+    nextResetAt ?? null,
+    dateFormat,
+    numberFormat,
+  );
+  const resetText =
+    resetOnly &&
+    ("fallbackText" in resetOnly
+      ? resetOnly.fallbackText
+      : resetOnly.absoluteResetText);
   return (
     <TooltipContent side="right" sideOffset={10} className="text-sm">
       <div className="space-y-2">
         {windows.length === 0
-          ? unavailableText
+          ? (resetText ?? unavailableText)
           : windows.map((item) => {
               const reset = formatSubscriptionUsageReset(
                 item.window.resetAt,
@@ -513,6 +505,19 @@ function AccountMenuSubscriptionUsageBar({
   const percentFormat = useGet(percentFormat$);
   const remainingPercent = subscriptionUsageWindowRemainingPercent(window);
   const displayPercent = formatUsagePercent(remainingPercent, percentFormat);
+  let label = t(
+    ($) => {
+      return $.settings.accountMenu.subscriptions.usageRemaining;
+    },
+    { provider: providerLabel, window: windowLabel },
+  );
+  // A meter without aria-valuenow is exposed as zero in Chromium.
+  if (remainingPercent === null) {
+    const unknown = t(($) => {
+      return $.chat.subscriptionReset.unknown;
+    });
+    label = `${label}: ${unknown}`;
+  }
   const tone = usageTone(remainingPercent);
   const reset =
     remainingPercent === 0
@@ -538,15 +543,8 @@ function AccountMenuSubscriptionUsageBar({
         </span>
       </div>
       <span
-        role="meter"
-        aria-label={t(
-          ($) => {
-            return $.settings.accountMenu.subscriptions.usageRemaining;
-          },
-          { provider: providerLabel, window: windowLabel },
-        )}
-        aria-valuemin={0}
-        aria-valuemax={100}
+        role={remainingPercent === null ? "img" : "meter"}
+        aria-label={label}
         aria-valuenow={remainingPercent ?? undefined}
         className="flex h-1 min-w-0 gap-0.5 rounded-full"
       >

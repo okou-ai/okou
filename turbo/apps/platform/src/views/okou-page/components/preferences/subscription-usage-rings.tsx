@@ -1,17 +1,13 @@
 import type { ReactNode } from "react";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
-import {
-  Button,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  cn,
-} from "@okouai/ui";
+import { Button, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
+import { CircleDashed } from "lucide-react";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
 import { formatCompactChatTimestamp } from "../../../../i18n/format.ts";
 import {
+  fallbackSubscriptionUsage,
   subscriptionUsageDisplayWindows,
   subscriptionUsageWindowRemainingPercent,
   type SubscriptionUsageDisplayWindow,
@@ -136,37 +132,65 @@ export function SubscriptionResetCreditExpiry({
 }
 
 export function SubscriptionUsageRings({
-  className,
+  account,
   identity,
-  usage,
   details,
 }: {
-  readonly className?: string;
+  readonly account: ModelProviderResponse;
   readonly identity: string;
-  readonly usage: SubscriptionUsage | null | undefined;
   readonly details: ReactNode;
 }) {
-  const windows = subscriptionUsageDisplayWindows(usage);
-  if (windows.length === 0) {
-    return null;
+  const windows = subscriptionUsageDisplayWindows(
+    fallbackSubscriptionUsage(account),
+  );
+  const waitingForCodex =
+    account.type === "codex-oauth-token" &&
+    !account.subscriptionNextResetAt &&
+    !account.subscriptionResetPeriod &&
+    !account.lastRefreshErrorCode;
+  if (
+    !windows.length &&
+    !account.subscriptionUsageCachedAt &&
+    !waitingForCodex
+  ) {
+    return <span className="text-xs text-muted-foreground">—</span>;
   }
+
+  const long = windows.find((item) => {
+    return item.kind === "week" || item.kind === "month";
+  });
+  const short = windows.find((item) => {
+    return item.kind === "fiveHour";
+  });
+  const items = windows.length ? windows : [null];
   return (
-    <span
-      className={cn(
-        "ml-auto flex min-w-16 shrink-0 items-center justify-end gap-1.5",
-        className,
-      )}
-    >
-      {windows.map((item) => {
-        return (
-          <SubscriptionUsageRing
-            key={item.kind === "model" ? `model:${item.key}` : item.kind}
-            identity={identity}
-            item={item}
-            details={details}
-          />
-        );
-      })}
+    <span className="flex min-w-0 shrink-0 flex-wrap items-center justify-start gap-1.5">
+      <Popover>
+        {({ payload }) => {
+          // An open Unknown can resolve to a lone 5h limit. Keep following
+          // that period if a week arrives. Otherwise 5h has its own popover.
+          const plan =
+            payload === "fiveHour"
+              ? short
+              : (long ?? (payload === "unknown" ? short : undefined));
+          return items.map((item) => {
+            const ring = (
+              <SubscriptionUsageRing
+                key="plan"
+                account={account}
+                identity={identity}
+                item={item}
+                details={details}
+              />
+            );
+            if (!item || item === plan) {
+              return ring;
+            }
+            const key = item.kind === "model" ? `model:${item.key}` : item.kind;
+            return <Popover key={key}>{ring}</Popover>;
+          });
+        }}
+      </Popover>
     </span>
   );
 }
@@ -177,9 +201,17 @@ function modelRingShortLabel(label: string): string {
 }
 
 function useSubscriptionWindowLabels(
-  item: SubscriptionUsageDisplayWindow,
+  item: SubscriptionUsageDisplayWindow | null,
 ): readonly [string, string] {
   const { t } = useTranslation();
+  if (!item) {
+    return [
+      t(($) => {
+        return $.chat.subscriptionReset.unknown;
+      }),
+      "?",
+    ];
+  }
   switch (item.kind) {
     case "model": {
       return [
@@ -228,66 +260,117 @@ function useSubscriptionWindowLabels(
 }
 
 function SubscriptionUsageRing({
+  account,
   identity,
   item,
   details,
 }: {
+  readonly account: ModelProviderResponse;
   readonly identity: string;
-  readonly item: SubscriptionUsageDisplayWindow;
+  readonly item: SubscriptionUsageDisplayWindow | null;
   readonly details: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { window } = item;
   const [label, shortLabel] = useSubscriptionWindowLabels(item);
-  const remaining = subscriptionUsageWindowRemainingPercent(window);
-  const tone = usageTone(remaining);
-  const ariaLabel = t(
-    ($) => {
-      return $.settings.accountMenu.subscriptions.usageRemaining;
-    },
-    { provider: identity, window: label },
-  );
+  const remaining = item
+    ? subscriptionUsageWindowRemainingPercent(item.window)
+    : null;
+  const ariaLabel = item
+    ? t(
+        ($) => {
+          return $.settings.accountMenu.subscriptions.usageRemaining;
+        },
+        { provider: identity, window: label },
+      )
+    : label;
+  const hint =
+    !item && !account.subscriptionUsageCachedAt
+      ? t(($) => {
+          return $.settings.models.personal.usageUpdatesOnUse;
+        })
+      : undefined;
   return (
-    <Popover>
+    <>
       <PopoverTrigger
+        payload={item?.kind ?? "unknown"}
         openOnHover
         delay={240}
         closeDelay={180}
         render={
           <Button
             variant="quiet"
-            size="icon-xs"
+            size={item ? "icon-xs" : "sm"}
             aria-label={ariaLabel}
-            className="shrink-0 p-0 pointer-coarse:size-9 [&_svg]:size-7 h-8 w-auto gap-1 rounded-lg pr-1 text-xs font-medium text-foreground tabular-nums pointer-coarse:w-auto"
+            aria-description={hint}
+            className={
+              item
+                ? "shrink-0 p-0 pointer-coarse:size-9 [&_svg]:size-7 h-8 w-auto gap-1 rounded-lg pr-1 text-xs font-medium text-foreground tabular-nums pointer-coarse:w-auto"
+                : "max-w-full gap-1 rounded-lg py-0 pr-1 pl-0 text-xs font-medium whitespace-normal [&_svg]:size-7"
+            }
           />
         }
       >
-        <span
-          role="progressbar"
-          aria-label={ariaLabel}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={remaining ?? undefined}
-          className="relative flex size-7 items-center justify-center"
-        >
-          <SubscriptionUsageRingGraphic
-            shortLabel={shortLabel}
-            remaining={remaining}
-            tone={tone}
-          />
-        </span>
-        <span>{formatUsagePercent(remaining) ?? "—"}</span>
+        {item ? (
+          <span
+            role="progressbar"
+            aria-label={ariaLabel}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={remaining ?? undefined}
+            className="relative flex size-7 items-center justify-center"
+          >
+            <SubscriptionUsageRingGraphic
+              shortLabel={shortLabel}
+              remaining={remaining}
+              tone={usageTone(remaining)}
+            />
+          </span>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="relative flex size-7 shrink-0 items-center justify-center font-semibold"
+          >
+            <CircleDashed
+              className="absolute inset-0 opacity-60"
+              strokeWidth={1.5}
+            />
+            {shortLabel}
+          </span>
+        )}
+        <span>{item ? (formatUsagePercent(remaining) ?? "—") : label}</span>
       </PopoverTrigger>
       <PopoverContent
         aria-label={ariaLabel}
-        side="bottom"
-        align="end"
-        className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] space-y-2 overflow-y-auto overscroll-contain text-sm wrap-anywhere"
+        side={item ? "bottom" : "top"}
+        align={item ? "end" : "center"}
+        className={
+          item
+            ? "max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] space-y-2 overflow-y-auto overscroll-contain text-sm wrap-anywhere"
+            : "w-fit max-w-[var(--available-width)] rounded-lg px-3 py-2 text-xs wrap-anywhere"
+        }
       >
-        <SubscriptionUsageWindowDetails label={label} window={window} />
-        {details}
+        {item ? (
+          <>
+            <SubscriptionUsageWindowDetails
+              label={label}
+              window={item.window}
+            />
+            {details}
+          </>
+        ) : (
+          (hint ?? (
+            <div className="space-y-1">
+              <SubscriptionUsageResetTooltip
+                resetAt={account.subscriptionNextResetAt ?? null}
+              />
+              <SubscriptionUsageUpdatedAt
+                timestamp={account.subscriptionUsageCachedAt}
+              />
+            </div>
+          ))
+        )}
       </PopoverContent>
-    </Popover>
+    </>
   );
 }
 
@@ -344,29 +427,25 @@ function SubscriptionUsageWindowDetails({
   readonly label: string;
   readonly window: SubscriptionUsageWindow;
 }) {
-  const dateFormat = useGet(zonedDateTimeFormat$);
-  const numberFormat = useGet(numberFormat$);
-  const reset = formatSubscriptionUsageReset(
-    window.resetAt,
-    dateFormat,
-    numberFormat,
-  );
   return (
     <div>
       <div className="flex items-center justify-between gap-4">
         <span className="font-medium text-foreground">{label}</span>
       </div>
-      <SubscriptionUsageResetTooltip reset={reset} />
+      <SubscriptionUsageResetTooltip resetAt={window.resetAt} />
     </div>
   );
 }
 
 function SubscriptionUsageResetTooltip({
-  reset,
+  resetAt,
 }: {
-  readonly reset: ReturnType<typeof formatSubscriptionUsageReset>;
+  readonly resetAt: string | null;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const reset = formatSubscriptionUsageReset(resetAt, dateFormat, numberFormat);
   if (reset === null) {
     return (
       <div className="mt-1 text-xs text-muted-foreground">

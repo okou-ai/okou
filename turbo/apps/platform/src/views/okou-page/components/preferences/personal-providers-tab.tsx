@@ -13,9 +13,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Skeleton,
   surfaceVariants,
   Tooltip,
@@ -30,12 +27,12 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { CircleDashed, EllipsisVertical, Plus } from "lucide-react";
+import { EllipsisVertical, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  fallbackSubscriptionUsage,
   formatSubscriptionPlan,
+  subscriptionUsagePlaceholders,
 } from "../../../../lib/subscription-usage-windows.ts";
 import { now } from "../../../../lib/time.ts";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
@@ -252,7 +249,7 @@ function AutoPersonalAccountsReadState({
                   <Skeleton className="size-5 shrink-0" />
                   <Skeleton className="h-4 w-32" />
                 </div>
-                <OAuthAccountTableRowSkeleton />
+                <OAuthAccountTableRowSkeleton type={type} />
               </div>
             );
           })}
@@ -480,8 +477,6 @@ function OAuthAccountTableRow({
   const onActivate = () => {
     detach(activate(account.id, pageSignal), Reason.DomCallback);
   };
-  const usage = fallbackSubscriptionUsage(account);
-  const hasUsage = !account.needsReconnect && usage !== null;
   const visibleEmail = nonBlank(account.accountEmail);
   const visibleWorkspace = nonBlank(account.workspaceName);
   const visibleIdentity =
@@ -522,7 +517,7 @@ function OAuthAccountTableRow({
           detail={detail}
           identity={visibleIdentity}
           updatedAt={
-            hasUsage && !account.globalResetAt
+            !account.needsReconnect && !account.globalResetAt
               ? account.subscriptionUsageCachedAt
               : null
           }
@@ -551,15 +546,12 @@ function OAuthAccountTableRow({
                 return $.settings.models.personal.reconnectAccount;
               })}
             </Button>
-          ) : hasUsage ? (
+          ) : (
             <SubscriptionUsageRings
               identity={accessibleIdentity}
-              usage={usage}
-              className="ml-0 min-w-0 flex-wrap justify-start"
+              account={account}
               details={<AccountUsageDetails account={account} />}
             />
-          ) : (
-            <MissingAccountUsage account={account} />
           )}
         </div>
         <div
@@ -581,65 +573,6 @@ function OAuthAccountTableRow({
         />
       </div>
     </div>
-  );
-}
-
-function MissingAccountUsage({
-  account,
-}: {
-  readonly account: ModelProviderResponse;
-}) {
-  const { t } = useTranslation();
-  if (
-    account.type !== "codex-oauth-token" ||
-    account.subscriptionUsageCachedAt ||
-    account.subscriptionNextResetAt ||
-    account.subscriptionResetPeriod ||
-    account.lastRefreshErrorCode
-  ) {
-    return <span className="text-xs text-muted-foreground">—</span>;
-  }
-  const unknown = t(($) => {
-    return $.chat.subscriptionReset.unknown;
-  });
-  const hint = t(($) => {
-    return $.settings.models.personal.usageUpdatesOnUse;
-  });
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={240}
-        closeDelay={180}
-        render={
-          <Button
-            variant="quiet"
-            size="sm"
-            aria-description={hint}
-            className="max-w-full gap-1 rounded-lg py-0 pr-1 pl-0 text-xs font-medium whitespace-normal [&_svg]:size-7"
-          />
-        }
-      >
-        <span
-          aria-hidden="true"
-          className="relative flex size-7 shrink-0 items-center justify-center font-semibold"
-        >
-          <CircleDashed
-            className="absolute inset-0 opacity-60"
-            strokeWidth={1.5}
-          />
-          ?
-        </span>
-        <span>{unknown}</span>
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label={unknown}
-        side="top"
-        className="w-fit max-w-[var(--available-width)] rounded-lg px-3 py-2 text-xs wrap-anywhere"
-      >
-        {hint}
-      </PopoverContent>
-    </Popover>
   );
 }
 
@@ -831,7 +764,11 @@ function OAuthAccountIdentity({
   );
 }
 
-function OAuthAccountTableRowSkeleton() {
+function OAuthAccountTableRowSkeleton({
+  type,
+}: {
+  readonly type: SubscriptionLinkingProvider;
+}) {
   return (
     <div
       role="row"
@@ -852,8 +789,9 @@ function OAuthAccountTableRowSkeleton() {
           <Skeleton className="h-5 w-12 rounded" />
         </div>
         <div role="cell" className="flex items-center gap-1.5">
-          <Skeleton className="h-7 w-7 rounded-full" />
-          <Skeleton className="h-7 w-7 rounded-full" />
+          {subscriptionUsagePlaceholders(type, "settings").map((slot) => {
+            return <Skeleton key={slot} className="h-7 w-7 rounded-full" />;
+          })}
         </div>
       </div>
       <div role="cell" className={ACCOUNT_MENU_CLASS}>

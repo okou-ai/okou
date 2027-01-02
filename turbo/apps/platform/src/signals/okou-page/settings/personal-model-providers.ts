@@ -14,6 +14,7 @@ import {
 import { i18n } from "../../../i18n/index.ts";
 import { monotonicNow, now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
+import { waitForSubscriptionReadOrReload$ } from "../../external/user-models.ts";
 
 // ---------------------------------------------------------------------------
 // Account dialogs
@@ -239,9 +240,17 @@ export const settingsProviders$ = computed(async (get) => {
 });
 
 export const activatePersonalOAuthCredentialAccount$ = command(
-  async ({ set }, accountId: string, signal: AbortSignal) => {
+  async ({ get, set }, accountId: string, signal: AbortSignal) => {
     await set(activatePersonalModelProviderAccount$, accountId, signal);
     signal.throwIfAborted();
+    // The select response and runModelsChanged can invalidate the list in
+    // either order. Only the current read can update the account and quota.
+    let providers;
+    do {
+      providers = get(personalConfiguredProviders$);
+      await set(waitForSubscriptionReadOrReload$, providers, signal);
+      signal.throwIfAborted();
+    } while (providers !== get(personalConfiguredProviders$));
     toast.success(
       i18n.t(($) => {
         return $.settings.models.toasts.accountSwitched;

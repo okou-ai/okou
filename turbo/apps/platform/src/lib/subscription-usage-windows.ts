@@ -10,6 +10,15 @@ const WEEK_WINDOW_SECONDS = 604_800;
 
 type SubscriptionPeriod = "fiveHour" | "week" | "month";
 
+export function subscriptionUsagePlaceholders(
+  type: ModelProviderResponse["type"],
+  view: "settings" | "menu",
+) {
+  return type === "grok" || (view === "menu" && type === "codex-oauth-token")
+    ? ["primary"]
+    : ["primary", "secondary"];
+}
+
 export type SubscriptionUsageDisplayWindow =
   | {
       readonly kind: SubscriptionPeriod;
@@ -66,7 +75,7 @@ export function fallbackSubscriptionUsage(
   }
 }
 
-export function subscriptionUsageWindows(
+function subscriptionUsageWindows(
   usage: SubscriptionUsage | null | undefined,
 ): readonly {
   readonly kind: SubscriptionPeriod;
@@ -102,7 +111,8 @@ export function subscriptionUsageWindows(
       kind: SubscriptionPeriod;
       window: SubscriptionUsageWindow;
     } => {
-      return isVisibleWindow(item.window);
+      // The period can be known before the first percentage or reset time.
+      return item.window !== null;
     },
   );
 }

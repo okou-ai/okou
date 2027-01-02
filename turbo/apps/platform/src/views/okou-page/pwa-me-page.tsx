@@ -141,7 +141,7 @@ function MeMenu({
   );
 }
 
-function MeSubscriptions() {
+function MeSubscriptions({ actions }: { readonly actions: AccountActions }) {
   const { loading, rows } = useSubscriptionUsageRows();
   if (!loading && rows.length === 0) {
     return null;
@@ -153,6 +153,7 @@ function MeSubscriptions() {
         loading={loading}
         rows={rows}
         resetControl="button"
+        onOpenUsage={actions.handleOpenModel}
       />
     </div>
   );
@@ -176,7 +177,7 @@ function MeUsage({ actions }: { readonly actions: AccountActions }) {
       <MeAction icon={Coins} onClick={actions.handleOpenCreditBalance}>
         {loading ? usageLabel : (creditLabel ?? usageLabel)}
       </MeAction>
-      <MeSubscriptions />
+      <MeSubscriptions actions={actions} />
     </section>
   );
 }
