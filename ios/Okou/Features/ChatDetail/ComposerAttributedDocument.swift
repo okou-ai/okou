@@ -308,7 +308,7 @@ final class ComposerReferenceAttachment: NSTextAttachment {
         withAttributes: [
           .font: labelFont,
           .foregroundColor: UIColor(OkouColor.foreground),
-          .paragraphStyle: paragraph,
+          .paragraphStyle: paragraph
         ])
     }
   }

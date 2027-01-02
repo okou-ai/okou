@@ -86,8 +86,8 @@ selection order.
   computers by their bound identity.
 - **iOS:** Composer drafts render rounded state-layer inline pills (`6pt`
   thumbnail radius, `state-selected-hover` light / `state-selected` dark fill,
-  `state-pressed` hairline, `selected-foreground` icon) sized to the text font's
-  `lineHeight` with a `1pt` vertical inset so inserting a reference never
+  `state-pressed` hairline, `selected-foreground` icon) sized to the surrounding
+  text line height with a `1pt` vertical inset so inserting a reference never
   expands line height, showing the icon (`message-circle`, `monitor`, `folder`,
   `file`, `terminal`, or `package`) and title only (no localized type label or
   vertical rule). Show workspace files and folders by path without a leading

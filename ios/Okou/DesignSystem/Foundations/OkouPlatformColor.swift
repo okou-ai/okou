@@ -51,7 +51,8 @@ extension OkouColor {
   /// `state-selected` in dark so it clears every dark surface without blending into `gray-200`.
   static let inlineReferenceBackground = Color(
     uiColor: UIColor { traits in
-      let color = traits.userInterfaceStyle == .dark ? OkouColor.stateSelected : OkouColor.stateSelectedHover
+      let color =
+        traits.userInterfaceStyle == .dark ? OkouColor.stateSelected : OkouColor.stateSelectedHover
       return UIColor(color).resolvedColor(with: traits)
     })
 }
