@@ -4694,6 +4694,7 @@
         "chooseApp": "Pilih aplikasi untuk mendapatkan prompt-nya.",
         "chooseComputer": "Pilih komputer untuk mendapatkan prompt.",
         "computerTitle": "Coba tugas dari {{client}}",
+        "for": "Prompt untuk {{client}}",
         "hint": "Contoh ini hanya membaca informasi.",
         "openOkou": "Buka Okou",
         "paste": "Sekarang tempelkan ke {{client}}.",

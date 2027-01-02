@@ -4694,6 +4694,7 @@
         "chooseApp": "選擇應用程式後，這裡會顯示提示詞。",
         "chooseComputer": "選擇電腦後，這裡會顯示提示詞。",
         "computerTitle": "用 {{client}} 試一個任務",
+        "for": "{{client}} 提示詞",
         "hint": "這些範例只會讀取資訊。",
         "openOkou": "開啟 Okou",
         "paste": "現在貼到 {{client}}。",

@@ -4755,6 +4755,7 @@
         "chooseApp": "Escolha um app para obter o prompt.",
         "chooseComputer": "Escolha um computador para obter um prompt.",
         "computerTitle": "Teste uma tarefa pelo {{client}}",
+        "for": "Prompt para {{client}}",
         "hint": "Estes exemplos só leem informações.",
         "openOkou": "Abrir Okou",
         "paste": "Agora cole no {{client}}.",

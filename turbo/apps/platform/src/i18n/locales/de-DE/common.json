@@ -4713,6 +4713,7 @@
         "chooseApp": "Wähle eine App, um ihren Prompt zu erhalten.",
         "chooseComputer": "Wähle einen Computer, um einen Prompt zu erhalten.",
         "computerTitle": "Probiere eine Aufgabe in {{client}} aus",
+        "for": "Prompt für {{client}}",
         "hint": "Diese Beispiele lesen nur Informationen.",
         "openOkou": "Okou öffnen",
         "paste": "Jetzt in {{client}} einfügen.",

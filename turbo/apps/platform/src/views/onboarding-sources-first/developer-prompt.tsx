@@ -76,10 +76,17 @@ function PromptCard({
     <div className={stepSurface({ className: "overflow-hidden" })}>
       <div className="grid gap-4 p-4 sm:p-5">
         {tasks}
-        <p className="min-h-21 sm:min-h-14 text-base leading-7 text-pretty wrap-anywhere select-text">
-          {prompt}
-        </p>
-        <div className="flex min-h-10 items-center gap-3">
+        <div className="flex min-h-10 items-center justify-between gap-3">
+          <p role="status" className="min-w-0 text-sm leading-5 font-medium">
+            {t(
+              ($) => {
+                return copied
+                  ? $.onboarding.developer.prompt.paste
+                  : $.onboarding.developer.prompt.for;
+              },
+              { client },
+            )}
+          </p>
           <CopyButton
             copyAction={async () => {
               await navigator.clipboard.writeText(prompt);
@@ -115,19 +122,10 @@ function PromptCard({
               );
             }}
           />
-          <p
-            role="status"
-            className="min-w-0 flex-1 text-sm leading-5 text-muted-foreground"
-          >
-            {copied &&
-              t(
-                ($) => {
-                  return $.onboarding.developer.prompt.paste;
-                },
-                { client },
-              )}
-          </p>
         </div>
+        <p className="min-h-21 sm:min-h-14 text-base leading-7 text-pretty wrap-anywhere select-text">
+          {prompt}
+        </p>
       </div>
       <div className="grid gap-0.5 bg-muted p-4 sm:px-5">
         <p className="text-xs leading-5 text-muted-foreground">
