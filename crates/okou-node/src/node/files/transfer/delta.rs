@@ -51,13 +51,13 @@ const EMPTY_DIGEST: [u8; DIGEST_LEN] = [
 const OP_COPY_BLOCKS: u8 = 0x01;
 const OP_LITERAL: u8 = 0x02;
 
-/// Deterministic power-of-two block size (~sqrt(basis_size)) bounded so every
+/// Deterministic power-of-two block size (~2*sqrt(basis_size)) bounded so every
 /// file's signature stays within `MAX_BLOCKS` entries (`<= 768 KiB` raw).
 pub(super) fn block_size(basis_size: u64) -> Option<usize> {
     if basis_size == 0 {
         return Some(0);
     }
-    let root = basis_size.isqrt();
+    let root = basis_size.isqrt().saturating_mul(2);
     let mut bs = MIN_BLOCK_SIZE as u64;
     while bs < root && bs < MAX_NORMAL_BLOCK_SIZE as u64 {
         bs <<= 1;
@@ -106,6 +106,10 @@ impl RollingHash {
     fn compute(block: &[u8]) -> Self {
         #[cfg(target_arch = "x86_64")]
         {
+            if std::arch::is_x86_feature_detected!("avx2") {
+                // SAFETY: `is_x86_feature_detected!("avx2")` guarantees AVX2 support.
+                return unsafe { Self::compute_avx2(block) };
+            }
             // SAFETY: SSE2 is part of the baseline x86_64 ISA.
             unsafe { Self::compute_sse2(block) }
         }
@@ -169,6 +173,56 @@ impl RollingHash {
             sums = vpadalq_u16(sums, vpaddlq_u8(bytes));
         }
         Self::finish(vaddvq_u32(sums), vaddvq_u32(weighted), tail, block.len())
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn compute_avx2(block: &[u8]) -> Self {
+        use std::arch::x86_64::{
+            __m256i, _mm256_add_epi32, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16,
+            _mm256_sad_epu8, _mm256_set1_epi16, _mm256_setr_epi8, _mm256_setzero_si256,
+            _mm256_slli_epi32, _mm256_storeu_si256,
+        };
+        let zero = _mm256_setzero_si256();
+        let weights = _mm256_setr_epi8(
+            32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11,
+            10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+        );
+        let ones = _mm256_set1_epi16(1);
+        let mut vs1 = zero;
+        let mut vs2 = zero;
+        let (chunks, tail) = block.as_chunks::<32>();
+        for chunk in chunks {
+            // SAFETY: `chunk` is 32 readable bytes and `_mm256_loadu_si256` permits unaligned loads.
+            let v = unsafe { _mm256_loadu_si256(chunk.as_ptr().cast::<__m256i>()) };
+            vs2 = _mm256_add_epi32(vs2, _mm256_slli_epi32(vs1, 5));
+            let pairs = _mm256_maddubs_epi16(v, weights);
+            let prod = _mm256_madd_epi16(pairs, ones);
+            vs2 = _mm256_add_epi32(vs2, prod);
+            vs1 = _mm256_add_epi32(vs1, _mm256_sad_epu8(v, zero));
+        }
+        let mut a1 = [0u32; 8];
+        let mut a2 = [0u32; 8];
+        // SAFETY: `a1` and `a2` are 32 writable bytes and `_mm256_storeu_si256` permits unaligned stores.
+        unsafe {
+            _mm256_storeu_si256(a1.as_mut_ptr().cast::<__m256i>(), vs1);
+            _mm256_storeu_si256(a2.as_mut_ptr().cast::<__m256i>(), vs2);
+        }
+        let [s1_0, _, s1_2, _, s1_4, _, s1_6, _] = a1;
+        let [s2_0, s2_1, s2_2, s2_3, s2_4, s2_5, s2_6, s2_7] = a2;
+        let s1 = s1_0
+            .wrapping_add(s1_2)
+            .wrapping_add(s1_4)
+            .wrapping_add(s1_6);
+        let s2 = s2_0
+            .wrapping_add(s2_1)
+            .wrapping_add(s2_2)
+            .wrapping_add(s2_3)
+            .wrapping_add(s2_4)
+            .wrapping_add(s2_5)
+            .wrapping_add(s2_6)
+            .wrapping_add(s2_7);
+        Self::finish(s1, s2, tail, block.len())
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -425,7 +479,7 @@ impl Signature {
                 source_size < MIN_DELTA_BYTES && u64::from(*basis_size) == source_size
             }
             Self::Blocks(table) => {
-                table.whole_digest.is_some() == (source_size == table.basis_size)
+                (table.whole_digest.is_none() || source_size == table.basis_size)
                     && eligible(source_size, table.basis_size)
             }
         }
@@ -469,7 +523,6 @@ impl Signature {
                 hasher.update(region);
             }
             for chunk in region.chunks(bs) {
-                files::check_active(cancelled)?;
                 blocks.push(BlockSig {
                     weak: RollingHash::compute(chunk).value(),
                     strong: strong_hash(chunk),
@@ -536,7 +589,6 @@ impl Signature {
                 hasher.update(chunk);
             }
             for block in chunk.chunks(bs) {
-                files::check_active(cancelled)?;
                 blocks.push(BlockSig {
                     weak: RollingHash::compute(block).value(),
                     strong: strong_hash(block),
@@ -708,11 +760,15 @@ fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
     Ok(u64::from_be_bytes(arr))
 }
 
+const SIG_PROBE_BYTES: usize = 4 * 1024;
+
 #[derive(Default)]
 pub struct SignatureEncoder {
     compressor: Option<zstd::bulk::Compressor<'static>>,
     scratch: Vec<u8>,
+    probe: Vec<u8>,
     first_buf: Vec<u8>,
+    backoff: block::ProbeBackoff,
 }
 
 /// Write one length-prefixed signature frame (`[frame_len: u32][raw_len: u32][wire]`).
@@ -727,19 +783,33 @@ pub async fn write_signature_frame(
     if raw_len == 0 || raw_len > MAX_SIG_FRAME {
         return Err(Error::BadRequest("Invalid delta signature frame length"));
     }
-    let (raw, compressed_len) = if raw_len >= 1024 {
-        let mut owned = std::mem::take(encoder);
-        let (raw, written, returned) = tokio::task::spawn_blocking(move || {
-            let enc = match &mut owned.compressor {
-                Some(enc) => enc,
-                None => owned.compressor.insert(zstd::bulk::Compressor::new(-1)?),
-            };
-            let written = block::compress_to_scratch(enc, &raw, &mut owned.scratch)?;
-            Ok::<_, io::Error>((raw, written, owned))
-        })
-        .await
-        .map_err(io::Error::other)??;
-        *encoder = returned;
+    let (raw, compressed_len) = if raw_len >= 1024 && encoder.backoff.should_probe() {
+        let mut compressor = match encoder.compressor.take() {
+            Some(enc) => enc,
+            None => zstd::bulk::Compressor::new(-1)?,
+        };
+        let (raw, written) = if raw_len <= SIG_PROBE_BYTES {
+            let written = block::compress_to_scratch(&mut compressor, &raw, &mut encoder.scratch)?;
+            encoder.compressor = Some(compressor);
+            (raw, written)
+        } else if let Some(sample) = raw.get(..SIG_PROBE_BYTES)
+            && block::compress_to_scratch(&mut compressor, sample, &mut encoder.probe)?.is_none()
+        {
+            encoder.compressor = Some(compressor);
+            (raw, None)
+        } else {
+            let mut scratch = std::mem::take(&mut encoder.scratch);
+            let (raw, written, compressor, scratch) = tokio::task::spawn_blocking(move || {
+                let written = block::compress_to_scratch(&mut compressor, &raw, &mut scratch)?;
+                Ok::<_, io::Error>((raw, written, compressor, scratch))
+            })
+            .await
+            .map_err(io::Error::other)??;
+            encoder.compressor = Some(compressor);
+            encoder.scratch = scratch;
+            (raw, written)
+        };
+        encoder.backoff.record(written.is_some());
         (raw, written)
     } else {
         (raw, None)
@@ -1747,6 +1817,46 @@ where
     }
 }
 
+/// Return `true` when `ops` consists solely of `OP_COPY_BLOCKS` instructions
+/// copying `0..target_len` from identical offsets of a same-size basis.
+/// Malformed streams return `false` so the standard apply path reports canonical errors.
+#[cfg(not(target_os = "android"))]
+pub(super) fn is_identity_delta(mut ops: &[u8], sig: &Signature, target_len: usize) -> bool {
+    let expected_size = target_len as u64;
+    if expected_size == 0 || sig.basis_size() != expected_size {
+        return false;
+    }
+    let mut written = 0u64;
+    while !ops.is_empty() {
+        let Ok(tag_bytes) = take_bytes(&mut ops, 1) else {
+            return false;
+        };
+        if tag_bytes.first() != Some(&OP_COPY_BLOCKS) {
+            return false;
+        }
+        let Ok(args) = take_bytes(&mut ops, 8) else {
+            return false;
+        };
+        let (Ok(start), Ok(count)) = (read_u32_be(args, 0), read_u32_be(args, 4)) else {
+            return false;
+        };
+        let Ok((offset, len)) = sig.block_range(start, count) else {
+            return false;
+        };
+        if offset != written {
+            return false;
+        }
+        let Some(new_len) = written.checked_add(len) else {
+            return false;
+        };
+        if new_len > expected_size {
+            return false;
+        }
+        written = new_len;
+    }
+    written == expected_size
+}
+
 /// Return `true` when every `OP_COPY_BLOCKS` instruction copies from the exact
 /// offset it writes to and the op stream reconstructs `target_len` valid bytes.
 /// Malformed streams return `false` so the standard apply path reports canonical errors.
@@ -2327,7 +2437,7 @@ mod tests {
         assert!(decoded.is_eligible_for(1234));
         assert!(!decoded.is_eligible_for(4096));
 
-        // Blocks without whole digest (different size) vs BlocksWithDigest (same size)
+        // Blocks without whole digest (valid for both different and equal sizes) vs BlocksWithDigest (same size only)
         let medium = deterministic_bytes(8192, 8);
         let sig_no_digest =
             Signature::from_reader(&mut Cursor::new(medium.as_slice()), 8192, false, &cancel)
@@ -2337,7 +2447,7 @@ mod tests {
                 .unwrap();
         assert!(sig_no_digest.whole_digest().is_none());
         assert!(sig_no_digest.is_eligible_for(16384));
-        assert!(!sig_no_digest.is_eligible_for(8192));
+        assert!(sig_no_digest.is_eligible_for(8192));
         assert!(sig_with_digest.matches_whole(8192, &digest_bytes(&medium)));
         assert!(sig_with_digest.is_eligible_for(8192));
         assert!(!sig_with_digest.is_eligible_for(16384));
@@ -3272,5 +3382,103 @@ mod tests {
         ));
         assert!(!is_in_place_delta(&[0xFF], &sig, edited.len()));
         assert!(!is_in_place_delta(&ops, &sig, edited.len() + 1));
+    }
+
+    #[test]
+    fn rolling_hash_simd_matches_scalar_across_lengths_and_alignments() {
+        let data = deterministic_bytes(4200, 42);
+        for offset in 0..33 {
+            for len in [
+                0usize, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 1024, 2048, 4096,
+            ] {
+                let slice = &data[offset..offset + len];
+                let scalar = RollingHash::compute_scalar(slice).value();
+                assert_eq!(
+                    RollingHash::compute(slice).value(),
+                    scalar,
+                    "compute mismatch at offset={offset} len={len}"
+                );
+                #[cfg(target_arch = "x86_64")]
+                {
+                    let sse2 = unsafe { RollingHash::compute_sse2(slice) }.value();
+                    assert_eq!(sse2, scalar, "sse2 mismatch at offset={offset} len={len}");
+                    if std::arch::is_x86_feature_detected!("avx2") {
+                        let avx2 = unsafe { RollingHash::compute_avx2(slice) }.value();
+                        assert_eq!(avx2, scalar, "avx2 mismatch at offset={offset} len={len}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn identity_delta_detection_accepts_full_copy_and_rejects_edits_or_malformed() {
+        let cancelled = CancellationToken::new();
+        let basis = deterministic_bytes(130 * 1024 + 37, 29);
+        let sig = Signature::from_slice(&basis, false, &cancelled).unwrap();
+
+        let (identity_ops, _) = encode_slice(&basis, sig.clone());
+        assert!(is_identity_delta(&identity_ops, &sig, basis.len()));
+        assert!(!is_identity_delta(&identity_ops, &sig, basis.len() - 1));
+        assert!(!is_identity_delta(&identity_ops, &sig, 0));
+
+        // Any literal edit is not an identity delta.
+        let mut edited = basis.clone();
+        edited[1234] ^= 1;
+        let (edited_ops, _) = encode_slice(&edited, sig.clone());
+        assert!(!is_identity_delta(&edited_ops, &sig, edited.len()));
+
+        // Malformed or truncated streams fail closed.
+        assert!(!is_identity_delta(
+            &identity_ops[..identity_ops.len() - 1],
+            &sig,
+            basis.len()
+        ));
+        assert!(!is_identity_delta(&[0xFF], &sig, basis.len()));
+    }
+
+    #[tokio::test]
+    async fn signature_encoder_backs_off_incompressible_and_compresses_repetitive() {
+        let mut encoder = SignatureEncoder::default();
+        let mut decompressor = None;
+        let incompressible = deterministic_bytes(16 * 1024, 91);
+
+        // Send enough incompressible frames to trigger probe backoff; each round-trips raw.
+        for _ in 0..5 {
+            let (mut writer, mut reader) = tokio::io::duplex(32 * 1024);
+            let (w_res, r_res) = tokio::join!(
+                write_signature_frame(&mut writer, incompressible.clone(), &mut encoder),
+                read_signature_frame(&mut reader, &mut decompressor),
+            );
+            w_res.unwrap();
+            assert_eq!(r_res.unwrap(), incompressible);
+        }
+
+        // Fresh encoder compresses both inline (<= 4 KiB) and spawn_blocking (> 4 KiB) repetitive frames.
+        let mut fresh = SignatureEncoder::default();
+        for len in [2 * 1024, 16 * 1024] {
+            let repetitive = vec![0u8; len];
+            let (mut writer, mut reader) = tokio::io::duplex(32 * 1024);
+            let (w_res, wire_and_decoded) = tokio::join!(
+                write_signature_frame(&mut writer, repetitive.clone(), &mut fresh),
+                async {
+                    let body = frame::read_bytes(&mut reader, 4 + MAX_SIG_FRAME)
+                        .await
+                        .unwrap();
+                    let wire_len = body.len() - 4;
+                    let mut cursor = std::io::Cursor::new(
+                        [&(body.len() as u32).to_be_bytes()[..], &body].concat(),
+                    );
+                    let decoded = read_signature_frame(&mut cursor, &mut decompressor)
+                        .await
+                        .unwrap();
+                    (wire_len, decoded)
+                }
+            );
+            w_res.unwrap();
+            assert!(wire_and_decoded.0 < repetitive.len());
+            assert_eq!(wire_and_decoded.1, repetitive);
+        }
     }
 }

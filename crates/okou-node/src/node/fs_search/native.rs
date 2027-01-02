@@ -46,6 +46,10 @@ impl WorkspaceFileIndex {
         self.cache.blocking_lock().invalidate();
     }
 
+    pub(crate) async fn invalidate_async(&self) {
+        self.cache.lock().await.invalidate();
+    }
+
     pub(crate) fn invalidate_upload(&self, path: &Path, parent: (u64, u64)) {
         // Direct writes need no path lookup. Only resolve the parent if
         // another workspace could keep its index.

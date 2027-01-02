@@ -369,8 +369,49 @@ struct PendingItem {
 }
 
 struct CopyItem {
-    path: PathBuf,
+    target: ItemTarget,
     version: FileVersion,
+}
+
+fn target_dir_index(target: &ItemTarget) -> Option<u32> {
+    match target {
+        ItemTarget::Child { dir, .. } => Some(*dir),
+        ItemTarget::Dir(_) | ItemTarget::Path(_) => None,
+    }
+}
+
+fn open_copy_item_cached(
+    target: &ItemTarget,
+    version: FileVersion,
+    dirs: &[WindowDir],
+    leaves: &LeafArena,
+    use_dir_fd: bool,
+    next_dir: Option<u32>,
+    cached_dir: &mut Option<(u32, rustix::fd::OwnedFd)>,
+) -> files::Result<(fs::File, fs::Metadata)> {
+    if let ItemTarget::Child { dir, leaf } = target {
+        if use_dir_fd && let Some(window_dir) = dirs.get(*dir as usize) {
+            if cached_dir.as_ref().is_some_and(|(idx, _)| idx != dir) {
+                *cached_dir = None;
+            }
+            if cached_dir.is_none()
+                && next_dir == Some(*dir)
+                && let Ok((Some(fd), current)) = open_verify_dir(&window_dir.path)
+                && FileType::from_raw_mode(current.st_mode) == FileType::Directory
+                && native::stat_id(&current) == (window_dir.dev, window_dir.ino)
+            {
+                *cached_dir = Some((*dir, fd));
+            }
+            if let Some((_, fd)) = cached_dir.as_ref() {
+                return open_verified(fd.as_fd(), leaves.cstr(*leaf)?, version);
+            }
+        }
+        let path = resolve_target_path(dirs, leaves, target)?;
+        return open_verified(CWD, &path, version);
+    }
+    *cached_dir = None;
+    let path = resolve_target_path(dirs, leaves, target)?;
+    open_verified(CWD, &path, version)
 }
 
 fn open_verified<P: rustix::path::Arg>(
@@ -889,15 +930,31 @@ impl PackedInput {
         size: u64,
         mut raw: Vec<u8>,
         budget: ReuseBudget,
+        dirs: Arc<Vec<WindowDir>>,
+        leaves: Arc<LeafArena>,
     ) -> files::Result<Self> {
         native::run_change(move |cancelled| {
             block::ensure_scratch_len(&mut raw, size as usize);
+            let (workers, use_dir_fd, _lease) =
+                FD_POOL.reuse_workers_with_dir(budget.io_workers(batch.len(), size));
             let read = |entries: &[BatchFile], mut buf: &mut [u8]| -> files::Result<Vec<_>> {
                 let mut digests = Vec::with_capacity(entries.len());
-                for entry in entries {
+                let mut cached_dir: Option<(u32, rustix::fd::OwnedFd)> = None;
+                for (idx, entry) in entries.iter().enumerate() {
                     native::check_active(cancelled)?;
                     let item = &entry.item;
-                    let (mut file, _) = open_verified(CWD, &item.path, item.version)?;
+                    let next_dir = entries
+                        .get(idx + 1)
+                        .and_then(|next| target_dir_index(&next.item.target));
+                    let (mut file, _) = open_copy_item_cached(
+                        &item.target,
+                        item.version,
+                        &dirs,
+                        &leaves,
+                        use_dir_fd,
+                        next_dir,
+                        &mut cached_dir,
+                    )?;
                     let (src, rest) = buf.split_at_mut(item.version.size as usize);
                     std::io::Read::read_exact(&mut file, src)?;
                     if entry.reuse {
@@ -907,7 +964,6 @@ impl PackedInput {
                 }
                 Ok(digests)
             };
-            let (workers, _lease) = FD_POOL.reuse_workers(budget.cpu_workers(batch.len(), size));
             let digests = if workers == 1 {
                 read(&batch, &mut raw)?
             } else {
@@ -1011,11 +1067,13 @@ impl Block {
     async fn prepare(
         io: &mut (impl AsyncRead + Unpin),
         batch: Vec<BatchFile>,
+        dirs: Arc<Vec<WindowDir>>,
+        leaves: Arc<LeafArena>,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let reuse_count = batch.iter().filter(|f| f.reuse).count();
         if reuse_count == 0 {
-            return Self::prepare_copy(batch, scratch).await;
+            return Self::prepare_copy(batch, dirs, leaves, scratch).await;
         }
         let size: u64 = batch.iter().map(|f| f.item.version.size).sum();
         let raw_sigs = delta::read_signature_frame(io, &mut scratch.decompressor).await?;
@@ -1041,6 +1099,8 @@ impl Block {
             size,
             std::mem::take(&mut scratch.raw),
             scratch.budget,
+            dirs,
+            leaves,
         )
         .await?;
         Self::prepare_reuse_packed(input, sigs, size, scratch).await
@@ -1048,6 +1108,8 @@ impl Block {
 
     async fn prepare_copy(
         batch: Vec<BatchFile>,
+        dirs: Arc<Vec<WindowDir>>,
+        leaves: Arc<LeafArena>,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         let batch: Vec<CopyItem> = batch.into_iter().map(|f| f.item).collect();
@@ -1071,12 +1133,27 @@ impl Block {
                     "Raw transfer block buffer unavailable",
                 )));
             };
-            for item in &batch {
-                let (mut file, _) = open_verified(CWD, &item.path, item.version)?;
+            let (_, use_dir_fd, _lease) = FD_POOL.reuse_workers_with_dir(1);
+            let mut cached_dir: Option<(u32, rustix::fd::OwnedFd)> = None;
+            for (idx, item) in batch.iter().enumerate() {
+                let next_dir = batch
+                    .get(idx + 1)
+                    .and_then(|next| target_dir_index(&next.target));
+                let (mut file, _) = open_copy_item_cached(
+                    &item.target,
+                    item.version,
+                    &dirs,
+                    &leaves,
+                    use_dir_fd,
+                    next_dir,
+                    &mut cached_dir,
+                )?;
                 let (chunk, rest) = remaining.split_at_mut(item.version.size as usize);
                 std::io::Read::read_exact(&mut file, chunk)?;
                 remaining = rest;
             }
+            drop(cached_dir);
+            drop(_lease);
             let Some(data) = scratch.raw.get(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
@@ -1256,6 +1333,8 @@ impl Block {
     async fn send(
         self,
         writer: &mut (impl AsyncWrite + Unpin),
+        dirs: &[WindowDir],
+        leaves: &LeafArena,
         stats: &mut Stats,
     ) -> Result<Vec<CopyItem>, TransferError> {
         stats.bytes += self.size;
@@ -1266,7 +1345,8 @@ impl Block {
             }
             BlockData::RawCopy => {
                 for item in &self.items {
-                    let source = open_source(item.path.clone(), item.version).await?;
+                    let path = resolve_target_path(dirs, leaves, &item.target)?;
+                    let source = open_source(path, item.version).await?;
                     stats.payload_bytes +=
                         stream::copy(source.file, source.meta.len(), writer).await?;
                 }
@@ -1276,7 +1356,8 @@ impl Block {
                     .items
                     .first()
                     .ok_or(Error::BadRequest("Missing delta source file"))?;
-                let source = open_source(item.path.clone(), item.version).await?;
+                let path = resolve_target_path(dirs, leaves, &item.target)?;
+                let source = open_source(path, item.version).await?;
                 stats.payload_bytes += delta::send_stream(
                     source.file.into_std().await,
                     source.meta.len(),
@@ -1351,34 +1432,36 @@ fn verify_commit_items(
 ) -> files::Result<()> {
     let mut dir_versions: Vec<Option<FileVersion>> = vec![None; dirs.len()];
     let mut extra_dir_versions: Vec<(u32, FileVersion)> = Vec::new();
-    let mut child_checks: Vec<(u32, LeafRef, FileVersion)> = Vec::with_capacity(skips.len());
+    let mut child_checks: Vec<(u32, LeafRef, FileVersion)> =
+        Vec::with_capacity(skips.len() + batch.len());
     let mut path_checks: Vec<(PathBuf, FileVersion)> = Vec::new();
 
-    for item in verified_meta.into_iter().chain(skips) {
-        match item.target {
+    for (target, version) in verified_meta
+        .into_iter()
+        .chain(skips)
+        .map(|item| (item.target, item.version))
+        .chain(batch.into_iter().map(|item| (item.target, item.version)))
+    {
+        match target {
             ItemTarget::Dir(dir_idx) => {
                 let idx = dir_idx as usize;
                 let slot = dir_versions
                     .get_mut(idx)
                     .ok_or_else(|| Error::Internal("Invalid window directory index".into()))?;
                 if slot.is_none() {
-                    *slot = Some(item.version);
+                    *slot = Some(version);
                 } else {
-                    extra_dir_versions.push((dir_idx, item.version));
+                    extra_dir_versions.push((dir_idx, version));
                 }
             }
             ItemTarget::Child { dir, leaf } => {
                 if (dir as usize) >= dirs.len() {
                     return Err(Error::Internal("Invalid window directory index".into()));
                 }
-                child_checks.push((dir, leaf, item.version));
+                child_checks.push((dir, leaf, version));
             }
-            ItemTarget::Path(path) => path_checks.push((path, item.version)),
+            ItemTarget::Path(path) => path_checks.push((path, version)),
         }
-    }
-
-    for item in batch {
-        super::verify_entry(&item.path, item.version)?;
     }
 
     // Group child verifications by directory index so multi-file directories open
@@ -1458,6 +1541,8 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
     payload: impl Future<Output = Result<W, TransferError>>,
     next_files: Vec<BatchFile>,
     next_size: u64,
+    dirs: Arc<Vec<WindowDir>>,
+    leaves: Arc<LeafArena>,
     mut scratch: BlockScratch,
 ) -> Result<(Block, BlockScratch), TransferError> {
     let writing_commit = std::sync::atomic::AtomicBool::new(false);
@@ -1478,6 +1563,8 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
         next_size,
         std::mem::take(&mut scratch.raw),
         scratch.budget,
+        dirs,
+        leaves,
     );
     tokio::pin!(load);
     let mut loaded = None;
@@ -1610,12 +1697,11 @@ async fn send_window(
                 stats.files += 1;
                 match plans.next() {
                     Some(Plan::Copy) => {
-                        let path = resolve_target_path(&dirs, &leaves, &item.target)?;
                         copies.push((
                             pos,
                             BatchFile {
                                 item: CopyItem {
-                                    path,
+                                    target: item.target,
                                     version: item.version,
                                 },
                                 reuse: false,
@@ -1626,12 +1712,11 @@ async fn send_window(
                         }
                     }
                     Some(Plan::Reuse) => {
-                        let path = resolve_target_path(&dirs, &leaves, &item.target)?;
                         copies.push((
                             pos,
                             BatchFile {
                                 item: CopyItem {
-                                    path,
+                                    target: item.target,
                                     version: item.version,
                                 },
                                 reuse: true,
@@ -1685,8 +1770,14 @@ async fn send_window(
     let take_files = |batch: Vec<(usize, BatchFile)>| -> Vec<BatchFile> {
         batch.into_iter().map(|(_, file)| file).collect()
     };
-    let (mut block, mut scratch) =
-        Block::prepare(io, take_files(batches.next().unwrap_or_default()), scratch).await?;
+    let (mut block, mut scratch) = Block::prepare(
+        io,
+        take_files(batches.next().unwrap_or_default()),
+        dirs.clone(),
+        leaves.clone(),
+        scratch,
+    )
+    .await?;
     let mut window_dirs = Some(dirs);
     let mut window_leaves = Some(leaves);
     loop {
@@ -1723,7 +1814,9 @@ async fn send_window(
         }
         .ok_or_else(|| Error::Internal("Missing window leaves for commit".into()))?;
         let payload = async {
-            let batch = block.send(&mut writer, stats).await?;
+            let batch = block
+                .send(&mut writer, &commit_dirs, &commit_leaves, stats)
+                .await?;
             writer.flush().await?;
             // Skips are checked before the first publication. Each directory
             // and its deferred links/subtrees are verified right before the
@@ -1740,12 +1833,27 @@ async fn send_window(
             let next_files = take_files(following);
             let next_has_reuse = next_files.iter().any(|f| f.reuse);
             let next_size: u64 = next_files.iter().map(|f| f.item.version.size).sum();
+            let next_dirs = window_dirs
+                .clone()
+                .ok_or_else(|| Error::Internal("Missing window directories for batch".into()))?;
+            let next_leaves = window_leaves
+                .clone()
+                .ok_or_else(|| Error::Internal("Missing window leaves for batch".into()))?;
             if next_has_reuse && next_size > block::MAX_BYTES {
                 stream::commit(reader, payload).await?;
-                (block, scratch) = Block::prepare(io, next_files, scratch).await?;
-            } else if next_has_reuse {
                 (block, scratch) =
-                    commit_then_reuse(reader, payload, next_files, next_size, scratch).await?;
+                    Block::prepare(io, next_files, next_dirs, next_leaves, scratch).await?;
+            } else if next_has_reuse {
+                (block, scratch) = commit_then_reuse(
+                    reader,
+                    payload,
+                    next_files,
+                    next_size,
+                    next_dirs,
+                    next_leaves,
+                    scratch,
+                )
+                .await?;
             } else {
                 // Write ahead until the receipt arrives. write_all_buf advances
                 // the cursor even if interrupted, so the next commit resumes at
@@ -1756,7 +1864,9 @@ async fn send_window(
                     reader,
                     payload,
                     |mut writer| async move {
-                        let (mut ready, scratch) = Block::prepare_copy(next_files, scratch).await?;
+                        let (mut ready, scratch) =
+                            Block::prepare_copy(next_files, next_dirs, next_leaves, scratch)
+                                .await?;
                         if let BlockData::Packed(wire) = &mut ready.data {
                             tokio::select! {
                                 biased;
@@ -1898,7 +2008,10 @@ mod tests {
                     sigs.push(delta::Signature::missing());
                 }
                 files.push(BatchFile {
-                    item: CopyItem { path, version },
+                    item: CopyItem {
+                        target: ItemTarget::Path(path),
+                        version,
+                    },
                     reuse,
                 });
             }
@@ -1907,6 +2020,8 @@ mod tests {
                 block::MAX_BYTES,
                 std::mem::take(&mut scratch.raw),
                 scratch.budget,
+                Arc::default(),
+                Arc::default(),
             )
             .await
             .unwrap();

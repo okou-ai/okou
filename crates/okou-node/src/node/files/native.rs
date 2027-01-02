@@ -16,7 +16,10 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -53,12 +56,56 @@ pub(crate) fn staging(name: &str) -> bool {
     staging_id(name).is_some()
 }
 
+fn next_staging_id() -> uuid::Uuid {
+    static SEED: OnceLock<[u8; 16]> = OnceLock::new();
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let [
+        b0,
+        b1,
+        b2,
+        b3,
+        b4,
+        b5,
+        b6,
+        b7,
+        b8,
+        b9,
+        b10,
+        b11,
+        b12,
+        b13,
+        b14,
+        b15,
+    ] = *SEED.get_or_init(|| *uuid::Uuid::new_v4().as_bytes());
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let low = u64::from_be_bytes([b8, b9, b10, b11, b12, b13, b14, b15]).wrapping_add(seq);
+    let [n8, n9, n10, n11, n12, n13, n14, n15] = low.to_be_bytes();
+    uuid::Uuid::from_bytes([
+        b0,
+        b1,
+        b2,
+        b3,
+        b4,
+        b5,
+        (b6 & 0x0f) | 0x40,
+        b7,
+        (n8 & 0x3f) | 0x80,
+        n9,
+        n10,
+        n11,
+        n12,
+        n13,
+        n14,
+        n15,
+    ])
+}
+
 fn staging_name_for(id: uuid::Uuid) -> String {
     format!(".okou-tmp-{id}")
 }
 
 fn staging_name() -> String {
-    staging_name_for(uuid::Uuid::new_v4())
+    staging_name_for(next_staging_id())
 }
 
 fn kind(file_type: fs::FileType) -> Kind {
@@ -556,18 +603,28 @@ pub(super) struct WriteDirectory {
 }
 
 impl WriteDirectory {
-    fn from_handle(handle: fs::File, pending_mode: Option<Mode>) -> io::Result<Self> {
+    fn from_handle_with_stat(
+        handle: fs::File,
+        pending_mode: Option<Mode>,
+    ) -> io::Result<(Self, Stat)> {
         let meta = rustix::fs::fstat(&handle)?;
-        Ok(Self {
-            handle,
-            dev: meta.st_dev as _,
-            ino: meta.st_ino as _,
-            dir_mode: meta.st_mode,
-            dir_uid: meta.st_uid,
-            dir_gid: meta.st_gid,
-            pending_mode,
-            publish_cache: local::DirPublishCache::default(),
-        })
+        Ok((
+            Self {
+                handle,
+                dev: meta.st_dev as _,
+                ino: meta.st_ino as _,
+                dir_mode: meta.st_mode,
+                dir_uid: meta.st_uid,
+                dir_gid: meta.st_gid,
+                pending_mode,
+                publish_cache: local::DirPublishCache::default(),
+            },
+            meta,
+        ))
+    }
+
+    fn from_handle(handle: fs::File, pending_mode: Option<Mode>) -> io::Result<Self> {
+        Ok(Self::from_handle_with_stat(handle, pending_mode)?.0)
     }
 
     fn publish_cache_if_unchanged(&self, live: &Stat) -> Option<&local::DirPublishCache> {
@@ -583,7 +640,7 @@ impl WriteDirectory {
 
     pub fn open_existing_child(&self, name: &OsStr) -> Result<Option<(Self, Stat)>> {
         use rustix::{
-            fs::{OFlags, fstat, openat},
+            fs::{OFlags, openat},
             io::Errno,
         };
         let handle = match openat(
@@ -597,21 +654,14 @@ impl WriteDirectory {
             Err(Errno::NOTDIR | Errno::LOOP) => return Err(Error::NotDirectory),
             Err(err) => return Err(err.into()),
         };
-        let meta = fstat(&handle)?;
-        let wd = Self {
-            handle,
-            dev: meta.st_dev as _,
-            ino: meta.st_ino as _,
-            dir_mode: meta.st_mode,
-            dir_uid: meta.st_uid,
-            dir_gid: meta.st_gid,
-            pending_mode: None,
-            publish_cache: local::DirPublishCache::default(),
-        };
-        Ok(Some((wd, meta)))
+        Ok(Some(Self::from_handle_with_stat(handle, None)?))
     }
 
-    pub fn open_child(&self, name: &OsStr, pending_mode: Option<Mode>) -> Result<Self> {
+    pub fn open_child_stat(
+        &self,
+        name: &OsStr,
+        pending_mode: Option<Mode>,
+    ) -> Result<(Self, Stat)> {
         use rustix::fs::{OFlags, openat};
         let handle = openat(
             &self.handle,
@@ -619,7 +669,11 @@ impl WriteDirectory {
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
             Mode::empty(),
         )?;
-        Ok(Self::from_handle(handle.into(), pending_mode)?)
+        Ok(Self::from_handle_with_stat(handle.into(), pending_mode)?)
+    }
+
+    pub fn open_child(&self, name: &OsStr, pending_mode: Option<Mode>) -> Result<Self> {
+        Ok(self.open_child_stat(name, pending_mode)?.0)
     }
 
     pub fn create_child(&self, name: &OsStr, mode: Mode) -> Result<Self> {
@@ -680,7 +734,7 @@ impl StagedFile {
     fn create(directory: Arc<WriteDirectory>, mode: Mode) -> io::Result<(Self, fs::File)> {
         use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
-        let id = uuid::Uuid::new_v4();
+        let id = next_staging_id();
         let name = staging_name_for(id);
         active_uploads().insert(id);
         let file = openat(
@@ -2447,5 +2501,19 @@ mod tests {
         assert_eq!(fs::read(moved4.join("note.txt")).unwrap(), b"original");
         assert_eq!(fs::read_dir(&sub4).unwrap().count(), 0);
         assert_eq!(fs::read_dir(&moved4).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn next_staging_id_generates_unique_valid_rfc4122_v4_staging_names() {
+        let mut seen = BTreeSet::new();
+        for _ in 0..1024 {
+            let id = next_staging_id();
+            assert_eq!(id.get_version(), Some(uuid::Version::Random));
+            assert_eq!(id.get_variant(), uuid::Variant::RFC4122);
+            let name = staging_name_for(id);
+            assert!(staging(&name));
+            assert_eq!(staging_id(&name), Some(id));
+            assert!(seen.insert(id));
+        }
     }
 }

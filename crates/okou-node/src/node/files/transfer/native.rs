@@ -39,7 +39,14 @@ const MAX_REUSE_WORKERS: usize = 4;
 
 const MAX_POOL_FDS: usize = 512;
 const PER_TRANSFER_DIRECTORIES: usize = 32;
+#[cfg(not(target_os = "macos"))]
 const PER_TRANSFER_PUBLICATIONS: usize = 8;
+// On macOS APFS, >2 concurrent publish workers inflate aggregate CPU >2x via
+// volume/vnode lock contention for minimal wall gain.
+#[cfg(target_os = "macos")]
+const MAX_PUBLISH_WORKERS: usize = 2;
+#[cfg(not(target_os = "macos"))]
+const MAX_PUBLISH_WORKERS: usize = PER_TRANSFER_PUBLICATIONS;
 const MIN_SCAN_HANDLES: usize = 2;
 const MIN_WAVE_DIRS: usize = 4;
 const MIN_PUBLICATIONS: usize = 2;
@@ -160,6 +167,29 @@ impl FdPool {
         (1 + reserved, Some(lease))
     }
 
+    // Reserve extra worker descriptors plus a 1-FD transient `dir_fd` cursor
+    // per worker. The calling thread already has one implicit file descriptor,
+    // so `w` workers lease `2 * w - 1` descriptors.
+    fn reuse_workers_with_dir(&'static self, requested: usize) -> (usize, bool, Option<PoolLease>) {
+        let cap = transfer_fd_cap();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let avail = cap.saturating_sub(state.held_fds + state.leased_fds);
+        if avail == 0 {
+            return (1, false, None);
+        }
+        let workers = avail.div_ceil(2).clamp(1, requested.max(1));
+        let reserved = workers * 2 - 1;
+        state.leased_fds += reserved;
+        state.active_leases += 1;
+        let lease = PoolLease {
+            pool: self,
+            reserved,
+            dir_limit: 0,
+            publications: 0,
+        };
+        (workers, true, Some(lease))
+    }
+
     async fn acquire_prepare(
         &'static self,
         current_open: usize,
@@ -211,7 +241,7 @@ impl FdPool {
         file_count: usize,
         max_directories: usize,
     ) -> PoolLease {
-        let desired_pubs = file_count.clamp(1, PER_TRANSFER_PUBLICATIONS);
+        let desired_pubs = file_count.clamp(1, MAX_PUBLISH_WORKERS);
         let desired_extra_dirs = max_directories.saturating_sub(current_open);
         let min_pubs = MIN_PUBLICATIONS.min(desired_pubs);
         let min_extra_dirs = MIN_WAVE_DIRS.min(desired_extra_dirs);
@@ -278,7 +308,7 @@ impl ReuseBudget {
     fn publish_workers(self, file_count: usize, publications: usize) -> usize {
         file_count
             .min(publications)
-            .min(self.0.clamp(2, PER_TRANSFER_PUBLICATIONS))
+            .min(self.0.clamp(2, MAX_PUBLISH_WORKERS))
             .max(1)
     }
 
@@ -291,6 +321,17 @@ impl ReuseBudget {
             return 1;
         }
         self.0.min(MAX_REUSE_WORKERS).min(item_count)
+    }
+
+    fn io_workers(self, item_count: usize, total_bytes: u64) -> usize {
+        let workers = self.cpu_workers(item_count, total_bytes);
+        // On macOS APFS, 4 concurrent tiny-file readers inflate CPU >2x on
+        // kernel vnode locks for minimal wall gain; 2 stays at the knee.
+        #[cfg(target_os = "macos")]
+        if total_bytes < (item_count as u64).saturating_mul(16 * 1024) {
+            return workers.min(2);
+        }
+        workers
     }
 
     // Encoding and apply need workers only for entries that carry file data.
@@ -587,6 +628,11 @@ struct Caches {
 impl Caches {
     fn invalidate(&self) {
         self.index.invalidate();
+        self.pages.invalidate();
+    }
+
+    async fn invalidate_async(&self) {
+        self.index.invalidate_async().await;
         self.pages.invalidate();
     }
 }
