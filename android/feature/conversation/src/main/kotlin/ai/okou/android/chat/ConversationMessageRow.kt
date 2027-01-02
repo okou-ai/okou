@@ -65,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -134,6 +135,10 @@ data class ConversationMessage(
     constructor(message: HistoryMessage) : this(listOf(message))
 
     val message = results.last()
+
+    /** Only the final answer discovers footer artifacts in the folded steps. */
+    internal fun earlierFor(body: HistoryMessage) = if (body === message) work else emptyList()
+
     override val key: String
         get() =
             failureEventIds.firstOrNull()
@@ -245,6 +250,7 @@ fun ConversationMessageRow(
                     if (work.isNotEmpty() && (expanded || unfolds))
                         WorkDisclosure(
                             expanded,
+                            entry,
                             animate = unfolds,
                             beforeResize = beforeEarlierRepliesResize,
                             onCollapsed = { unfolds = false },
@@ -255,6 +261,7 @@ fun ConversationMessageRow(
                                         Column(Modifier.testTag("message_${earlier.id}")) {
                                             MessageBody(
                                                 earlier,
+                                                earlier = entry.earlierFor(earlier),
                                                 earlierReply = true,
                                                 artifacts = replyActions,
                                                 findHighlight =
@@ -297,7 +304,7 @@ fun ConversationMessageRow(
                                 proseStartInset = ReplyBodyInset,
                                 artifacts = if (last) turnArtifacts else null,
                                 artifactTurnKey = entry.key,
-                                earlier = if (last) entry.work else emptyList(),
+                                earlier = entry.earlierFor(result),
                                 measureFromEnd = if (last) replyHeight else null,
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
@@ -479,11 +486,20 @@ private val ReplyLineTouchOverflow = (OkouControl.minimumTarget - ReplyHeaderMin
 @Composable
 private fun WorkDisclosure(
     expanded: Boolean,
+    entry: ConversationMessage,
     animate: Boolean,
     beforeResize: () -> Unit,
     onCollapsed: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val rendering = LocalReplyRendering.current
+    val cache = LocalReplyMarkdownCache.current
+    var shown by remember { mutableStateOf(false) }
+    if (expanded && !shown && cache != null && rendering != null) {
+        val opening = remember(cache, entry.work, rendering) { cache.openingWork(entry, rendering) }
+        opening.RetainEffect()
+        if (opening.waiting) return
+    }
     val motion = animate && !rememberReducedMotion()
     val state = remember { MutableTransitionState(expanded && !motion) }
     state.targetState = expanded
@@ -510,6 +526,7 @@ private fun WorkDisclosure(
         label = "Work steps",
     ) {
         content()
+        if (!shown) SideEffect { shown = true }
     }
 }
 

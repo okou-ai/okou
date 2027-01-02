@@ -19,7 +19,8 @@ import org.robolectric.annotation.Config
 internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     @Test
     fun inlineOptionsRetireAnInFlightSuggestionForTheSameInput() {
-        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", PlanOptionsFence))
+        val reply = "Compare these alternatives.\n\n".repeat(640) + PlanOptionsFence
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", reply))
         val enabled = mutableStateOf(true)
         val requests = AtomicInteger()
         val delayed = CountDownLatch(1)
@@ -31,7 +32,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         releaseLatches(delayed) {
             val _ = openConversation(chatFormsEnabled = enabled) {}
-            tag("conversation_finish_mark").assertIsDisplayed()
+            awaitTagNode("conversation_finish_mark").assertIsDisplayed()
             assertEquals(0, requests.get())
             onIdle { enabled.value = false }
             waitIdle("follow-up request started for ordinary code", 5_000) { requests.get() == 1 }
@@ -75,16 +76,20 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         onFollowup: ((String) -> Unit)? = null,
     ): WorkspaceChatModels = openRoute { model, list ->
         OkouTheme {
-            if (showing?.value != false)
-                ConversationRoute(
-                    model.history,
-                    CHAT_PERSONAL,
-                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
-                    runControlHost = composerLink,
-                    readVisit = readVisit,
-                    chatFormsEnabled = chatFormsEnabled?.value == true,
-                    onFollowup = onFollowup,
-                )
+            CompositionLocalProvider(
+                LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model.history),
+            ) {
+                if (showing?.value != false)
+                    ConversationRoute(
+                        model.history,
+                        CHAT_PERSONAL,
+                        rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
+                        runControlHost = composerLink,
+                        readVisit = readVisit,
+                        chatFormsEnabled = chatFormsEnabled?.value == true,
+                        onFollowup = onFollowup,
+                    )
+            }
         }
     }
 }

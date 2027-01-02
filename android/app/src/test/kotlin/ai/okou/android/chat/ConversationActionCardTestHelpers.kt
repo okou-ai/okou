@@ -71,7 +71,7 @@ internal fun ActionCardMarkdown(
         actionContext = actionContext,
         links = links,
         requireUrlTerminator = false,
-        externalActions = WorkspaceExternalActions(),
+        externalActions = WorkspaceExternalActions,
     )
 
 internal fun ComposeContentTestRule.renderConversationCard(

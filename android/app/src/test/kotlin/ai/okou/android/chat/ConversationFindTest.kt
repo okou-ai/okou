@@ -284,7 +284,7 @@ class ConversationFindTest {
                     keyword = keyword,
                     actionContext = context,
                     artifactParser = WorkspaceArtifactParser,
-                    externalActions = WorkspaceExternalActions(),
+                    externalActions = WorkspaceExternalActions,
                 )
 
         assertEquals(1, find("weekly/report").single().passage?.index)

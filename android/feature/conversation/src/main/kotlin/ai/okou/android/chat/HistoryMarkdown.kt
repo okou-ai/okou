@@ -6,18 +6,26 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.LinkReferenceDefinition
@@ -121,36 +129,12 @@ private fun conversationParseHooks(
     )
 }
 
-fun HistoryMessage.hasOptionsCard(
-    context: ConversationActionContext,
-    interactiveLinks: Boolean = true,
-    artifactCards: Boolean = true,
-    inlineImages: Boolean = true,
-    timeFormat: MarkdownTimeFormat? = null,
-    artifactParser: ConversationArtifactParser? = null,
-    externalActions: ConversationExternalActions? = null,
-): Boolean {
-    // CommonMark can decode numeric character references in a link destination or fence info.
-    if (
-        blocks.none {
-            it.kind == HistoryBlockKind.Text && ("options" in it.text || "&#" in it.text)
-        }
-    )
-        return false
-    // An inline image or localized time can consume a link in its description.
-    return ReplyMarkdown(
-            blocks,
-            interactiveLinks,
-            requireUrlTerminator = streaming,
-            actionContext = context,
-            timeFormat = timeFormat,
-            artifactCards = artifactCards,
-            inlineImages = inlineImages,
-            messageId = id,
-            artifactParser = artifactParser,
-            externalActions = externalActions,
-        )
-        .hasOptionsCard()
+private fun HistoryMessage.mayHaveOptions(): Boolean = blocks.any { block ->
+    if (block.kind != HistoryBlockKind.Text) return@any false
+    val text = block.text
+    // CommonMark can decode a numeric entity in either the path or the fence info.
+    "&#" in text ||
+        ("options" in text && ('/' in text || '&' in text || "```" in text || "~~~" in text))
 }
 
 fun imageFocusKey(messageBlock: String, path: String, source: String?): String =
@@ -323,6 +307,8 @@ fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdow
 
 private const val DefaultReplyMarkdownCacheEntries = 128
 private const val DefaultReplyMarkdownCacheChars = 512 * 1024
+// For a fresh medium reply, waiting for another frame costs more than parsing it inline.
+private const val LargeReplyChars = 16 * 1024L
 
 @Stable
 class ReplyMarkdownCache(
@@ -364,6 +350,142 @@ class ReplyMarkdownCache(
     private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
     private var totalSourceChars = 0L
 
+    // Main owns active parses. A registered opening can outlive both the worker and its LRU entry.
+    // Remove a task when the worker has stopped and the last opening has mounted or left.
+    private val active = mutableMapOf<Key, Load>()
+
+    private class Load(initial: ReplyMarkdown? = null) {
+        var layout by mutableStateOf(initial)
+        var pending by mutableStateOf<CompletableDeferred<ReplyMarkdown?>?>(null)
+        var openings = 0
+        var retired by mutableStateOf(false)
+            private set
+
+        fun retire() {
+            retired = true
+            layout = null
+        }
+    }
+
+    private fun opening(input: Key, alongside: Key? = null): OpeningBody? {
+        val chars = retainedChars(input) ?: return null
+        // The combined budget limits starting new work, never sharing an existing parse.
+        val answerChars = alongside?.let { retainedChars(it) }
+        val prepare =
+            chars >= LargeReplyChars &&
+                (answerChars == null || maxEntries > 1 && chars + answerChars <= maxSourceChars)
+        return OpeningBody(input, prepare)
+    }
+
+    internal fun openingReply(
+        entry: ConversationMessage,
+        rendering: ReplyRendering,
+        linkedStep: HistoryMessage?,
+        visible: ConversationMessage?,
+    ): OpeningReply {
+        val answer = rendering.key(entry)
+        val bodies = mutableListOf<OpeningBody>()
+        if (visible == null || rendering.key(visible) != answer) opening(answer)?.let(bodies::add)
+        // A jump waits for its target before the disclosure even mounts. Hold the other
+        // steps now so finishing the target cannot evict them in the meantime.
+        if (linkedStep != null) {
+            for (step in entry.work) {
+                val input = rendering.key(entry, step)
+                if (step.id == linkedStep.id) opening(input, alongside = answer)?.let(bodies::add)
+                else bodies += OpeningBody(input, prepare = false)
+            }
+        }
+        return OpeningReply(bodies)
+    }
+
+    // If any step must wait, reserve the whole group before an Options load can displace a hit.
+    // A later load can also join an empty slot. Expansion itself starts no background work.
+    internal fun openingWork(entry: ConversationMessage, rendering: ReplyRendering): OpeningReply {
+        if (active.isEmpty()) return OpeningReply.Immediate
+        val inputs = entry.work.map { rendering.key(entry, it) }
+        if (inputs.none { active[it]?.pending != null }) return OpeningReply.Immediate
+        return OpeningReply(inputs.map { OpeningBody(it, prepare = false) })
+    }
+
+    internal fun firstLayout(key: Key, threadId: String?): ReplyMarkdown? =
+        active[key]?.layout?.takeIf { canRead(threadId) } ?: get(key, threadId)
+
+    internal inner class OpeningBody(val input: Key, private val prepare: Boolean) {
+        // Composition can read a hit immediately. Only a committed opening registers interest.
+        private var task by mutableStateOf(active[input] ?: Load(get(input)))
+
+        val layout
+            get() = task.layout?.takeIf { canRead(input.threadId) }
+
+        val waiting
+            get() = !task.retired && task.layout == null && (prepare || task.pending != null)
+
+        fun retain() {
+            task = active.getOrPut(input) { task }
+            task.openings++
+        }
+
+        fun release() {
+            task.openings--
+            if (task.openings == 0 && task.pending == null) active.remove(input, task)
+        }
+
+        @Composable
+        fun ParseEffect(rendering: ReplyRendering) {
+            if (prepare && waiting) {
+                LaunchedEffect(this@ReplyMarkdownCache, input) {
+                    load(input) { input.render(rendering.parser, rendering.actions) }
+                }
+            }
+        }
+    }
+
+    private fun retainedChars(key: Key, threadId: String? = key.threadId): Long? {
+        if (!isCacheable(key, threadId)) return null
+        return key.estimatedSourceChars().takeIf { it <= maxSourceChars }
+    }
+
+    internal suspend fun load(
+        key: Key,
+        threadId: String? = key.threadId,
+        parse: () -> ReplyMarkdown,
+    ): ReplyMarkdown {
+        if (!isCacheable(key, threadId)) return withContext(Dispatchers.Default) { parse() }
+        while (true) {
+            val task = active[key]
+            task?.layout?.let {
+                return it
+            }
+            get(key, threadId)?.let {
+                task?.layout = it
+                return it
+            }
+            val other = task?.pending ?: break
+            // A completed layout can outlive its LRU entry, or be too large to store at all.
+            other.await()?.let {
+                return it
+            }
+        }
+        val task = active.getOrPut(key) { Load() }
+        val result = CompletableDeferred<ReplyMarkdown?>()
+        task.pending = result
+        var layout: ReplyMarkdown? = null
+        try {
+            layout = withContext(Dispatchers.Default) { parse() }
+            if (!task.retired) put(key, layout, threadId)
+            return layout
+        } finally {
+            // A missing result lets another reader take over. Eviction retires all waiters.
+            task.pending = null
+            if (task.retired) {
+                result.cancel()
+            } else {
+                if (task.openings == 0) active.remove(key) else task.layout = layout
+                result.complete(layout)
+            }
+        }
+    }
+
     fun get(key: Key, threadId: String? = key.threadId): ReplyMarkdown? {
         val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
         if (!isCacheable(key, ownerThreadId)) return null
@@ -372,9 +494,7 @@ class ReplyMarkdownCache(
 
     fun put(key: Key, layout: ReplyMarkdown, threadId: String? = key.threadId) {
         val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
-        if (!isCacheable(key, ownerThreadId)) return
-        val sourceChars = key.estimatedSourceChars()
-        if (sourceChars > maxSourceChars.toLong()) return
+        val sourceChars = retainedChars(key, ownerThreadId) ?: return
         synchronized(lock) {
             if (ownerThreadId != null && isThreadUnavailable(ownerThreadId)) return
             entries.put(key, Entry(layout, sourceChars, ownerThreadId))?.let { previous ->
@@ -395,6 +515,11 @@ class ReplyMarkdownCache(
 
     fun evictThreads(threadIds: Set<String>) {
         if (threadIds.isEmpty()) return
+        active.entries.removeAll { (key, load) ->
+            val remove = key.threadId == null || key.threadId in threadIds
+            if (remove) load.retire()
+            remove
+        }
         synchronized(lock) {
             val iterator = entries.entries.iterator()
             while (iterator.hasNext()) {
@@ -408,6 +533,8 @@ class ReplyMarkdownCache(
     }
 
     fun clear() {
+        active.values.forEach { it.retire() }
+        active.clear()
         synchronized(lock) {
             entries.clear()
             totalSourceChars = 0L
@@ -417,7 +544,10 @@ class ReplyMarkdownCache(
     private fun isCacheable(key: Key, threadId: String?): Boolean =
         !key.requireUrlTerminator &&
             (!key.artifactCards || key.earlier.none { it.streaming }) &&
-            (threadId == null || !isThreadUnavailable(threadId))
+            canRead(threadId)
+
+    private fun canRead(threadId: String?): Boolean =
+        threadId == null || !isThreadUnavailable(threadId)
 }
 
 private fun ReplyMarkdownCache.Key.estimatedSourceChars(): Long {
@@ -459,6 +589,202 @@ private class EarlierReplyArtifactsMemo {
     }
 }
 
+private fun ReplyMarkdownCache.Key.render(
+    parser: ConversationArtifactParser?,
+    actions: ConversationExternalActions?,
+    memo: EarlierReplyArtifactsMemo? = null,
+): ReplyMarkdown {
+    val cards =
+        if (earlier.isEmpty()) emptyList()
+        else memo?.artifactsFor(earlier, parser) ?: earlierReplyArtifacts(earlier, parser)
+    return ReplyMarkdown(
+        blocks,
+        interactiveLinks,
+        cards,
+        requireUrlTerminator,
+        actionContext,
+        timeFormat,
+        artifactCards = artifactCards,
+        inlineImages = inlineImages,
+        showCode = showCode,
+        readOnlyImageLabel = readOnlyImageLabel,
+        messageId = messageId,
+        readOnlyOptions = readOnlyOptions,
+        readOnlyHtmlPreview = readOnlyHtmlPreview,
+        artifactParser = parser,
+        externalActions = actions,
+    )
+}
+
+internal data class ReplyRendering(
+    val context: ConversationActionContext?,
+    val interactiveLinks: Boolean,
+    val showCode: Boolean,
+    val artifactCards: Boolean,
+    val inlineImages: Boolean,
+    val timeFormat: MarkdownTimeFormat?,
+    val parser: ConversationArtifactParser?,
+    val actions: ConversationExternalActions?,
+) {
+    fun key(
+        messageId: String,
+        blocks: List<HistoryBlock>,
+        earlier: List<HistoryMessage>,
+        streaming: Boolean,
+        readOnlyImageLabel: String? = null,
+        readOnlyOptions: OptionsText? = null,
+        readOnlyHtmlPreview: Boolean = false,
+    ) =
+        ReplyMarkdownCache.Key(
+            messageId = messageId,
+            blocks = blocks,
+            earlier = if (artifactCards) earlier else emptyList(),
+            requireUrlTerminator = streaming,
+            actionContext = context,
+            readOnlyImageLabel = readOnlyImageLabel,
+            timeFormat = timeFormat?.takeIf { blocks.hasMarkdownTime() },
+            readOnlyOptions = readOnlyOptions,
+            artifactCards = artifactCards,
+            inlineImages = inlineImages,
+            interactiveLinks = interactiveLinks,
+            showCode = showCode,
+            readOnlyHtmlPreview = readOnlyHtmlPreview,
+            artifactParserKey = parser?.cacheKey,
+            externalActionsKey = actions?.cacheKey,
+        )
+
+    fun key(entry: ConversationMessage, body: HistoryMessage = entry.message) =
+        key(body.id, body.blocks, entry.earlierFor(body), body.streaming)
+}
+
+private fun List<HistoryBlock>.hasMarkdownTime() = any {
+    it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime()
+}
+
+/** One display holds its layouts until their first committed mount or the display is abandoned. */
+internal class OpeningReply(bodies: List<ReplyMarkdownCache.OpeningBody>) {
+    private val unmounted = bodies.associateByTo(mutableMapOf()) { it.input.messageId }
+
+    @Composable
+    fun RetainEffect() {
+        if (unmounted.isEmpty()) return
+        DisposableEffect(this) {
+            unmounted.values.forEach { it.retain() }
+            onDispose { unmounted.values.forEach { it.release() } }
+        }
+    }
+
+    @Composable
+    fun PreparationEffect(rendering: ReplyRendering) {
+        RetainEffect()
+        unmounted.values.forEach { it.ParseEffect(rendering) }
+    }
+
+    val waiting
+        get() = unmounted.values.any { it.waiting }
+
+    fun waitingFor(message: HistoryMessage?) = unmounted[message?.id]?.waiting == true
+
+    @Composable
+    fun layout(input: ReplyMarkdownCache.Key): ReplyMarkdown? {
+        // The answer and a linked step can mount in different frames.
+        val body = unmounted[input.messageId] ?: return null
+        SideEffect { unmounted.remove(input.messageId)?.release() }
+        return if (body.input == input) body.layout else null
+    }
+
+    companion object {
+        val Immediate = OpeningReply(emptyList())
+    }
+}
+
+internal val LocalOpeningReply = compositionLocalOf { OpeningReply.Immediate }
+internal val LocalReplyRendering = compositionLocalOf<ReplyRendering?> { null }
+
+/** Null delays the first display or a new jump while the current transcript stays visible. */
+@Composable
+internal fun rememberOpeningReply(
+    entry: ConversationMessage?,
+    rendering: ReplyRendering,
+    linkedStep: HistoryMessage? = null,
+    displayed: OpeningReply? = null,
+    visible: ConversationMessage? = null,
+): OpeningReply? {
+    val cache = LocalReplyMarkdownCache.current ?: return OpeningReply.Immediate
+    val opening =
+        displayed
+            ?: remember(cache, entry, rendering, linkedStep, visible) {
+                if (entry == null || entry.message.role != HistoryRole.Assistant)
+                    OpeningReply.Immediate
+                else cache.openingReply(entry, rendering, linkedStep, visible)
+            }
+    opening.PreparationEffect(rendering)
+    // Only the answer and destination gate positioning. The disclosure waits for the group.
+    return opening.takeIf {
+        displayed != null || !it.waitingFor(entry?.message) && !it.waitingFor(linkedStep)
+    }
+}
+
+private class OptionsCheck(
+    val found: Boolean,
+    val missing: List<ReplyMarkdownCache.Key> = emptyList(),
+)
+
+// Check every available layout before a miss can evict another candidate from the LRU.
+private fun List<ReplyMarkdownCache.Key>.checkReadyOptions(
+    cache: ReplyMarkdownCache?,
+    rendering: ReplyRendering,
+): OptionsCheck {
+    val missing = mutableListOf<ReplyMarkdownCache.Key>()
+    for (input in this) {
+        val reply =
+            if (cache == null) input.render(rendering.parser, rendering.actions)
+            else cache.get(input)
+        if (reply == null) missing += input
+        else if (reply.hasOptionsCard()) return OptionsCheck(found = true)
+    }
+    return OptionsCheck(found = false, missing = missing)
+}
+
+/** A pending answer cannot authorize a suggestion that would contradict an Options card. */
+@Composable
+internal fun rememberHasOptions(
+    candidate: ConversationCompletion?,
+    rendering: ReplyRendering,
+): Boolean? {
+    val entry = candidate?.reply ?: return false
+    val cache = LocalReplyMarkdownCache.current
+    val inputs =
+        remember(entry, rendering) {
+            buildList {
+                // Join the visible answer's parse first if it is still running.
+                for (result in entry.results) {
+                    if (result.mayHaveOptions()) add(rendering.key(entry, result))
+                }
+                for (step in entry.work) {
+                    if (step.mayHaveOptions()) add(rendering.key(entry, step))
+                }
+            }
+        }
+    if (inputs.isEmpty()) return false
+    val check = remember(cache, inputs) { inputs.checkReadyOptions(cache, rendering) }
+    if (check.missing.isEmpty() || cache == null) return check.found
+    var result by remember(check) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(check) {
+        // Visible rows can supply more layouts during the first frame.
+        withFrameNanos {}
+        val visible = check.missing.checkReadyOptions(cache, rendering)
+        result =
+            visible.found ||
+                visible.missing.any { input ->
+                    cache
+                        .load(input) { input.render(rendering.parser, rendering.actions) }
+                        .hasOptionsCard()
+                }
+    }
+    return result
+}
+
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
 @Composable
 fun rememberReplyMarkdown(
@@ -478,80 +804,71 @@ fun rememberReplyMarkdown(
     artifactParser: ConversationArtifactParser? = artifacts?.parser,
 ): Pair<ReplyMarkdown, Boolean> {
     val cache = LocalReplyMarkdownCache.current
-    val artifactCards = artifacts != null
-    val inlineImages = artifacts?.hasInlineImages == true
-    val effectiveEarlier = if (artifactCards) earlier else emptyList()
     val cacheThreadId =
         actionContext?.threadId?.takeIf { it.isNotBlank() }
             ?: readOnlyOptions?.threadId?.takeIf { it.isNotBlank() }
             ?: artifacts?.threadId?.takeIf { it.isNotBlank() }
     val timeFormat =
-        if (blocks.any { it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime() })
-            LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
-        else null
-    val cacheKey =
-        ReplyMarkdownCache.Key(
-            messageId = messageId,
-            blocks = blocks,
-            earlier = effectiveEarlier,
-            requireUrlTerminator = requireUrlTerminator,
-            actionContext = actionContext,
-            readOnlyImageLabel = readOnlyImageLabel,
-            timeFormat = timeFormat,
-            readOnlyOptions = readOnlyOptions,
-            artifactCards = artifactCards,
-            inlineImages = inlineImages,
-            interactiveLinks = interactiveLinks,
-            showCode = showCode,
-            readOnlyHtmlPreview = readOnlyHtmlPreview,
-            artifactParserKey = artifactParser?.cacheKey,
-            externalActionsKey = externalActions?.cacheKey,
-        )
+        LocalMarkdownTimeFormat.current
+            ?: if (blocks.hasMarkdownTime()) rememberMarkdownTimeFormat() else null
+    val input =
+        ReplyRendering(
+                actionContext,
+                interactiveLinks,
+                showCode,
+                artifacts != null,
+                artifacts?.hasInlineImages == true,
+                timeFormat,
+                artifactParser,
+                externalActions,
+            )
+            .key(
+                messageId,
+                blocks,
+                earlier,
+                requireUrlTerminator,
+                readOnlyImageLabel,
+                readOnlyOptions,
+                readOnlyHtmlPreview,
+            )
     return key(
         cache,
+        cacheThreadId,
         messageId,
-        artifactCards,
-        inlineImages,
+        input.artifactCards,
+        input.inlineImages,
         interactiveLinks,
         showCode,
         readOnlyImageLabel,
         readOnlyHtmlPreview,
     ) {
         val earlierMemo = remember { EarlierReplyArtifactsMemo() }
-        rememberCurrentMarkdownLayout(
-            cacheKey,
-            beforeParsedLayout,
-            lookup =
-                if (cache != null) {
-                    { input -> cache.get(input, cacheThreadId) }
-                } else null,
-            store =
-                if (cache != null) {
-                    { input, layout -> cache.put(input, layout, cacheThreadId) }
-                } else null,
-        ) { input ->
-            val cards =
-                if (input.artifactCards && input.earlier.isNotEmpty()) {
-                    earlierMemo.artifactsFor(input.earlier, artifactParser)
-                } else emptyList()
-            ReplyMarkdown(
-                input.blocks,
-                input.interactiveLinks,
-                cards,
-                input.requireUrlTerminator,
-                input.actionContext,
-                input.timeFormat,
-                artifactCards = input.artifactCards,
-                inlineImages = input.inlineImages,
-                showCode = input.showCode,
-                readOnlyImageLabel = input.readOnlyImageLabel,
-                messageId = input.messageId,
-                readOnlyOptions = input.readOnlyOptions,
-                readOnlyHtmlPreview = input.readOnlyHtmlPreview,
-                artifactParser = artifactParser,
-                externalActions = externalActions,
-            )
-        }
+        val prepared = LocalOpeningReply.current.layout(input)
+        var parsed: ReplyMarkdown? = null
+        val layout =
+            rememberCurrentMarkdownLayout(
+                input,
+                beforeParsedLayout,
+                initial = { first ->
+                    prepared
+                        ?: cache?.firstLayout(first, cacheThreadId)
+                        ?: first.render(artifactParser, externalActions, earlierMemo).also {
+                            parsed = it
+                        }
+                },
+            ) { next ->
+                if (cache == null)
+                    withContext(Dispatchers.Default) {
+                        next.render(artifactParser, externalActions, earlierMemo)
+                    }
+                else
+                    cache.load(next, cacheThreadId) {
+                        next.render(artifactParser, externalActions, earlierMemo)
+                    }
+            }
+        // Let every body in this composition read its cache hit before a sibling can evict it.
+        parsed?.let { body -> SideEffect { cache?.put(input, body, cacheThreadId) } }
+        layout
     }
 }
 

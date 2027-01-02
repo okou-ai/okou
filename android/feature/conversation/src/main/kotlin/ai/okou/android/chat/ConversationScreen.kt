@@ -362,33 +362,21 @@ fun ConversationRoute(
             val artifactCards = artifacts != null
             val inlineImages = artifacts?.hasInlineImages == true
             val markdownTimeFormat = rememberMarkdownTimeFormat()
-            // A fixed suggestion can contradict a preview the reader can still change.
-            val hasOptions =
-                remember(
-                    candidate,
+            val rendering =
+                ReplyRendering(
                     rowActionContext,
                     interactiveLinks,
+                    codeReading != null,
                     artifactCards,
                     inlineImages,
                     markdownTimeFormat,
                     artifacts?.parser,
                     externalActions,
-                ) {
-                    candidate?.replies?.any {
-                        it.hasOptionsCard(
-                            rowActionContext,
-                            interactiveLinks = interactiveLinks,
-                            artifactCards = artifactCards,
-                            inlineImages = inlineImages,
-                            timeFormat = markdownTimeFormat,
-                            artifactParser = artifacts?.parser,
-                            externalActions = externalActions,
-                        )
-                    } == true
-                }
-            val followupKey = candidate?.followupKey.takeUnless { hasOptions }
+                )
+            val hasOptions = rememberHasOptions(candidate, rendering)
+            val followupKey = candidate?.followupKey.takeIf { hasOptions == false }
             LaunchedWhenInteractive(visit, followupKey, hasOptions) {
-                if (hasOptions) visit?.clearFollowup() else visit?.showFollowup(followupKey)
+                if (hasOptions == true) visit?.clearFollowup() else visit?.showFollowup(followupKey)
             }
             // A cached transcript can be laid out before the foreground read visit attaches.
             val followupResult =
@@ -554,6 +542,26 @@ fun ConversationRoute(
                             }
                     }
                 val pendingFind = readingTarget?.takeUnless { it.positioned }
+                val jumpIndex = if (pendingFind == null) -1 else foundIndex
+                val jumpRow = timeline.getOrNull(jumpIndex) as? ConversationMessage
+                val linkedStep =
+                    remember(jumpRow?.work, targetMessageId) {
+                        jumpRow?.work?.firstOrNull { it.id == targetMessageId }
+                    }
+                // Each new jump owns its first mount, even after the transcript is visible.
+                val canPrepare = hasContent && !missing && shareVisit == null
+                var displayedReply by
+                    remember(
+                        LocalReplyMarkdownCache.current,
+                        state.generation,
+                        pendingFind,
+                        jumpRow?.message?.id,
+                        linkedStep,
+                        canPrepare,
+                        rendering,
+                    ) {
+                        mutableStateOf<OpeningReply?>(null)
+                    }
                 val restored = initialReadingPosition
                 val restoredAnchor = restored?.anchor.takeUnless { positioned }
                 val restoredIndex =
@@ -576,20 +584,52 @@ fun ConversationRoute(
                             pendingFind != null && foundIndex < 0 ||
                                 restoredAnchor != null && restoredIndex < 0
                     }
+                // A message link can open the transcript before the saved position arrives.
+                val openingTranscript = hasContent && !missing && !transcriptShown && !positioned
+                val waitingForPosition =
+                    openingTranscript && pendingFind == null && restored == null
+                val openingRow =
+                    when {
+                        !canPrepare || waitingForPosition -> null
+                        jumpRow != null -> jumpRow
+                        restoredIndex >= 0 -> timeline[restoredIndex]
+                        !openingTranscript -> null
+                        else -> timeline.firstOrNull { it is ConversationMessage }
+                    }
+                // Only prepare a new answer. The same turn can already be showing this
+                // answer or an earlier revision, even after its layout left the cache.
+                val displayedRow =
+                    if (transcriptShown && openingRow != null && displayedReply == null)
+                        remember(position, openingRow.key) {
+                                val row = position.visibleRow(openingRow.key, committed.timeline)
+                                derivedStateOf { row?.takeIf { position.shows(it.key) } }
+                            }
+                            .value
+                    else null
+                val prepared =
+                    if (waitingForPosition) null
+                    else
+                        rememberOpeningReply(
+                            openingRow as? ConversationMessage,
+                            rendering,
+                            linkedStep = linkedStep,
+                            displayed = displayedReply,
+                            visible = displayedRow as? ConversationMessage,
+                        )
                 val canPosition =
                     restored != null &&
                         !positioned &&
+                        prepared != null &&
                         !waitingForAnchor &&
                         !opening.waitingForTarget &&
                         (hasContent || missing)
-                val showTimeline =
-                    !hasContent ||
-                        missing ||
-                        pendingFind != null ||
-                        transcriptShown ||
-                        positioned ||
-                        restored != null
+                val showTimeline = transcriptShown || prepared != null
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
+                // LazyColumn can measure a newly arrived destination before the scroll runs.
+                // A new answer can reuse its turn's key. Keep the previous visible body until
+                // the destination is ready, even as other rows continue to update.
+                val pendingRowKey =
+                    if (transcriptShown && prepared == null) openingRow?.key else null
                 val ratingModel =
                     model.responseFeedback?.takeIf {
                         thread != null && !missing && remoteAccessVerified
@@ -733,9 +773,12 @@ fun ConversationRoute(
                         }
                     }
                 val waitingForTimeline = waitingForHistory || (historyAvailable && !showTimeline)
-                val jumpIndex = if (pendingFind == null) -1 else foundIndex
-                if (showTimeline && hasContent && !missing && !transcriptShown) {
-                    SideEffect { transcriptShown = true }
+                if (prepared != null && hasContent && !missing && displayedReply == null) {
+                    SideEffect {
+                        // Cached rows can appear before the saved anchor is in history.
+                        if (!waitingForAnchor) displayedReply = prepared
+                        transcriptShown = true
+                    }
                 }
                 if (canPosition) {
                     if (jumpIndex >= 0) {
@@ -783,7 +826,7 @@ fun ConversationRoute(
                 }
                 val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
                 val revealTarget = pendingFind?.takeIf {
-                    interactive && positioned && foundIndex >= 0
+                    interactive && positioned && foundIndex >= 0 && prepared != null
                 }
                 if (revealTarget != null) {
                     val findRowKey = timeline[foundIndex].key
@@ -1286,6 +1329,8 @@ fun ConversationRoute(
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
                         CompositionLocalProvider(
+                            LocalOpeningReply provides (prepared ?: OpeningReply.Immediate),
+                            LocalReplyRendering provides rendering.takeIf { shareVisit == null },
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,
@@ -1349,7 +1394,11 @@ fun ConversationRoute(
                                 }
                                 itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
                                     index,
-                                    entry ->
+                                    row ->
+                                    val entry =
+                                        if (row.key == pendingRowKey)
+                                            displayedRow ?: return@itemsIndexed
+                                        else row
                                     val trackSize =
                                         Modifier.animateItem(null, motion.placement, null)
                                             .then(
@@ -2061,6 +2110,15 @@ class ConversationBookkeeping(var timeline: List<ConversationTimelineRow>) {
 
 private fun LazyListState.shows(key: Any): Boolean =
     layoutInfo.visibleItemsInfo.any { it.key == key && it.index >= firstVisibleItemIndex }
+
+private fun LazyListState.visibleRow(
+    key: String,
+    timeline: List<ConversationTimelineRow>,
+): ConversationTimelineRow? {
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return null
+    // TimelineEnd occupies the first list item.
+    return timeline.getOrNull(item.index - 1)?.takeIf { it.key == key }
+}
 
 /** The newest message at the reading edge. Those after it may still pass behind the composer. */
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =

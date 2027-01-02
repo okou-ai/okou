@@ -829,7 +829,7 @@ internal fun WorkspaceConversationSubpageHost(
                     visit,
                     chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
-                    externalActions = WorkspaceExternalActions(),
+                    externalActions = WorkspaceExternalActions,
                     history =
                         retainLivePageContent(
                             interactive,
@@ -1318,7 +1318,6 @@ private fun WorkspaceConversationTranscriptHost(
                 val modelOptions =
                     models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options
                 val modelLabels = remember(modelOptions) { modelOptions.toModelLabelMap() }
-                val externalActions = remember { WorkspaceExternalActions() }
                 val externalLinks =
                     rememberConversationLinkHost(
                         threadId = threadId,
@@ -1441,7 +1440,7 @@ private fun WorkspaceConversationTranscriptHost(
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     onPickAttachment = onPickAttachment,
                     artifacts = artifacts,
-                    externalActions = externalActions,
+                    externalActions = WorkspaceExternalActions,
                     externalLinks = externalLinks,
                     formatUsageRows = { usage -> workspaceConversationUsageRows(usage) },
                     findTarget =

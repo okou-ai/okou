@@ -39,8 +39,8 @@ data class ConversationCompletion(
     val completedAtMillis: Long?,
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
-    /** All assistant outputs in this display turn, including folded earlier messages. */
-    val replies: List<HistoryMessage> = emptyList(),
+    /** The same grouped answer and folded work used to render the completed turn. */
+    val reply: ConversationMessage? = null,
     val terminalSequence: Long? = null,
     /** Picks the finish line's phrase, so one run always reads the same way. */
     val phraseSeed: Int = 0,
@@ -367,6 +367,15 @@ fun conversationTurns(
                         else -> minOf(end, nextStart)
                     },
                 )
+            val replyRow = latestReply?.let {
+                ConversationMessage(
+                    results,
+                    work,
+                    firstMessageId = replies.first().id,
+                    replyAnchorId = replies.first().replyAnchorId,
+                    summary = summary.takeIf { runId != null },
+                )
+            }
             val firstRowOfTurn = size
             val displayOrder =
                 if (terminal == null || failure != null) turn.withFailuresAfterReply(latestReply)
@@ -374,16 +383,8 @@ fun conversationTurns(
             for (index in displayOrder.indices.reversed()) {
                 val message = displayOrder[index]
                 if (!message.visibleInConversation()) continue
-                if (message === latestReply) {
-                    add(
-                        ConversationMessage(
-                            results,
-                            work,
-                            firstMessageId = replies.first().id,
-                            replyAnchorId = replies.first().replyAnchorId,
-                            summary = summary.takeIf { runId != null },
-                        ),
-                    )
+                if (replyRow != null && message === replyRow.message) {
+                    add(replyRow)
                 } else if (!message.hasReplyBody()) {
                     val display =
                         if (failure != null && message.isFailureFeedback()) {
@@ -445,7 +446,7 @@ fun conversationTurns(
                         ConversationCompletion(
                             last?.key,
                             end,
-                            replies = replies,
+                            reply = replyRow,
                             terminalSequence = terminal.sourceSeqId,
                             phraseSeed = terminal.id.lastOrNull()?.code ?: 0,
                             turnActions = if (actionHost == null) turnActions else null,

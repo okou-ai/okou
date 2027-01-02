@@ -71,7 +71,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                         links = links,
                         requireUrlTerminator = requireUrlTerminator(),
                         actionContext = context,
-                        externalActions = WorkspaceExternalActions(),
+                        externalActions = WorkspaceExternalActions,
                     )
                 }
                 if (scrollable || width != null) {
@@ -221,7 +221,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                         imageNames = mapOf(imageRef to "banner.png"),
                         actionContext = actionContext,
                         artifactParser = WorkspaceArtifactParser,
-                        externalActions = WorkspaceExternalActions(),
+                        externalActions = WorkspaceExternalActions,
                     )
                 assertTrue(passages.any { it.text.contains("Banner") })
             }
