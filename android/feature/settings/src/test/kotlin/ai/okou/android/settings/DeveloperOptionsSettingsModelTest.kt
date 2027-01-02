@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.*
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination
@@ -9,6 +10,7 @@ import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -119,10 +121,9 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
 
     @Test
     fun conversationRestoresCachedDebugStateRefreshesOnceAndResetsOnLeave() =
-        checkDebugReentry({ it.showConversation(true) }) { first ->
+        checkDebugReentry({ it.visible(null, conversationVisible = true) }) { first ->
             // Opening Model Accounts directly from a conversation stays in the same visit.
-            first.visible(SettingsDestination.ModelAccounts)
-            runStep { first.showConversation(false) }
+            runStep { first.visible(SettingsDestination.ModelAccounts) }
         }
 
     private fun checkDebugReentry(
@@ -160,16 +161,13 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
         withDeveloperSettings(enabledSwitches = emptyList()) { api, fixture ->
             val model = developerSettings(api)
 
-            model.showConversation(true)
+            model.visible(null, conversationVisible = true)
             model.awaitDebug(false)
             model.conversationSwitches.first { !it.debug }
             assertEquals(1, fixture.featureSwitchReads.get())
 
-            // OkouApp updates Settings visibility before conversation visibility on direct
-            // wide-screen transitions from an open conversation into Settings Overview.
             fixture.enabledFeatureSwitches = listOf("_debug")
             model.visible(SettingsDestination.Overview)
-            model.showConversation(false)
             model.awaitDebug(true)
             model.conversationSwitches.first { it.debug }
             assertEquals(2, fixture.featureSwitchReads.get())
@@ -184,10 +182,9 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
         withDeveloperSettings(enabledSwitches = listOf("_grokSubscription")) { api, fixture ->
             withBlockedFeatureSwitches(api) { service, read ->
                 val model = developerSettings(api, service = service)
-                model.showConversation(true)
+                model.visible(null, conversationVisible = true)
                 read.started.await()
                 model.visible(SettingsDestination.ModelAccounts)
-                model.showConversation(false)
                 val pending = model.uiState.first { it.accounts.value != null }
                 assertFalse(pending.canAdd(ModelAccountProvider.Grok))
                 assertTrue(pending.canAdd(ModelAccountProvider.Claude))
@@ -197,6 +194,36 @@ internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
                 assertEquals(1, fixture.featureSwitchReads.get())
             }
         }
+
+    @Test
+    fun returningToChatSharesTheReadAndKeepsNewerSwitchChanges() = withDeveloperSettings { api, _ ->
+        val read = SuspendGate()
+        var requests = 0
+        val switches =
+            WorkspaceFeatureSwitches(
+                readEnabled = {
+                    requests++
+                    read.hold()
+                    setOf("_debug", "_grokSubscription")
+                },
+            )
+        val store = newStore()
+        store.put("switches", switches)
+        val model = settings(api, store = store, workspaceFeatureSwitches = switches)
+        completeOnExit(read.release) {
+            model.visible(SettingsDestination.Overview)
+            read.started.await()
+            model.visible(null, conversationVisible = true)
+            val other = async { switches.read() }
+            runCurrent()
+            switches.applyEffective(mapOf("_grokSubscription" to false))
+            read.release.complete(Unit)
+            assertEquals(setOf("_debug"), other.await())
+            val confirmed = model.awaitDebug(true)
+            assertEquals(false, confirmed.conversationOptions.value?.grokSubscription)
+            assertEquals(1, requests)
+        }
+    }
 
     @Test
     fun disablingUsageSubscriptionTokensSwitchEvictsModelUsageSnapshots() =

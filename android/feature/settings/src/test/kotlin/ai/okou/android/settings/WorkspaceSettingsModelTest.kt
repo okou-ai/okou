@@ -898,7 +898,7 @@ internal class WorkspaceSettingsResyncTest : SettingsModelTestFixture() {
             val m = settings(api, service = service, realtimeInvalidations = invalidations)
             val resync = WorkspaceSettingsRealtimeInvalidation(resync = true)
             runStep {
-                m.showConversation(true)
+                m.visible(null, conversationVisible = true)
                 m.emailSubscription.visible(true)
             }
             assertTrue(m.uiState.value.conversationOptions.initialFailure)

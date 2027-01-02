@@ -197,7 +197,6 @@ fun WorkspaceSettingsProgress(
 }
 
 private fun stopActiveSettingsReads(model: WorkspaceSettingsModel) {
-    model.visible(null)
     model.builtInTools?.hidePage()
     model.proactive?.hidePage()
     model.modelUsage.hide()
@@ -231,7 +230,7 @@ fun WorkspaceSettingsVisibility(
     // configuration change after Settings already closed).
     DisposableEffect(model, activity) {
         onDispose {
-            model.showConversation(false)
+            model.visible(null)
             if (pendingExitReset.value) {
                 pendingExitReset.value = false
                 resetExitedSettings(model)
@@ -274,10 +273,12 @@ fun WorkspaceSettingsVisibility(
             }
         }
     }
-    // Let Subscriptions join a pending switch read before the conversation releases it.
     SideEffect {
-        if (inSettings) model.visible(destination, foreground = foreground)
-        model.showConversation(conversationVisible && foreground)
+        model.visible(
+            destination,
+            foreground = foreground,
+            conversationVisible = conversationVisible,
+        )
     }
 }
 

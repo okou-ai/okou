@@ -4,6 +4,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.httpError
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.state.SettingsDestination as Dest
@@ -97,6 +98,7 @@ internal abstract class SettingsModelTestFixture {
         onSessionFailure: (Exception) -> Unit = { throw it },
         realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
         monotonicMillis: () -> Long = { testScheduler.currentTime },
+        workspaceFeatureSwitches: WorkspaceFeatureSwitches? = null,
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel {
         val factory = viewModelFactory {
@@ -112,6 +114,7 @@ internal abstract class SettingsModelTestFixture {
                     cache,
                     nowMillis,
                     monotonicMillis,
+                    workspaceFeatureSwitches = workspaceFeatureSwitches,
                     realtimeInvalidations = realtimeInvalidations,
                 )
             }
