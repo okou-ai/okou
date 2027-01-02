@@ -149,7 +149,7 @@ async fn only_confirmed_children_are_published_and_replays_do_not_restart_them()
         2,
         json!({
             "sessionUpdate":"subagent_spawned","parent_session_id":ROOT,
-            "child_session_id":"child","subagent_id":"child","attempt_id":"at1.private",
+            "child_session_id":"child-session","subagent_id":"child","attempt_id":"at1.private",
             "description":"Review\n changes","subagent_type":"general-purpose"
         }),
     );
@@ -162,6 +162,34 @@ async fn only_confirmed_children_are_published_and_replays_do_not_restart_them()
             "activity":null,"status":"running","elapsed":active["subagents"][0]["elapsed"]
         }])
     );
+    let child_tool = |session, seq, kind| {
+        event(
+            "session/update",
+            session,
+            seq,
+            json!({
+                "sessionUpdate":"tool_call","title":"private","toolCallId":format!("private-{seq}"),
+                "rawInput":{"query":"private"},"_meta":{"x.ai/tool":{"kind":kind}}
+            }),
+        )
+    };
+    for (seq, kind, activity) in [
+        (1, "search", "search"),
+        (2, "execute", "command"),
+        (3, "write", "editing"),
+        (4, "other", "tool"),
+    ] {
+        let call = child_tool("child-session", seq, kind);
+        assert!(messages.project(call).unwrap().is_empty());
+        let frame = read(&mut lines).await;
+        assert_eq!(frame["subagents"][0]["activity"], activity);
+        assert_eq!(frame["context"], active["context"]);
+        assert!(!frame.to_string().contains("private"));
+    }
+    // A subagent ID is not proof of a matching session.
+    messages.project(child_tool("child", 5, "edit")).unwrap();
+    messages.live.as_mut().unwrap().add_user(4);
+    assert_eq!(read(&mut lines).await["subagents"][0]["activity"], "tool");
     let finish = |attempt| {
         event(
             NOTIFICATION,
@@ -175,16 +203,18 @@ async fn only_confirmed_children_are_published_and_replays_do_not_restart_them()
     };
     messages.project(finish("old")).unwrap();
     messages.project(finish("at1.private")).unwrap();
-    assert_eq!(
-        read(&mut lines).await["subagents"][0]["status"],
-        "completed"
-    );
+    let done = read(&mut lines).await;
+    assert_eq!(done["subagents"][0]["status"], "completed");
+    assert_eq!(done["subagents"][0]["activity"], Value::Null);
     messages.project(spawn).unwrap();
+    messages
+        .project(child_tool("child-session", 5, "edit"))
+        .unwrap();
     messages.live.as_mut().unwrap().add_user(4);
     let frame = read(&mut lines).await;
-    assert_eq!(frame["context"]["bytes"]["user"], 12);
+    assert_eq!(frame["context"]["bytes"]["user"], 16);
     assert_eq!(frame["subagents"].as_array().unwrap().len(), 1);
-    assert_eq!(frame["subagents"][0]["status"], "completed");
+    assert_eq!(frame["subagents"], done["subagents"]);
     assert!(!frame.to_string().contains("private"));
 }
 

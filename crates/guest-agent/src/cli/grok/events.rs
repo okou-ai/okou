@@ -59,16 +59,25 @@ impl<'a> Messages<'a> {
         let Some(params) = notification.params else {
             return Ok(events);
         };
-        // Grok mirrors turn completion, tool deltas and queue entries on
-        // extension methods. They are not another source of assistant text.
-        if params.get("sessionId").and_then(Value::as_str) != Some(&self.session) {
+        let Some(session) = params.get("sessionId").and_then(Value::as_str) else {
             return Ok(events);
-        }
+        };
         let Some(update) = params.get("update").and_then(Value::as_object) else {
             return Ok(events);
         };
         let kind = update.get("sessionUpdate").and_then(Value::as_str);
         let method = notification.method.as_str();
+        if session != self.session {
+            if method == "session/update"
+                && kind == Some("tool_call")
+                && let Some(live) = &mut self.live
+            {
+                live.observe_child_tool(session, update);
+            }
+            return Ok(events);
+        }
+        // Grok mirrors turn completion, tool deltas and queue entries on
+        // extension methods. They are not another source of assistant text.
         match (method, kind) {
             ("_x.ai/session_notification", Some("retry_state"))
                 if update.get("type").and_then(Value::as_str) == Some("retrying")

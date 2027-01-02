@@ -19,8 +19,10 @@ pub(super) struct LiveContext {
 struct Agent {
     child: String,
     attempt: String,
+    session: Option<String>,
     name: Option<String>,
     task: Option<String>,
+    activity: Option<&'static str>,
     started: Instant,
     finished: Option<(&'static str, u64)>,
 }
@@ -98,6 +100,29 @@ impl LiveContext {
         self.publish();
     }
 
+    pub(super) fn observe_child_tool(&mut self, session: &str, update: &Map<String, Value>) {
+        let Some(agent) = self
+            .agents
+            .iter_mut()
+            .find(|agent| agent.finished.is_none() && agent.session.as_deref() == Some(session))
+        else {
+            return;
+        };
+        let activity = match update
+            .get("_meta")
+            .and_then(|m| m.get("x.ai/tool")?.get("kind")?.as_str())
+        {
+            Some("read" | "search" | "list") => "search",
+            Some("execute") => "command",
+            Some("edit" | "write") => "editing",
+            _ => "tool",
+        };
+        if agent.activity != Some(activity) {
+            agent.activity = Some(activity);
+            self.publish();
+        }
+    }
+
     pub(super) fn observe(&mut self, session: &str, kind: &str, update: &Map<String, Value>) {
         match kind {
             "response_completed" => {
@@ -119,11 +144,14 @@ impl LiveContext {
         kind: &str,
         update: &Map<String, Value>,
     ) -> Option<()> {
-        let child = update.get("subagent_id")?.as_str()?;
-        let attempt = update.get("attempt_id")?.as_str()?;
-        if child.is_empty() || child.len() > 128 || attempt.is_empty() || attempt.len() > 128 {
-            return None;
-        }
+        let id = |key: &str| {
+            update
+                .get(key)?
+                .as_str()
+                .filter(|id| !id.is_empty() && id.len() <= 128)
+        };
+        let child = id("subagent_id")?;
+        let attempt = id("attempt_id")?;
         let existing = self
             .agents
             .iter_mut()
@@ -138,8 +166,10 @@ impl LiveContext {
             self.agents.push(Agent {
                 child: child.into(),
                 attempt: attempt.into(),
+                session: id("child_session_id").map(str::to_owned),
                 name: update.get("description").and_then(progress_label),
                 task: update.get("subagent_type").and_then(progress_label),
+                activity: None,
                 started: Instant::now(),
                 finished: None,
             });
@@ -154,6 +184,7 @@ impl LiveContext {
                 "cancelled" => "interrupted",
                 _ => return None,
             };
+            agent.activity = None;
             agent.finished = Some((status, agent.started.elapsed().as_secs()));
         }
         Some(())
@@ -170,7 +201,7 @@ fn snapshot(counts: &AcpCounts, agents: &[Agent]) -> Value {
                 .unwrap_or_else(|| ("running", agent.started.elapsed().as_secs()));
             json!({
                 "id": id, "name": agent.name, "task": agent.task, "status": status,
-                "activity": null, "elapsed": elapsed
+                "activity": agent.activity, "elapsed": elapsed
             })
         })
         .collect();

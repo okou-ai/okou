@@ -703,7 +703,7 @@ it("keeps Grok context and opt-in progress on the current ACP publication", asyn
     name: "Review",
     task: "general-purpose",
     status: "running",
-    activity: null,
+    activity: "search",
     elapsed: 1,
   };
   try {
@@ -727,7 +727,7 @@ it("keeps Grok context and opt-in progress on the current ACP publication", asyn
       context: sample,
       subagents: [{ ...agent, elapsed: expect.any(Number) }],
     });
-    const done = { ...agent, status: "completed", elapsed: 5 };
+    const done = { ...agent, status: "completed", activity: null, elapsed: 5 };
     const measured = { ...sample, input: 1774 };
     input.write(
       JSON.stringify({ context: measured, subagents: [done] }) + "\n",

@@ -1809,7 +1809,9 @@ files and stops with the turn.
   parent `response_completed` input, including cache reads and writes.
   Turn totals can include child calls. Only parent `subagent_spawned` and
   matching `subagent_finished` events establish child lifecycles. The spawn
-  description is the name and the subagent type is the task label.
+  description is the name and the subagent type is the task label. While
+  running, a confirmed child session contributes only its latest tool
+  category. Its text, tool payloads and usage stay out of the parent context.
 
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.
