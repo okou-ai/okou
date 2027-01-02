@@ -119,10 +119,14 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         assertTrue(composer?.uiState?.value?.attachments(ComposerTarget()).isNullOrEmpty())
     }
 
-    private fun ComponentActivity.nextStarted(expectedAction: String? = null) =
-        checkNotNull(shadowOf(this).nextStartedActivityForResult).also {
-            if (expectedAction != null) assertEquals(expectedAction, it.intent.action)
-        }
+    private fun ComponentActivity.awaitCamera(): Int {
+        val activity = shadowOf(this)
+        waitMainIdle { activity.peekNextStartedActivityForResult() != null }
+        val started = checkNotNull(activity.nextStartedActivityForResult)
+        assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, started.intent.action)
+        writeSampleJpeg(outputUriOf(started.intent))
+        return started.requestCode
+    }
 
     private fun ComponentActivity.dispatchResult(
         requestCode: Int,
@@ -131,21 +135,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     ) {
         val handled = activityResultRegistry.dispatchResult(requestCode, resultCode, null)
         if (requireHandled) assertTrue(handled)
-    }
-
-    private fun ActivityScenario<MainActivity>.captureNextPhoto(
-        expectedAction: String? = null,
-        onUri: (Uri) -> Unit = {},
-    ): Int {
-        var requestCode = 0
-        onActivity { activity ->
-            val started = activity.nextStarted(expectedAction)
-            requestCode = started.requestCode
-            val uri = outputUriOf(started.intent)
-            onUri(uri)
-            writeSampleJpeg(uri)
-        }
-        return requestCode
     }
 
     private fun writeSampleJpeg(uri: Uri) {
@@ -163,10 +152,9 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         try {
             openNewChat()
             launchCameraFromOptions()
-            val started = controller.get().nextStarted()
-            writeSampleJpeg(outputUriOf(started.intent))
+            val requestCode = controller.get().awaitCamera()
             controller.pause().saveInstanceState(savedState).stop().destroy()
-            return savedState to started.requestCode
+            return savedState to requestCode
         } catch (error: Throwable) {
             controller.destroy()
             throw error
@@ -198,7 +186,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     }
 
     private fun launchCameraFromOptions() {
-        clickThrough(tag("chat-options-button"), tag("chat-options-camera"))
+        tag("chat-options-button").performClick()
+        tag("chat-options-camera").assertDisplayedAndEnabled().performClick()
     }
 
     private fun outputUriOf(intent: Intent): Uri =
@@ -301,8 +290,11 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         }
         withNewChatScenario { scenario ->
             completeOnExit(signOutGate) {
+                lateinit var origin: MainActivity
+                scenario.onActivity { origin = it }
+                waitMainIdle { readyComposer(origin) != null }
                 launchCameraFromOptions()
-                val requestCode = scenario.captureNextPhoto()
+                val requestCode = origin.awaitCamera()
                 assertEquals(1, captureDirCount())
                 scenario.onActivity { activity ->
                     val session = activity.sessionModel()
