@@ -41,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -173,21 +174,34 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
     @Test
     fun aShortOpeningReplyReusesTheOptionsCheckStartedBeforeItsPositionArrives() =
-        openShortReplyWhileCheckingOptions(folded = false)
+        openShortReplyWhileCheckingOptions(OpeningCheck.AnswerInFlight)
 
     @Test
     fun aLinkedStepReusesAnOptionsCheckStartedAfterTheAnswerAppears() =
-        openShortReplyWhileCheckingOptions(folded = true)
+        openShortReplyWhileCheckingOptions(OpeningCheck.StepInFlight)
 
-    private fun openShortReplyWhileCheckingOptions(folded: Boolean) {
+    @Test
+    fun aLinkedStepKeepsItsResultWhenOptionsEvictsItBeforePositionRestoration() =
+        openShortReplyWhileCheckingOptions(OpeningCheck.StepEvicted)
+
+    private enum class OpeningCheck {
+        AnswerInFlight,
+        StepInFlight,
+        StepEvicted,
+    }
+
+    private fun openShortReplyWhileCheckingOptions(check: OpeningCheck) {
         val position = CompletableDeferred<ConversationAnchor?>()
         val cache =
             object : ConversationHistoryCache by FakeConversationHistoryCache() {
                 override suspend fun loadReadingAnchor(threadId: String) = position.await()
             }
+        val folded = check != OpeningCheck.AnswerInFlight
         val target = if (folded) ConversationFindTarget(eventId(2), "0") else null
         val link = target?.let { ConversationLinkPosition(destination = it) }
-        val finish = if (folded) 4 else 3
+        val other = "Compare options / details."
+        val answer = if (check == OpeningCheck.StepEvicted) 4 else 3
+        val finish = if (folded) answer + 1 else answer
         val events =
             listOfNotNull(
                 testHistoryEvent(
@@ -201,8 +215,15 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     2,
                     payload = """{"content":"[Guide](https://example.org/options)\n\nDone."}""",
                 ),
+                if (check == OpeningCheck.StepEvicted)
+                    testHistoryEvent(eventId(3), 3, payload = """{"content":"$other"}""")
+                else null,
                 if (folded)
-                    testHistoryEvent(eventId(3), 3, payload = """{"content":"Short answer"}""")
+                    testHistoryEvent(
+                        eventId(answer),
+                        answer.toLong(),
+                        payload = """{"content":"Short answer"}""",
+                    )
                 else null,
                 testHistoryEvent(
                     eventId(finish),
@@ -219,11 +240,13 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             )
         val bridge = ConversationRunControlBridge()
         val actions = HeldReplyLinks(compose.runOnUiThread { Thread.currentThread() })
+        val layouts =
+            if (check == OpeningCheck.StepEvicted) ReplyMarkdownCache(maxEntries = 1) else null
         try {
             compose.runOnUiThread { model.open(testConfirmedChat()) }
             compose.setOkouContent {
                 CompositionLocalProvider(
-                    LocalReplyMarkdownCache provides rememberReplyMarkdownCache(model),
+                    LocalReplyMarkdownCache provides (layouts ?: rememberReplyMarkdownCache(model)),
                 ) {
                     ConversationRoute(
                         model,
@@ -239,15 +262,24 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             }
             compose.waitUntil("Options check to start", 5_000) { actions.entered.isCompleted }
             if (folded) awaitLabel("Short answer").assertIsDisplayed()
-            onIdle { position.complete(null) }
-            waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
-            if (target == null) desc(str(R.string.history_loading)).assertIsDisplayed()
-            else {
-                text("Short answer").assertIsDisplayed()
-                onIdle { assertFalse(target.positioned) }
-            }
-            text("Done.").assertDoesNotExist()
             onIdle { assertNull(bridge.followup) }
+            if (layouts != null) {
+                actions.release.countDown()
+                waitIdle { bridge.followup == suggestion.prompt }
+                // The second folded candidate now occupies the only slot, before either mounts.
+                val otherKey =
+                    linkRendering(actions)
+                        .key(ConversationMessage(testReply(other, id = eventId(3))))
+                onIdle { assertNotNull(layouts.get(otherKey)) }
+            } else {
+                onIdle { position.complete(null) }
+                waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
+                if (target == null) desc(str(R.string.history_loading)).assertIsDisplayed()
+                else text("Short answer").assertIsDisplayed()
+                onIdle { assertNull(bridge.followup) }
+            }
+            if (target != null) onIdle { assertFalse(target.positioned) }
+            text("Done.").assertDoesNotExist()
         } finally {
             position.complete(null)
             actions.release.countDown()
@@ -391,17 +423,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     return links.classifyUrl(destination, context)
                 }
             }
-        val rendering =
-            ReplyRendering(
-                context = ConversationActionContext(CHAT_PERSONAL),
-                interactiveLinks = true,
-                showCode = false,
-                artifactCards = false,
-                inlineImages = false,
-                timeFormat = null,
-                parser = null,
-                actions = actions,
-            )
+        val rendering = linkRendering(actions)
         val answerKey = rendering.key(ConversationMessage(testReply(body, id = answer.id)))
         val stepKey =
             rendering.key(ConversationMessage(testReply("Linked step\n\n$guide", id = step.id)))
@@ -888,6 +910,18 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
     private fun promptPayload(text: String) =
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
+
+    private fun linkRendering(actions: ConversationExternalActions) =
+        ReplyRendering(
+            context = ConversationActionContext(CHAT_PERSONAL),
+            interactiveLinks = true,
+            showCode = false,
+            artifactCards = false,
+            inlineImages = false,
+            timeFormat = null,
+            parser = null,
+            actions = actions,
+        )
 
     private class HeldReplyLinks(private val main: Thread) : ConversationExternalActions {
         val classifications = AtomicInteger()

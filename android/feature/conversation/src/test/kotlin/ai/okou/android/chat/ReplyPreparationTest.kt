@@ -150,7 +150,7 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         compose.setContent {
             val cache = active
             CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
-                if (rememberOpeningReply(entry, config, step.id) != null) {
+                if (rememberOpeningReply(entry, config, step) != null) {
                     SideEffect { ready = cache }
                 }
             }
@@ -176,6 +176,62 @@ internal class ReplyPreparationTest : LongReplyFixture() {
         onIdle {
             assertNull(stepOnly.get(answer))
             assertNotNull(stepOnly.get(target))
+        }
+    }
+
+    @Test
+    fun abandoningAJumpReleasesACompletedStepOutsideTheLru() =
+        reopenStepAfterInvalidation(revoke = false)
+
+    @Test
+    fun losingAndRegainingAccessCannotRestoreAnUnmountedStep() =
+        reopenStepAfterInvalidation(revoke = true)
+
+    private fun reopenStepAfterInvalidation(revoke: Boolean) {
+        val cache = ReplyMarkdownCache(maxEntries = 1)
+        val step = testReply(PlanOptionsFence, id = "step")
+        val entry = ConversationMessage(listOf(testReply("Done.")), listOf(step))
+        val stepKey = rendering.key(entry, step)
+        val ready = parsed(step)
+        cache.put(stepKey, ready)
+        var target by mutableStateOf<HistoryMessage?>(step)
+        var expanded by mutableStateOf(false)
+        var shown: ReplyMarkdown? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                val opening = checkNotNull(rememberOpeningReply(entry, rendering, target))
+                if (expanded) {
+                    CompositionLocalProvider(LocalOpeningReply provides opening) {
+                        val (layout, _) =
+                            rememberReplyMarkdown(
+                                step.id,
+                                step.blocks,
+                                emptyList(),
+                                artifacts = null,
+                                interactiveLinks = false,
+                                showCode = false,
+                                requireUrlTerminator = false,
+                                actionContext = rendering.context,
+                                beforeParsedLayout = null,
+                            )
+                        SideEffect { shown = layout }
+                    }
+                }
+            }
+        }
+        onIdle {
+            cache.put(rendering.key(entry), parsed(entry.message))
+            assertNull(cache.get(stepKey))
+            if (revoke) cache.evictThreads(setOf(CHAT_PERSONAL)) else target = null
+        }
+        onIdle {
+            target = step
+            expanded = true
+        }
+        onIdle {
+            assertNotSame(ready, shown)
+            assertTrue(checkNotNull(shown).hasOptionsCard())
+            assertSame(shown, cache.get(stepKey))
         }
     }
 

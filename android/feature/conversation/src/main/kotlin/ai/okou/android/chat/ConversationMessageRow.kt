@@ -511,8 +511,7 @@ private fun WorkDisclosure(
             else ExitTransition.None,
         label = "Work steps",
     ) {
-        val opening = LocalOpeningReply.current.forDisclosure(targetId)
-        if (opening != null) CompositionLocalProvider(LocalOpeningReply provides opening, content)
+        if (!LocalOpeningReply.current.waitingForStep(targetId)) content()
     }
 }
 

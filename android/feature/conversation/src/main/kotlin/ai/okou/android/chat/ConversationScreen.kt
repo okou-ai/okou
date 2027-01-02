@@ -570,11 +570,18 @@ fun ConversationRoute(
                             }
                     }
                 val pendingFind = readingTarget?.takeUnless { it.positioned }
+                val jumpIndex = if (pendingFind == null) -1 else foundIndex
+                val jumpRow = timeline.getOrNull(jumpIndex) as? ConversationMessage
+                val linkedStep =
+                    remember(jumpRow?.work, targetMessageId) {
+                        jumpRow?.work?.firstOrNull { it.id == targetMessageId }
+                    }
                 var openingReply by
                     remember(
                         LocalReplyMarkdownCache.current,
                         state.generation,
                         pendingFind,
+                        linkedStep,
                         hasContent && !missing && shareVisit == null,
                         rendering,
                     ) {
@@ -606,25 +613,22 @@ fun ConversationRoute(
                 val openingTranscript = hasContent && !missing && !transcriptShown && !positioned
                 val waitingForPosition =
                     openingTranscript && pendingFind == null && restored == null
-                val jumpIndex = if (pendingFind == null) -1 else foundIndex
                 val openingRow =
                     when {
                         !openingTranscript || waitingForPosition || shareVisit != null -> null
-                        jumpIndex >= 0 -> timeline[jumpIndex]
+                        jumpIndex >= 0 -> jumpRow
                         restoredIndex >= 0 -> timeline[restoredIndex]
                         else -> timeline.firstOrNull { it is ConversationMessage }
                     }
                 val prepared =
-                    when {
-                        waitingForPosition -> null
-                        transcriptShown -> openingReply
-                        else ->
-                            rememberOpeningReply(
-                                openingRow as? ConversationMessage,
-                                rendering,
-                                targetMessageId = targetMessageId.takeIf { jumpIndex >= 0 },
-                            )
-                    }
+                    if (waitingForPosition) null
+                    else
+                        rememberOpeningReply(
+                            openingRow as? ConversationMessage,
+                            rendering,
+                            linkedStep = linkedStep,
+                            displayed = openingReply.takeIf { transcriptShown },
+                        )
                 val canPosition =
                     restored != null &&
                         !positioned &&
