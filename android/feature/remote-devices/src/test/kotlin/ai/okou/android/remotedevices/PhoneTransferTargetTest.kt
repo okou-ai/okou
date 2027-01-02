@@ -408,9 +408,10 @@ internal class PhoneTransferTargetTest : PhoneFileFixture() {
         }
 
     @Test
-    @Config(shadows = [ControlledFstatOs::class, DetachableParcelFileDescriptor::class])
+    @Config(shadows = [ControlledFstatOs::class])
     fun transferBasisVersionSurvivesCtimeChangeAndRejectsMtimeChange() =
         withWritableFolder { root, session, mount ->
+            allowDetachFd = true
             val note = root.resolve("note.bin").apply { writeText("keep-bytes") }
             var mtimeSec = 1725000000L
             var ctimeSec = 1725000000L

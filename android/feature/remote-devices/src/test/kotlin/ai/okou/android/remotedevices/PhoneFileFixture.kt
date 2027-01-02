@@ -38,7 +38,6 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
-import org.robolectric.shadows.ShadowParcelFileDescriptor
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @Implements(ContentResolver::class)
@@ -89,15 +88,6 @@ class ControlledFstatOs {
     }
 }
 
-@Implements(ParcelFileDescriptor::class)
-class DetachableParcelFileDescriptor : ShadowParcelFileDescriptor() {
-    @Implementation
-    fun detachFd(): Int {
-        close()
-        return 0
-    }
-}
-
 internal abstract class PhoneFileFixture {
     protected val context = RuntimeEnvironment.getApplication()
     protected val authority = "example.documents"
@@ -116,6 +106,7 @@ internal abstract class PhoneFileFixture {
     protected var appendMimeExtension: String? = null
     protected var rejectRename = false
     protected var rejectRwOpen = false
+    protected var allowDetachFd = false
     protected var onRootQuery: (() -> Unit)? = null
     protected var onDocumentQuery: ((String) -> Unit)? = null
     protected var afterLocalListing: (MatrixCursor.(File) -> Unit)? = null
@@ -424,7 +415,14 @@ internal abstract class PhoneFileFixture {
                                 "rw" -> ParcelFileDescriptor.MODE_READ_WRITE
                                 else -> throw IllegalArgumentException("Unsupported mode $mode")
                             }
-                        return ParcelFileDescriptor.open(backed, pfdMode)
+                        val pfd = ParcelFileDescriptor.open(backed, pfdMode)
+                        if (!allowDetachFd || mode != "r") return pfd
+                        return object : ParcelFileDescriptor(pfd) {
+                            override fun detachFd(): Int {
+                                close()
+                                return 0
+                            }
+                        }
                     }
                     assertEquals("r", mode)
                     val file =
