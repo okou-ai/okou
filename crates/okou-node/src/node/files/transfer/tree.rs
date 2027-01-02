@@ -558,17 +558,23 @@ impl Endpoint {
 
     async fn transfer(
         self,
-        io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+        mut io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
-        let io = InspectReader::new(io, |data| read += data.len() as u64);
-        let io = InspectWriter::new(io, |data| written += data.len() as u64);
-        let mut stats = match self {
-            Self::Send(path) => send::tree(io, path).await,
-            Self::Receive(root) => receive::tree(io, *root, caches, PER_TRANSFER_DIRECTORIES).await,
+        let stats = {
+            let io = InspectReader::new(&mut io, |data| read += data.len() as u64);
+            let io = InspectWriter::new(io, |data| written += data.len() as u64);
+            match self {
+                Self::Send(path) => send::tree(io, path).await,
+                Self::Receive(root) => {
+                    receive::tree(io, *root, caches, PER_TRANSFER_DIRECTORIES).await
+                }
+            }
         }?;
+        let _ = tokio::io::AsyncWriteExt::shutdown(&mut io).await;
+        let mut stats = stats;
         stats.control_bytes = read + written - stats.payload_bytes;
         Ok(stats)
     }
