@@ -39,7 +39,15 @@ const baseModels: V2ModelsResponse["models"] = [
     name: "Grok 4.7",
     shortName: "4.7",
     provider: "grok",
-    efforts: ["low", "high"],
+    efforts: ["low", "medium", "high", "xhigh"],
+    tiers: ["priority"],
+  },
+  {
+    id: "grok-4.6",
+    name: "Grok 4.6",
+    shortName: "4.6",
+    provider: "grok",
+    efforts: ["low", "medium", "high", "xhigh"],
   },
 ];
 
@@ -77,9 +85,8 @@ describe("okou model command", () => {
     expect(output).toContain("GPT 6 Sol (gpt-6-sol)");
     expect(output).toContain("Claude Sonnet 5 (claude-sonnet-5)");
     expect(output).toContain(
-      "Grok 4.7 (grok-4.7)\n    provider: subscription (Grok; grok)\n    efforts: low, high",
+      "Grok 4.7 (grok-4.7)\n    provider: subscription (Grok; grok)\n    efforts: low, medium, high, xhigh\n    tiers: priority",
     );
-    expect(output).toContain("tiers: priority");
     expect(output).toContain("provider: subscription");
     expect(output).toContain("okou model select <model>");
   });
@@ -174,7 +181,16 @@ describe("okou model command", () => {
     });
   });
 
-  it.each(["claude-sonnet-5", "grok-4.7"])(
+  it("saves Fast as a tier on Grok 4.7", async () => {
+    const request = serveSelection({ selectedModel: null, serviceTier: null });
+    await select("grok-4.7", "--priority");
+    expect(request.saved).toEqual({
+      selectedModel: "grok-4.7",
+      serviceTier: "priority",
+    });
+  });
+
+  it.each(["claude-sonnet-5", "grok-4.6"])(
     "drops the saved Fast preference when selecting %s",
     async (model) => {
       const request = serveSelection({
@@ -200,11 +216,11 @@ describe("okou model command", () => {
     });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await expect(select("grok-4.7", "--priority")).rejects.toThrow(
+      await expect(select("grok-4.6", "--priority")).rejects.toThrow(
         "process-exit",
       );
       expect(error.mock.calls.flat().join("\n")).toContain(
-        "Fast mode is unavailable for Grok 4.7",
+        "Fast mode is unavailable for Grok 4.6",
       );
       server.use(
         http.get("http://localhost:3000/api/v2/models", () => {

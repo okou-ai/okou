@@ -7,7 +7,10 @@ import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockSubscriptionRunModel } from "../../../mocks/handlers/api-run-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import {
+  composerModelTrigger,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -29,7 +32,7 @@ const context = testContext();
 const model = "grok-4.7";
 const name = "Grok 4.7";
 
-test("a new chat uses the saved Grok model and only the reasoning choices from its route", async () => {
+test("a new chat keeps Grok 4.7 selected when enabling Fast and changing effort", async () => {
   const created = context.mocks.deferred<unknown>();
   mockChatLifecycle(context, {
     onThreadCreate: (body) => {
@@ -56,6 +59,15 @@ test("a new chat uses the saved Grok model and only the reasoning choices from i
           provider: "grok",
           efforts: ["low", "high"],
           defaultEffort: "high",
+          tiers: ["priority"],
+        },
+        {
+          id: "grok-4.6",
+          name: "Grok 4.6",
+          shortName: "4.6",
+          provider: "grok",
+          efforts: ["low", "medium", "high", "xhigh"],
+          defaultEffort: "high",
         },
       ],
     });
@@ -72,17 +84,24 @@ test("a new chat uses the saved Grok model and only the reasoning choices from i
   expect(row.querySelector("img")?.src).toContain("/grok-");
   const ui = within(panel);
   expect(ui.getByText("Grok 1.2.3")).toBeInTheDocument();
+  click(await findModelOption("Grok 4.6", panel));
+  await composerModelTrigger("Grok 4.6, High");
   expect(ui.queryByRole("switch", { name: "Fast mode" })).toBeNull();
+  click(await findModelOption(name, panel));
+  await composerModelTrigger("Grok 4.7, Low");
   expect(ui.queryByText("Ultrafast")).toBeNull();
+  click(ui.getByRole("switch", { name: "Fast mode" }));
   const effort = ui.getByRole("slider");
   effort.focus();
   await userEvent.keyboard("{ArrowRight}");
   expect(effort).toHaveAttribute("aria-valuetext", "High");
+  await composerModelTrigger("Grok 4.7, High, Fast");
   await closeModelPanel();
   click(await findFastControl("button", "Send"));
   await expect(created.promise).resolves.toMatchObject({
     model,
     reasoningEffort: "high",
+    serviceTier: "priority",
   });
 });
 
