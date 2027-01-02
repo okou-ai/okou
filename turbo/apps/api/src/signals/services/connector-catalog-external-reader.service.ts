@@ -36,7 +36,16 @@ import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { matchFirewallBaseAuthority } from "@okouai/connectors/firewall-rule-matcher";
 import { command, computed } from "ccstate";
-import { and, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
@@ -323,6 +332,57 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
       capability,
       connectors: rows,
     });
+  },
+);
+
+export const loadAcceptedConnectedSearchCatalogSnapshot$ = command(
+  async (
+    { get },
+    args: {
+      readonly connectorSlugs: readonly string[];
+      readonly keyword: string | undefined;
+    },
+  ): Promise<{
+    readonly catalog: AcceptedSearchCatalogSnapshot;
+    readonly catalogTotal: number;
+  }> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
+    );
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const keyword = args.keyword?.trim();
+    const db = get(db$);
+    const [counts, rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(connectorCatalogEntries)
+        .where(plan.condition),
+      args.connectorSlugs.length === 0
+        ? Promise.resolve([])
+        : db
+            .select(plan.searchColumns)
+            .from(connectorCatalogEntries)
+            .where(
+              and(
+                plan.condition,
+                inArray(connectorCatalogEntries.slug, [...args.connectorSlugs]),
+                keyword ? searchCandidateCondition(keyword) : undefined,
+              ),
+            )
+            .orderBy(plan.orderBy),
+    ]);
+    const catalogTotal = counts[0]?.total ?? 0;
+    if (catalogTotal === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    return {
+      catalog: materializeAcceptedConnectorCatalog({
+        identity,
+        capability,
+        connectors: rows,
+      }),
+      catalogTotal,
+    };
   },
 );
 

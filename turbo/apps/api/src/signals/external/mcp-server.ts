@@ -1213,7 +1213,7 @@ function registerConnectTools(
       "connector_search",
       routes.search,
       ["okou:connector:read"],
-      "Search the connector catalog for connected services, account IDs, API documentation, and OAuth setup links. Pass an exact connector slug to inspect its documented endpoints and connection status.",
+      "Search the connector catalog for services, connection status, account IDs, API documentation, and OAuth setup links. Omit query (or set connectedOnly: true) to list all currently connected services and the total catalog count. Pass an exact connector slug in query to inspect its documented endpoints and connection status.",
       openWorldReadAnnotations,
     ],
     [
