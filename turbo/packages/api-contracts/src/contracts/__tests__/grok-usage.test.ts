@@ -25,7 +25,15 @@ function readAccount(input: unknown, nowMs = observedAt.getTime()) {
   const account = {
     ...identity,
     planType: report.planType,
-    ...grokUsageAt(usage, observedAt, nowMs),
+    ...grokUsageAt(
+      usage,
+      {
+        subscriptionUsageCachedAt: observedAt,
+        subscriptionResetPeriod: report.period,
+        subscriptionNextResetAt: report.resetAt,
+      },
+      nowMs,
+    ),
   };
   const result = response.parse({ modelProviders: [account] });
   return result.modelProviders[0];
@@ -49,6 +57,8 @@ describe("Grok account usage", () => {
     expect(account).toStrictEqual({
       ...identity,
       planType: "Pro",
+      subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: "2026-06-08T00:00:00.000Z",
       subscriptionUsageCachedAt: observedAt.toISOString(),
       subscriptionUsage: {
         fiveHour: null,
@@ -85,10 +95,14 @@ describe("Grok account usage", () => {
     };
     expect(readAccount(input, reset - 1)).toStrictEqual({
       ...account,
+      subscriptionResetPeriod: "monthly",
+      subscriptionNextResetAt: monthly.resetAt,
       subscriptionUsage: { fiveHour: null, weekly: null, monthly },
     });
     expect(readAccount(input, reset)).toStrictEqual({
       ...account,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
       subscriptionUsage: null,
       subscriptionUsageBeforeReset: {
         fiveHour: null,
@@ -111,7 +125,39 @@ describe("Grok account usage", () => {
     ).toStrictEqual({
       ...identity,
       planType: "Pro",
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
       subscriptionUsageCachedAt: observedAt.toISOString(),
+      subscriptionUsage: null,
+    });
+  });
+
+  it.each(["weekly", "monthly"])(
+    "keeps the reported %s period without a reset time",
+    (period) => {
+      expect(
+        readAccount({ status: "ok", period, usedPercent: 25 }),
+      ).toMatchObject({
+        subscriptionResetPeriod: period,
+        subscriptionNextResetAt: null,
+        subscriptionUsage: {
+          [period]: { remainingPercent: 75, resetAt: null },
+        },
+      });
+    },
+  );
+
+  it("keeps a reset time without inventing a period or balance", () => {
+    const resetsAt = "2026-06-08T00:00:00.000Z";
+    const report = { status: "ok", resetsAt };
+    expect(readAccount(report)).toMatchObject({
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: resetsAt,
+      subscriptionUsage: null,
+    });
+    expect(readAccount(report, Date.parse(resetsAt))).toMatchObject({
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
       subscriptionUsage: null,
     });
   });

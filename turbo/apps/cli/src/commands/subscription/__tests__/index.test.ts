@@ -194,12 +194,13 @@ describe("okou subscription", () => {
       accountLabel: "second-member",
       isActive: false,
       subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: null,
       subscriptionUsage: {
         fiveHour: null,
         weekly: {
           usedPercent: 100,
           remainingPercent: 0,
-          resetAt: grok.subscriptionNextResetAt ?? null,
+          resetAt: null,
           windowSeconds: 604800,
         },
       },
@@ -231,7 +232,10 @@ describe("okou subscription", () => {
 
     log.mockClear();
     await subscriptionCommand.parseAsync(["node", "okou", "show", B]);
-    expect(output()).toContain("Weekly: used 100%, remaining 0%");
+    expect(output()).toContain(
+      "Weekly: used 100%, remaining 0%; reset unknown",
+    );
+    expect(output()).not.toContain("Next reset");
     log.mockClear();
     await subscriptionCommand.parseAsync([
       "node",
@@ -245,6 +249,8 @@ describe("okou subscription", () => {
         id: B,
         active: true,
         provider: "grok",
+        resetPeriod: "weekly",
+        nextResetAt: null,
         usage: { weekly: { remainingPercent: 0 } },
       },
       effect: expect.stringContaining(
