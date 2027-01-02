@@ -3,12 +3,8 @@
 mod backend;
 mod config;
 mod events;
-#[cfg(target_os = "linux")]
-mod memory;
 
 pub(super) use backend::execute;
-#[cfg(target_os = "linux")]
-pub(super) use memory::recall_prompt;
 
 use std::collections::BTreeSet;
 use std::fs;
