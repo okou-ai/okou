@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTypography
+import ai.okou.android.committedSearchText
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -114,8 +115,10 @@ internal fun ComposerMentionPickerContent(
             null,
             focusableRows = true,
             select = { candidate ->
+                // A committed edit can reach the field before its snapshotFlow collector runs.
+                val latest = picker.input.committedSearchText() ?: picker.committedQuery
                 val queryReady =
-                    picker.committedQuery.trim() == query &&
+                    latest.trim() == query &&
                         (candidate.target !is ComposerMentionTarget.WorkspaceFile ||
                             !picker.hasPendingInput)
                 if (queryReady && choices.accepts(candidate)) select(candidate.target)

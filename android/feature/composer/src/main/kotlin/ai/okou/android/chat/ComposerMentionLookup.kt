@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.rememberDestinationResumed
@@ -11,15 +12,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class MentionDestination(
     val threadId: String?,
@@ -112,6 +116,8 @@ internal class MentionLookup<T>(
         request.join()
     }
 
+    fun refresh() = request.refresh()
+
     fun pause() {
         subscription?.cancel()
         subscription = null
@@ -126,7 +132,7 @@ internal fun <T> mentionRead(
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
     read: suspend () -> T,
-): State<MentionSnapshot<T>?> {
+): MentionLookup<T> {
     // The caller keys this scope by lookup. Leaving the token cancels even a parked retry.
     val scope = rememberCoroutineScope()
     val lookup = remember { MentionLookup(scope, authorized, sessionFailure, read) }
@@ -173,14 +179,31 @@ internal fun currentComposerMentionSource(
                     val ranked by
                         inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
                     key(query, ranked) {
-                        mentionRead(
-                            inputs.artifactInvalidations,
-                            inputs.authorized,
-                            inputs.sessionFailure,
-                        ) {
-                            if (!ranked) delay(180)
-                            search(query, destination, ranked)
+                        val lookup =
+                            mentionRead(
+                                inputs.artifactInvalidations,
+                                inputs.authorized,
+                                inputs.sessionFailure,
+                            ) {
+                                if (!ranked) delay(180)
+                                search(query, destination, ranked)
+                            }
+                        // A cached list can be missing the owner of a matching artifact.
+                        // Keep valid choices available while refilling from the new catalog.
+                        LaunchedWhileInteractive(lookup) {
+                            var previous = local
+                            snapshotFlow { catalog.local }
+                                .collect { current ->
+                                    if (current === previous) return@collect
+                                    val changed =
+                                        withContext(Dispatchers.Default) {
+                                            !current.hasSameArtifactSources(previous)
+                                        }
+                                    previous = current
+                                    if (changed) lookup.refresh()
+                                }
                         }
+                        lookup
                     }
                 }
         val deviceSnapshot = devices?.value

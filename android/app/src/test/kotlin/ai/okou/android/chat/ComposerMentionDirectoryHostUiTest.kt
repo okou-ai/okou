@@ -91,6 +91,36 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun compactPickerRejectsThePreviousResultWhenSearchTextJustChanged() {
+        val target = ComposerTarget()
+        val chats =
+            listOf(
+                testConfirmedChat(CHAT_PERSONAL, "Alpha chat"),
+                testConfirmedChat(CHAT_IN_PROJECT, "Beta chat"),
+            )
+        withDraftComposer(mentionSource = localMentions(chats)) { model ->
+            openComposerField(model, target)
+            waitMainIdle { model.uiState.value.journal != null }
+            tag("message_input").performClick().performTextInput("@al")
+            waitDesc("Alpha chat, chat")
+            val queuedTap = desc("Alpha chat, chat").clickAction()
+            tag("composer-mention-search").performSemanticsAction(SemanticsActions.SetText) {
+                setText ->
+                assertTrue(setText(AnnotatedString("be")))
+                assertTrue(queuedTap())
+            }
+            waitDesc("Beta chat, chat")
+            assertTrue(model.uiState.value.mentions(target).isEmpty())
+            desc("Beta chat, chat").performClick()
+            assertEquals(
+                ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "Beta chat"),
+                model.uiState.value.mentions(target).single().target,
+            )
+        }
+    }
+
+    @Test
     fun aChatTapBelongsToTheActiveQuoteAndDestination() {
         val target = ComposerTarget()
         val draft =
@@ -240,6 +270,36 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                 waitDesc(renamed)
                 input.assertIsFocused().assertTextContains("@Product")
                 desc(renamed).performClick()
+                assertEquals(
+                    ComposerMentionTarget.Artifact(files.summary.id, files.summary.title),
+                    model.uiState.value.mentions(target).single().target,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun aMissingArtifactSourceCanArriveAfterOtherChatsWithoutAnotherEdit() {
+        ChatListApiFixture().use { api ->
+            val files = ArtifactApiFixture(api)
+            files.install()
+            assertTrue(runBlocking { api.refreshArtifactDirectory() })
+            val cached = testConfirmedChat(CHAT_IN_PROJECT, "Other chat")
+            val source = testConfirmedChat(CHAT_PERSONAL, "Source")
+            val chats = MutableStateFlow(ChatListUiState(confirmedThreads = listOf(cached)))
+            val target = ComposerTarget()
+            withDraftComposer(mentionSource = api.artifactMentions(chats)) { model ->
+                openComposerField(model, target)
+                waitMainIdle { model.uiState.value.journal != null }
+                val input = tag("message_input")
+                input.performClick().performTextInput("@Product")
+                waitExists(hasText("No matching references"))
+
+                chats.value = ChatListUiState(confirmedThreads = listOf(source, cached))
+                val summary = "${files.summary.title}, Artifact · Source"
+                waitDesc(summary)
+                input.assertIsFocused().assertTextContains("@Product")
+                desc(summary).performClick()
                 assertEquals(
                     ComposerMentionTarget.Artifact(files.summary.id, files.summary.title),
                     model.uiState.value.mentions(target).single().target,

@@ -153,6 +153,18 @@ private class WorkspaceMentionLocalCatalog(
     // A chat without a title can still own artifacts.
     override val canSearchArtifacts = confirmedThreads.isNotEmpty()
 
+    override fun hasSameArtifactSources(other: ComposerMentionLocalCatalog): Boolean {
+        if (other !is WorkspaceMentionLocalCatalog) return false
+        val previous = other.confirmedThreads
+        if (confirmedThreads === previous) return true
+        if (confirmedThreads.size != previous.size) return false
+        return confirmedThreads.indices.all { index ->
+            val a = confirmedThreads[index]
+            val b = previous[index]
+            a === b || (a.id == b.id && a.hidden == b.hidden && a.projectId == b.projectId)
+        }
+    }
+
     // One immutable directory per open picker. Bare @ needs no search text.
     private val searchTitles by
         lazy(LazyThreadSafetyMode.NONE) {
