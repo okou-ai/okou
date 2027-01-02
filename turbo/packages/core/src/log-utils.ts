@@ -152,18 +152,74 @@ const SAFE_ERROR_NAMES = new Set([
   "ZodError",
 ]);
 
+/** Captures the JS caller at a failed read without wrapping the SDK rejection. */
+export class StorageReadSite extends Error {
+  constructor(
+    readonly operation:
+      | "R2HeadObject"
+      | "R2GetObject"
+      | "S3HeadObject"
+      | "S3GetObject"
+      | "S3ListObjectsV2",
+  ) {
+    super(operation);
+  }
+}
+
+const SAFE_S3_CODES = new Set([
+  "AccessDenied",
+  "InternalError",
+  "InvalidAccessKeyId",
+  "NoSuchKey",
+  "NoSuchBucket",
+  "ServiceUnavailable",
+  "SignatureDoesNotMatch",
+  "SlowDown",
+]);
+
+function storageErrorCode(
+  error: Error,
+  name: unknown,
+  operation: StorageReadSite["operation"],
+) {
+  if (operation.startsWith("S3")) {
+    return typeof name === "string" && SAFE_S3_CODES.has(name)
+      ? name
+      : undefined;
+  }
+  const message = safeReadValue(() => {
+    return error.message;
+  });
+  // Native R2 puts its internal error code in the message. Never copy the text.
+  return typeof message === "string" && message.endsWith(" (10001)")
+    ? "10001"
+    : undefined;
+}
+
 /** Only emit known classes and source locations. Even error names can contain user data. */
-export function redactedRequestError(error: Error) {
+export function redactedRequestError(error: Error, storage?: StorageReadSite) {
   const database = databaseFailure(error);
   const name = safeReadValue(() => {
     return error.name;
   });
+  const read = database ? undefined : storage;
+  const operation = read?.operation;
+  const code = operation && storageErrorCode(error, name, operation);
+  const defaultClass = operation ? `${operation}Error` : "Error";
   const errorClass =
-    typeof name === "string" && SAFE_ERROR_NAMES.has(name) ? name : "Error";
-  const stack = database ? database.stack : stackLocations(error);
+    typeof name === "string" && SAFE_ERROR_NAMES.has(name)
+      ? name
+      : defaultClass;
+  const original = database ? database.stack : stackLocations(error);
+  // R2 can omit all frames. Smithy can change the message after formatting
+  // the stack. Never relax the header check to recover untrusted frames.
+  const stack = original || (read && stackLocations(read));
   const fields = {
     error_class: database?.name ?? errorClass,
     ...(database?.code && { sqlstate: database.code }),
+    ...(operation && { storage_operation: operation }),
+    ...(code && { storage_error_code: code }),
+    ...(!original && stack && { stack_source: "storage_call_site" }),
     ...(stack && { stack }),
   };
 

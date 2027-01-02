@@ -29,6 +29,7 @@ import {
   linkLayoutSegment,
 } from "@okouai/api-contracts/contracts/link-layout";
 import { command, computed, type Computed } from "ccstate";
+import { StorageReadSite } from "@okouai/core/log-utils";
 
 import { PRIVATE_ARTIFACT_CACHE_CONTROL } from "@okouai/api-contracts/contracts/artifact-cache";
 import {
@@ -520,6 +521,20 @@ export const listHostedDeploymentSizes$ = command(
   },
 );
 
+// Preserve the exact rejection for missing-object handling, cancellation and
+// SDK metadata. Only the unhandled request reporter consumes the call site.
+function rethrowStorageReadError(
+  error: unknown,
+  callSite: StorageReadSite,
+): never {
+  const runtime = currentRequestRuntime();
+  if (runtime && error instanceof Error) {
+    runtime.storageReadSites ??= new WeakMap();
+    runtime.storageReadSites.set(error, callSite);
+  }
+  throw error;
+}
+
 async function listS3ObjectsWithClient(
   client: S3Client,
   bucket: string,
@@ -531,14 +546,23 @@ async function listS3ObjectsWithClient(
 
   do {
     signal?.throwIfAborted();
-    const response = await client.send(
-      new ListObjectsV2Command({
-        Bucket: bucket,
-        Prefix: prefix,
-        ContinuationToken: continuationToken,
-      }),
-      signal ? { abortSignal: signal } : undefined,
+    const result = await settle(
+      client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken: continuationToken,
+        }),
+        signal ? { abortSignal: signal } : undefined,
+      ),
     );
+    if (!result.ok) {
+      rethrowStorageReadError(
+        result.error,
+        new StorageReadSite("S3ListObjectsV2"),
+      );
+    }
+    const response = result.value;
     signal?.throwIfAborted();
 
     for (const item of response.Contents ?? []) {
@@ -757,12 +781,21 @@ async function getObject(
 ) {
   signal?.throwIfAborted();
   if ("send" in client) {
-    return await client.send(
-      new GetObjectCommand({ Bucket: bucket, Key: key }),
-      { abortSignal: signal },
+    const result = await settle(
+      client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
+        abortSignal: signal,
+      }),
     );
+    if (!result.ok) {
+      rethrowStorageReadError(result.error, new StorageReadSite("S3GetObject"));
+    }
+    return result.value;
   }
-  const object = await client.get(key);
+  const result = await settle(client.get(key));
+  if (!result.ok) {
+    rethrowStorageReadError(result.error, new StorageReadSite("R2GetObject"));
+  }
+  const object = result.value;
   if (!object) {
     signal?.throwIfAborted();
     throw Object.assign(new Error("Object not found"), { name: "NoSuchKey" });
@@ -2560,9 +2593,15 @@ async function lookupObject(
 ) {
   signal?.throwIfAborted();
   if (!("send" in client)) {
-    const object = await client.head(key);
+    const result = await settle(client.head(key));
+    if (!result.ok) {
+      rethrowStorageReadError(
+        result.error,
+        new StorageReadSite("R2HeadObject"),
+      );
+    }
     signal?.throwIfAborted();
-    return object ?? undefined;
+    return result.value ?? undefined;
   }
   const result = await settle(
     client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
@@ -2576,7 +2615,7 @@ async function lookupObject(
   if (isS3NotFoundError(result.error)) {
     return undefined;
   }
-  throw result.error;
+  rethrowStorageReadError(result.error, new StorageReadSite("S3HeadObject"));
 }
 
 async function objectHead(

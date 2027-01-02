@@ -4,6 +4,7 @@ import type {
   DurableObjectNamespace,
   R2Bucket,
 } from "@cloudflare/workers-types";
+import type { StorageReadSite } from "@okouai/core/log-utils";
 
 import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
@@ -49,6 +50,8 @@ export interface RequestRuntime {
     readonly send: (notification: SignedApnsNotification) => Promise<Response>;
   };
   readonly storage: StorageBindings;
+  /** Allocated only on failure. Concurrent reads must keep their own call sites. */
+  storageReadSites?: WeakMap<Error, StorageReadSite>;
   /** The host owns the client-certificate private key and TLS handshake. */
   readonly gcpMtls?: {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;

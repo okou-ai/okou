@@ -5,6 +5,7 @@ import {
   formatMessage,
   redactedRequestError,
   serializeError,
+  StorageReadSite,
 } from "../log-utils";
 
 describe("serializeError", () => {
@@ -297,6 +298,70 @@ describe("redactedRequestError", () => {
     const { fields, issue } = redactedRequestError(error);
     expect(fields).toEqual({ error_class: "RangeError" });
     expect(issue.stack).toBe("RangeError: Unhandled request error");
+  });
+
+  it("uses the native R2 read site when the provider supplies only a header", () => {
+    const error = new Error("head: private-bucket/private-key (10001)");
+    error.stack = error.toString();
+    Object.freeze(error);
+    const callSite = new StorageReadSite("R2HeadObject");
+    callSite.stack =
+      "Error: R2HeadObject\n    at lookupObject (/private/worker.js:12:34)\n    at worker.js:56:78";
+    const { fields, issue } = redactedRequestError(error, callSite);
+    expect(fields).toEqual({
+      error_class: "R2HeadObjectError",
+      storage_operation: "R2HeadObject",
+      storage_error_code: "10001",
+      stack_source: "storage_call_site",
+      stack: "worker.js:12:34\nworker.js:56:78",
+    });
+    expect(issue.stack).toBe(
+      "R2HeadObjectError: Unhandled request error\n    at worker.js:12:34\n    at worker.js:56:78",
+    );
+    expect(issue.cause).toBeUndefined();
+    expect(error.stack).toBe(error.toString());
+  });
+
+  it("rejects a stale SDK header and reports only a known code and the read site", () => {
+    const error = Object.assign(new Error("private-key\n    at leak.js:1:2"), {
+      name: "AccessDenied",
+      $metadata: { requestId: "private-id" },
+      cause: new Error("private-token"),
+    });
+    error.stack = "AccessDenied\n    at fake.js:1:2";
+    const callSite = new StorageReadSite("S3GetObject");
+    callSite.stack = "Error: S3GetObject\n    at getObject (worker.js:45:67)";
+    const { fields, issue } = redactedRequestError(error, callSite);
+    expect(fields).toEqual({
+      error_class: "S3GetObjectError",
+      storage_operation: "S3GetObject",
+      storage_error_code: "AccessDenied",
+      stack_source: "storage_call_site",
+      stack: "worker.js:45:67",
+    });
+    expect(issue.stack).toBe(
+      "S3GetObjectError: Unhandled request error\n    at worker.js:45:67",
+    );
+    expect(issue.cause).toBeUndefined();
+    expect(issue).not.toHaveProperty("$metadata");
+  });
+
+  it("prefers valid provider frames and drops arbitrary provider codes", () => {
+    const error = new Error("sensitive");
+    error.name = "private-token";
+    error.stack = `${error.toString()}\n    at worker.js:1:2`;
+    const { fields, issue } = redactedRequestError(
+      error,
+      new StorageReadSite("S3ListObjectsV2"),
+    );
+    expect(fields).toEqual({
+      error_class: "S3ListObjectsV2Error",
+      storage_operation: "S3ListObjectsV2",
+      stack: "worker.js:1:2",
+    });
+    expect(issue.stack).toBe(
+      "S3ListObjectsV2Error: Unhandled request error\n    at worker.js:1:2",
+    );
   });
 });
 
