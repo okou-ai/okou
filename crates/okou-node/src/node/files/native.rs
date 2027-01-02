@@ -548,7 +548,11 @@ pub(super) struct WriteDirectory {
     pub handle: fs::File,
     dev: u64,
     ino: u64,
+    dir_mode: rustix::fs::RawMode,
+    dir_uid: u32,
+    dir_gid: u32,
     pending_mode: Option<Mode>,
+    publish_cache: local::DirPublishCache,
 }
 
 impl WriteDirectory {
@@ -558,8 +562,19 @@ impl WriteDirectory {
             handle,
             dev: meta.st_dev as _,
             ino: meta.st_ino as _,
+            dir_mode: meta.st_mode,
+            dir_uid: meta.st_uid,
+            dir_gid: meta.st_gid,
             pending_mode,
+            publish_cache: local::DirPublishCache::default(),
         })
+    }
+
+    fn publish_cache_if_unchanged(&self, live: &Stat) -> Option<&local::DirPublishCache> {
+        (live.st_mode == self.dir_mode
+            && live.st_uid == self.dir_uid
+            && live.st_gid == self.dir_gid)
+            .then_some(&self.publish_cache)
     }
 
     pub fn pin(path: &Path) -> Result<Arc<Self>> {
@@ -587,7 +602,11 @@ impl WriteDirectory {
             handle,
             dev: meta.st_dev as _,
             ino: meta.st_ino as _,
+            dir_mode: meta.st_mode,
+            dir_uid: meta.st_uid,
+            dir_gid: meta.st_gid,
             pending_mode: None,
+            publish_cache: local::DirPublishCache::default(),
         };
         Ok(Some((wd, meta)))
     }
@@ -744,14 +763,14 @@ impl StagedFile {
         mut self,
         file: &fs::File,
         target: &Path,
-        existing: Option<&local::FileVersion>,
+        existing: Option<(&Stat, bool)>,
         attributes: FileAttributes,
         creation_mask: Option<Mode>,
         cancelled: &CancellationToken,
     ) -> Result<()> {
         file.set_modified(attributes.modified)?;
         check_active(cancelled)?;
-        check_parent(target, &self.directory)?;
+        let parent_stat = check_parent(target, &self.directory)?;
         if existing.is_none() {
             if let Some(allowed) = creation_mask {
                 rustix::fs::fchmod(file, attributes.mode & allowed)?;
@@ -759,12 +778,19 @@ impl StagedFile {
                 Self::apply_creation_mode(&self.directory, file, attributes.mode)?;
             }
         }
+        let dir_cache = self.directory.publish_cache_if_unchanged(&parent_stat);
+        let (existing_stat, basis_no_acl) = match existing {
+            Some((stat, no_acl)) => (Some(stat), no_acl),
+            None => (None, false),
+        };
         local::publish_tree(
             self.directory.handle.as_fd(),
             Path::new(&self.name),
             file,
             target,
-            existing,
+            existing_stat,
+            dir_cache,
+            basis_no_acl,
         )?;
         self.published = true;
         Ok(())
@@ -871,7 +897,7 @@ pub(super) fn check_stat_location(current: &Stat, dev: u64, ino: u64) -> Result<
     Ok(())
 }
 
-pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<()> {
+pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<Stat> {
     let parent = target
         .parent()
         .ok_or(Error::BadRequest("Expected a parent"))?;
@@ -880,7 +906,7 @@ pub(super) fn check_parent(target: &Path, directory: &WriteDirectory) -> Result<
     if (current.st_dev as u64, current.st_ino as u64) != (directory.dev, directory.ino) {
         return Err(Error::Conflict(Conflict::DirectoryChanged));
     }
-    Ok(())
+    Ok(current)
 }
 
 pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
@@ -899,6 +925,7 @@ pub(super) struct Destination {
     pub path: PathBuf,
     pub existing: Option<Stat>,
     pub directory: Arc<WriteDirectory>,
+    pub basis_no_acl: bool,
 }
 
 impl Destination {
@@ -924,6 +951,7 @@ impl Destination {
             path,
             existing,
             directory,
+            basis_no_acl: false,
         })
     }
 
@@ -995,13 +1023,12 @@ impl Destination {
         cancelled: &CancellationToken,
     ) -> Result<()> {
         check_active(cancelled)?;
-        let existing = self.existing.as_ref().map(local::FileVersion::from);
         let (stage, mut file) = StagedFile::create(self.directory, Mode::RUSR | Mode::WUSR)?;
         std::io::Write::write_all(&mut file, data)?;
         stage.publish_tree(
             &file,
             &self.path,
-            existing.as_ref(),
+            self.existing.as_ref().map(|stat| (stat, self.basis_no_acl)),
             attrs,
             creation_mask,
             cancelled,
@@ -1987,6 +2014,7 @@ mod tests {
                 path: p1.clone(),
                 existing: None,
                 directory: wd_per.clone(),
+                basis_no_acl: false,
             }
             .publish_named(b"data", FileAttributes { modified, mode }, None, &cancelled)
             .unwrap();
@@ -1996,6 +2024,7 @@ mod tests {
                 path: p2.clone(),
                 existing: None,
                 directory: wd_masked.clone(),
+                basis_no_acl: false,
             }
             .publish_named(
                 b"data",

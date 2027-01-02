@@ -184,19 +184,83 @@ async fn transfer(
     direction: Direction,
     local: &Path,
 ) -> Result<Stats, TransferError> {
+    use okou_node::node::frame;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     let tmp = tempfile::tempdir().unwrap();
     let socket = tmp.path().join("daemon.sock");
+    let stream_socket = tmp.path().join("streams.sock");
     let listener = UnixListener::bind(&socket).unwrap();
+    let stream_listener = UnixListener::bind(&stream_socket).unwrap();
+    let stream_socket_str = stream_socket.to_string_lossy().into_owned();
     let daemon = async {
-        let (mut io, _) = listener.accept().await.unwrap();
-        BufReader::new(&mut io)
+        let (mut daemon_io, _) = listener.accept().await.unwrap();
+        BufReader::new(&mut daemon_io)
             .read_line(&mut String::new())
             .await
             .unwrap();
-        io.write_all(b"{\"ok\":true,\"protocol\":\"okou-tree/1\"}\n")
+        let ready = json!({
+            "ok": true,
+            "protocol": "okou-tree/1",
+            "streamSocket": stream_socket_str,
+            "openHeader": {"target": "svc:control", "operation": "fs"},
+        });
+        daemon_io
+            .write_all(format!("{ready}\n").as_bytes())
             .await
             .unwrap();
-        http::serve_once(io, move |req, slot| handle(req, slot, provider, u64::MAX)).await
+        let (mut data_io, _) = stream_listener.accept().await.unwrap();
+        data_io.write_all(&1u32.to_be_bytes()).await.unwrap();
+        let mut reg = [0u8; 4];
+        daemon_io.read_exact(&mut reg).await.unwrap();
+        assert_eq!(u32::from_be_bytes(reg), 1);
+
+        let (mut server_io, bridge_io) = tokio::io::duplex(256 * 1024);
+        let (mut bridge_r, mut bridge_w) = tokio::io::split(bridge_io);
+        let (mut sock_r, mut sock_w) = data_io.into_split();
+        let to_server = tokio::spawn(async move {
+            let mut buf = vec![0u8; 64 * 1024];
+            while let Ok(len) = sock_r.read_u32().await {
+                if len == 0 {
+                    let _ = bridge_w.shutdown().await;
+                    break;
+                }
+                let n = len as usize;
+                if sock_r.read_exact(&mut buf[..n]).await.is_err() {
+                    break;
+                }
+                if bridge_w.write_all(&buf[..n]).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let from_server = tokio::spawn(async move {
+            let mut buf = vec![0u8; 64 * 1024];
+            while let Ok(n) = bridge_r.read(&mut buf).await {
+                if n == 0 {
+                    let _ = sock_w.write_all(&0u32.to_be_bytes()).await;
+                    let _ = sock_w.shutdown().await;
+                    break;
+                }
+                if sock_w.write_all(&(n as u32).to_be_bytes()).await.is_err()
+                    || sock_w.write_all(&buf[..n]).await.is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        let open: Value = frame::read_json(&mut server_io).await.unwrap();
+        assert_eq!(open, json!({"target": "svc:control", "operation": "fs"}));
+        frame::write_json(&mut server_io, &frame::Control::Opened)
+            .await
+            .unwrap();
+        let res = http::serve_once(server_io, move |req, slot| {
+            handle(req, slot, provider, u64::MAX)
+        })
+        .await;
+        let _ = tokio::join!(to_server, from_server);
+        res
     };
     let client = via_daemon(&socket, direction, local, "/f1/note", "Transfer");
     let (result, server) = tokio::join!(client, daemon);

@@ -26,26 +26,47 @@ fn directory(name: &str, mode: u32) -> Value {
 
 #[tokio::test]
 async fn download_preserves_edits_while_waiting_for_the_first_offer() {
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     let tmp = tempfile::tempdir().unwrap();
     let socket = tmp.path().join("daemon.sock");
+    let stream_socket = tmp.path().join("streams.sock");
     let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let stream_listener = tokio::net::UnixListener::bind(&stream_socket).unwrap();
     let source = tmp.path().join("source");
     let target = tmp.path().join("target");
     fs::write(&source, b"download").unwrap();
     fs::write(&target, b"original").unwrap();
     let destination = target.clone();
+    let stream_socket_str = stream_socket.to_string_lossy().into_owned();
     let daemon = async {
-        let (mut io, _) = listener.accept().await.unwrap();
-        BufReader::new(&mut io)
+        let (mut daemon_io, _) = listener.accept().await.unwrap();
+        BufReader::new(&mut daemon_io)
             .read_line(&mut String::new())
             .await
             .unwrap();
-        io.write_all(b"{\"ok\":true,\"protocol\":\"okou-tree/1\"}\n")
+        let ready = json!({
+            "ok": true,
+            "protocol": PROTOCOL,
+            "streamSocket": stream_socket_str,
+            "openHeader": {"target": "svc:control", "operation": "fs"}
+        });
+        daemon_io
+            .write_all(format!("{ready}\n").as_bytes())
             .await
             .unwrap();
-        http::serve_once(io, move |mut req, upgrade| async move {
+        let (mut data_io, _) = stream_listener.accept().await.unwrap();
+        data_io.write_all(&7u32.to_be_bytes()).await.unwrap();
+        let mut reg = [0u8; 4];
+        daemon_io.read_exact(&mut reg).await.unwrap();
+        assert_eq!(u32::from_be_bytes(reg), 7);
+        let mut stream = client::LocalRecordStream::new(data_io);
+        let open: Value = frame::read_json(&mut stream).await.unwrap();
+        assert_eq!(open, json!({"target": "svc:control", "operation": "fs"}));
+        frame::write_json(&mut stream, &frame::Control::Opened)
+            .await
+            .unwrap();
+        let _ = http::serve_once(stream, move |mut req, upgrade| async move {
             let on_upgrade = hyper::upgrade::on(&mut req);
             req.into_body().collect().await.unwrap();
             fs::write(destination, b"local edit").unwrap();
@@ -57,13 +78,132 @@ async fn download_preserves_edits_while_waiting_for_the_first_offer() {
             });
             http::upgrade_response(PROTOCOL)
         })
-        .await
+        .await;
+        // Error path must not send the clean completion marker (0x01).
+        let mut tail = Vec::new();
+        daemon_io.read_to_end(&mut tail).await.unwrap();
+        assert!(tail.is_empty(), "unexpected completion marker: {tail:?}");
     };
     let download = via_daemon(&socket, Direction::Download, &target, "~/source", "Copy");
-    let (result, _) = tokio::join!(download, daemon);
+    let (result, ()) = tokio::join!(download, daemon);
     assert_eq!(fs::read(target).unwrap(), b"local edit");
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
+    );
+}
+
+#[tokio::test]
+async fn via_daemon_direct_stream_completes_cleanly_and_surfaces_open_rejections() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let socket = tmp.path().join("daemon.sock");
+    let stream_socket = tmp.path().join("streams.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let stream_listener = tokio::net::UnixListener::bind(&stream_socket).unwrap();
+    let source = tmp.path().join("source");
+    let target = tmp.path().join("target");
+    fs::write(&source, b"direct-bytes").unwrap();
+    let stream_socket_str = stream_socket.to_string_lossy().into_owned();
+
+    // 1. Happy path: completes download over direct streamSocket and writes stream_id + 0x01.
+    let daemon_ok = {
+        let stream_socket_str = stream_socket_str.clone();
+        let source = source.clone();
+        let listener = &listener;
+        let stream_listener = &stream_listener;
+        async move {
+            let (mut daemon_io, _) = listener.accept().await.unwrap();
+            BufReader::new(&mut daemon_io)
+                .read_line(&mut String::new())
+                .await
+                .unwrap();
+            let ready = json!({
+                "ok": true,
+                "protocol": PROTOCOL,
+                "streamSocket": stream_socket_str,
+                "openHeader": {"target": "svc:control", "operation": "fs"}
+            });
+            daemon_io
+                .write_all(format!("{ready}\n").as_bytes())
+                .await
+                .unwrap();
+            let (mut data_io, _) = stream_listener.accept().await.unwrap();
+            data_io.write_all(&42u32.to_be_bytes()).await.unwrap();
+            let mut stream = client::LocalRecordStream::new(data_io);
+            let _: Value = frame::read_json(&mut stream).await.unwrap();
+            frame::write_json(&mut stream, &frame::Control::Opened)
+                .await
+                .unwrap();
+            http::serve_once(stream, move |mut req, upgrade| async move {
+                let on_upgrade = hyper::upgrade::on(&mut req);
+                req.into_body().collect().await.unwrap();
+                upgrade.arm(on_upgrade, move |io| async move {
+                    send::tree(io, source)
+                        .await
+                        .map(|_| ())
+                        .map_err(io::Error::other)
+                });
+                http::upgrade_response(PROTOCOL)
+            })
+            .await
+            .unwrap();
+            let mut lifecycle = Vec::new();
+            daemon_io.read_to_end(&mut lifecycle).await.unwrap();
+            assert_eq!(lifecycle, [0, 0, 0, 42, 1]);
+        }
+    };
+    let (res, ()) = tokio::join!(
+        via_daemon(&socket, Direction::Download, &target, "~/source", "Copy"),
+        daemon_ok
+    );
+    let stats = res.unwrap();
+    assert_eq!(stats.files, 1);
+    assert_eq!(fs::read(&target).unwrap(), b"direct-bytes");
+
+    // 2. Peer Control::Error on pipelined Open surfaces as TransferError::Rejected without 0x01.
+    let target2 = tmp.path().join("target2");
+    let daemon_err = async {
+        let (mut daemon_io, _) = listener.accept().await.unwrap();
+        BufReader::new(&mut daemon_io)
+            .read_line(&mut String::new())
+            .await
+            .unwrap();
+        let ready = json!({
+            "ok": true,
+            "protocol": PROTOCOL,
+            "streamSocket": stream_socket_str,
+            "openHeader": {"target": "svc:control", "operation": "fs"}
+        });
+        daemon_io
+            .write_all(format!("{ready}\n").as_bytes())
+            .await
+            .unwrap();
+        let (mut data_io, _) = stream_listener.accept().await.unwrap();
+        data_io.write_all(&99u32.to_be_bytes()).await.unwrap();
+        let mut stream = client::LocalRecordStream::new(data_io);
+        let _: Value = frame::read_json(&mut stream).await.unwrap();
+        frame::write_json(
+            &mut stream,
+            &frame::Control::Error {
+                code: "policy_denied".into(),
+                message: "fs grant revoked".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let _ = stream.shutdown().await;
+        let mut lifecycle = Vec::new();
+        daemon_io.read_to_end(&mut lifecycle).await.unwrap();
+        assert_eq!(lifecycle, [0, 0, 0, 99]);
+    };
+    let (res, ()) = tokio::join!(
+        via_daemon(&socket, Direction::Download, &target2, "~/source", "Copy"),
+        daemon_err
+    );
+    assert!(
+        matches!(res, Err(TransferError::Rejected(ref msg)) if msg.contains("policy_denied") && msg.contains("fs grant revoked")),
+        "expected policy_denied rejection, got {res:?}"
     );
 }
 

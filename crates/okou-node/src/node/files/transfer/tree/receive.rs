@@ -4,11 +4,11 @@ use super::{
     check_name, data_batches, delta, file_weight, files, frame, native, open_verify_dir,
     partition_by_weight, payload_weight, run_shards, stream,
 };
-use crate::node::files::local::FileVersion;
+use crate::node::files::local::{self, FileVersion};
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
-    Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_sync,
-    verify_version,
+    Destination, ExistingFile, FileAttributes, Offer, Plan, Stamp, Upload, open_basis_at_sync,
+    open_basis_sync, verify_version,
 };
 use futures_util::future::join_all;
 use rustix::fs::{AtFlags, CWD, FileType, Mode, Stat, fstat, readlinkat, statat, symlinkat};
@@ -889,6 +889,7 @@ struct CopyFile {
     attrs: FileAttributes,
     size: u64,
     reuse: bool,
+    basis_no_acl: bool,
 }
 
 async fn stage_single_file(
@@ -902,6 +903,7 @@ async fn stage_single_file(
                 path: file.path.clone(),
                 existing: file.existing,
                 directory: directory.clone(),
+                basis_no_acl: file.basis_no_acl,
             },
             None,
             false,
@@ -929,6 +931,7 @@ async fn stage_single_file(
                     path: file.path.clone(),
                     existing: file.existing,
                     directory,
+                    basis_no_acl: file.basis_no_acl,
                 },
                 Some(parent.clone()),
                 deferred_target,
@@ -1456,9 +1459,6 @@ impl Tree {
                         };
                         let parent_dir = top.dir.clone();
                         let path = parent_dir.path.join(&name);
-                        if let Some(pinned) = parent_dir.initial() {
-                            check_dir_location(&parent_dir.path, pinned)?;
-                        }
                         self.record_child_name(name, entry_bytes)?;
                         let attrs = offer.attributes()?;
                         if matches!(decision, Plan::Copy | Plan::Reuse) {
@@ -1550,6 +1550,7 @@ struct PreparedReuseSigs {
     raw_sigs: Vec<u8>,
     basis_cache: Vec<u8>,
     basis_ranges: Vec<Option<Range<usize>>>,
+    basis_no_acl: Vec<bool>,
 }
 
 impl PreparedReuseSigs {
@@ -1621,14 +1622,31 @@ where
     Ok((prepared?, None, published))
 }
 
-fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<(PathBuf, Stat, u64)>> {
+#[derive(Clone)]
+struct BasisSpec {
+    path: PathBuf,
+    dir: Option<Arc<WriteDirectory>>,
+    old: Stat,
+    source_size: u64,
+}
+
+fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<BasisSpec>> {
     let mut specs = Vec::new();
     for file in batch {
         if file.reuse {
             let old = file
                 .existing
                 .ok_or(Error::BadRequest("Missing reuse basis"))?;
-            specs.push((file.path.clone(), old, file.size));
+            let dir = match &file.parent {
+                FileParent::RootParent(wd) => Some(wd.clone()),
+                FileParent::Dir(parent) => parent.open_handle(),
+            };
+            specs.push(BasisSpec {
+                path: file.path.clone(),
+                dir,
+                old,
+                source_size: file.size,
+            });
         }
     }
     Ok(specs)
@@ -1682,20 +1700,22 @@ async fn scan_packed_reuse_sigs(
 }
 
 fn prepare_sig_shard(
-    specs: &[(PathBuf, Stat, u64)],
+    specs: &[BasisSpec],
     ranges: &mut [Option<Range<usize>>],
     mut cache: &mut [u8],
     cancelled: &CancellationToken,
-) -> files::Result<(Vec<delta::Signature>, Vec<u8>)> {
+) -> files::Result<(Vec<delta::Signature>, Vec<u8>, Vec<bool>)> {
     let mut sigs = Vec::with_capacity(specs.len());
     let mut raw_sigs = Vec::new();
-    for ((path, old, source_size), range) in specs.iter().zip(ranges) {
+    let mut basis_no_acl = Vec::with_capacity(specs.len());
+    for (spec, range) in specs.iter().zip(ranges) {
         native::check_active(cancelled)?;
-        let basis_size = old.st_size as u64;
-        let include_whole_digest = *source_size == basis_size;
+        let basis_size = spec.old.st_size as u64;
+        let include_whole_digest = spec.source_size == basis_size;
         let (dst, rest) = cache.split_at_mut(range.as_ref().map_or(0, Range::len));
         cache = rest;
-        let sig = match open_basis_sync(path, old)? {
+        let dir_fd = spec.dir.as_ref().map(|wd| wd.handle.as_fd());
+        let (sig, no_acl) = match open_basis_at_sync(dir_fd, &spec.path, &spec.old)? {
             Some(mut basis) if dst.is_empty() => {
                 let sig = delta::Signature::from_reader(
                     &mut basis,
@@ -1703,24 +1723,30 @@ fn prepare_sig_shard(
                     include_whole_digest,
                     cancelled,
                 )?;
-                verify_version(old, &basis.metadata()?)?;
-                sig
+                let no_acl = local::basis_has_no_acl(basis.as_fd());
+                verify_version(&spec.old, &basis.metadata()?)?;
+                (sig, no_acl)
             }
             Some(mut basis) => {
                 std::io::Read::read_exact(&mut basis, dst)?;
-                verify_version(old, &basis.metadata()?)?;
+                let no_acl = local::basis_has_no_acl(basis.as_fd());
+                verify_version(&spec.old, &basis.metadata()?)?;
                 drop(basis);
-                delta::Signature::from_slice(dst, include_whole_digest, cancelled)?
+                (
+                    delta::Signature::from_slice(dst, include_whole_digest, cancelled)?,
+                    no_acl,
+                )
             }
             None => {
                 *range = None;
-                delta::Signature::missing()
+                (delta::Signature::missing(), false)
             }
         };
         sig.encode_into(&mut raw_sigs);
         sigs.push(sig);
+        basis_no_acl.push(no_acl);
     }
-    Ok((sigs, raw_sigs))
+    Ok((sigs, raw_sigs, basis_no_acl))
 }
 
 // This is only a cache hint. The worker still opens and verifies each basis.
@@ -1740,28 +1766,25 @@ fn likely_readable(path: &Path, old: &Stat, uid: nix::unistd::Uid) -> bool {
 }
 
 fn prepare_packed_reuse_sigs_sync(
-    basis_specs: Vec<(PathBuf, Stat, u64)>,
+    basis_specs: Vec<BasisSpec>,
     budget: ReuseBudget,
     mut basis_cache: Vec<u8>,
     cancelled: &CancellationToken,
 ) -> files::Result<PreparedReuseSigs> {
     // Plan whole files in traversal order before partitioning. A large
     // basis can use spare space from a smaller neighbor on another worker.
-    let total_basis: u64 = basis_specs
-        .iter()
-        .map(|(_, old, _)| old.st_size as u64)
-        .sum();
+    let total_basis: u64 = basis_specs.iter().map(|spec| spec.old.st_size as u64).sum();
     // Only check readability if reserving space could displace a later file.
     let check_uid = (total_basis > block::MAX_BYTES).then(nix::unistd::Uid::effective);
     let mut used = 0;
     let mut basis_ranges = Vec::with_capacity(basis_specs.len());
-    for (path, old, _) in &basis_specs {
+    for spec in &basis_specs {
         native::check_active(cancelled)?;
-        let size = old.st_size as u64;
+        let size = spec.old.st_size as u64;
         let range = if size > 0
-            && (size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1)
+            && (size >= delta::MIN_DELTA_BYTES || spec.old.st_nlink > 1)
             && size <= block::MAX_BYTES - used
-            && check_uid.is_none_or(|uid| likely_readable(path, old, uid))
+            && check_uid.is_none_or(|uid| likely_readable(&spec.path, &spec.old, uid))
         {
             let start = used;
             used += size;
@@ -1774,11 +1797,11 @@ fn prepare_packed_reuse_sigs_sync(
     block::ensure_scratch_len(&mut basis_cache, used as usize);
     let (workers, _lease) =
         FD_POOL.reuse_workers(budget.cpu_workers(basis_specs.len(), total_basis));
-    let (sigs, raw_sigs) = if workers == 1 {
+    let (sigs, raw_sigs, basis_no_acl) = if workers == 1 {
         prepare_sig_shard(&basis_specs, &mut basis_ranges, &mut basis_cache, cancelled)?
     } else {
-        let ranges = partition_by_weight(&basis_specs, workers, |(_, old, _)| {
-            file_weight(old.st_size as u64)
+        let ranges = partition_by_weight(&basis_specs, workers, |spec| {
+            file_weight(spec.old.st_size as u64)
         });
         let mut specs = basis_specs.as_slice();
         let mut slots = basis_ranges.as_mut_slice();
@@ -1798,9 +1821,10 @@ fn prepare_packed_reuse_sigs_sync(
             jobs,
             Some(cancelled),
             |(files, offsets, buf)| prepare_sig_shard(files, offsets, buf, cancelled),
-            |(sigs, raw), (more_sigs, more_raw)| {
+            |(sigs, raw, no_acl), (more_sigs, more_raw, more_no_acl)| {
                 sigs.extend(more_sigs);
                 raw.extend(more_raw);
+                no_acl.extend(more_no_acl);
             },
         )?
     };
@@ -1809,11 +1833,12 @@ fn prepare_packed_reuse_sigs_sync(
         raw_sigs,
         basis_cache,
         basis_ranges,
+        basis_no_acl,
     })
 }
 
 async fn prepare_packed_reuse_sigs(
-    basis_specs: Vec<(PathBuf, Stat, u64)>,
+    basis_specs: Vec<BasisSpec>,
     budget: ReuseBudget,
     basis_cache: Vec<u8>,
 ) -> files::Result<PreparedReuseSigs> {
@@ -1864,6 +1889,7 @@ async fn apply_packed_reuse(
         raw_sigs: _,
         mut basis_cache,
         basis_ranges,
+        basis_no_acl,
     } = prepared;
 
     let mut scratch = std::mem::take(decoder);
@@ -2102,14 +2128,15 @@ async fn apply_packed_reuse(
         } else {
             scratch.decompress_wire_slice(wire_len, raw_len)?
         };
-        let mut sigs_iter = sigs.into_iter().zip(basis_ranges);
+        let mut sigs_iter = sigs.into_iter().zip(basis_ranges).zip(basis_no_acl);
         let mut parsed = Vec::with_capacity(batch.len());
-        for file in batch {
+        for mut file in batch {
             native::check_active(cancelled)?;
             let (basis_range, entry) = if file.reuse {
-                let (sig, basis_range) = sigs_iter
+                let ((sig, basis_range), no_acl) = sigs_iter
                     .next()
                     .ok_or_else(|| Error::Internal("Missing batch signature".into()))?;
+                file.basis_no_acl = no_acl;
                 let entry = match delta::parse_packed(&mut cursor, &sig, file.size)? {
                     delta::Packed::Unchanged => {
                         let old = file
@@ -2332,6 +2359,7 @@ impl Prepared {
                     attrs: file.attrs,
                     size: file.size,
                     reuse: file.decision == Plan::Reuse,
+                    basis_no_acl: false,
                 });
             }
         }
@@ -2926,6 +2954,7 @@ impl Pending {
                         path: file.path,
                         existing: file.existing,
                         directory,
+                        basis_no_acl: false,
                     };
                     dest.update_mtime(file.attrs.modified, cancelled)?;
                     if let Some(parent) = deferred_parent {
@@ -3019,6 +3048,7 @@ impl Pending {
                         path: file.path,
                         existing: file.existing,
                         directory,
+                        basis_no_acl: file.basis_no_acl,
                     };
                     if let Some(range) = range {
                         #[cfg(target_os = "macos")]
@@ -3051,32 +3081,65 @@ impl Pending {
 
             if !writes.is_empty() {
                 let workers = budget.publish_workers(writes.len(), publications);
+                // Partition contiguous same-directory writes into bounded groups so
+                // workers operate on disjoint directories (reducing APFS vnode
+                // contention and maximizing per-directory publish cache hits) while
+                // still splitting large flat directories across all workers.
+                let group_cap = writes.len().div_ceil(workers).clamp(1, 32);
+                let mut groups: VecDeque<Vec<(Destination, FileAttributes, Range<usize>)>> =
+                    VecDeque::new();
+                for item in writes {
+                    let dir_ptr = Arc::as_ptr(&item.0.directory);
+                    if let Some(last) = groups.back_mut()
+                        && last.len() < group_cap
+                        && last
+                            .first()
+                            .is_some_and(|first| Arc::as_ptr(&first.0.directory) == dir_ptr)
+                    {
+                        last.push(item);
+                    } else {
+                        let mut group = Vec::with_capacity(group_cap.min(8));
+                        group.push(item);
+                        groups.push_back(group);
+                    }
+                }
                 // Stop assigning work on the first failure and settle active workers.
-                let queue = Arc::new(Mutex::new(VecDeque::from(writes)));
+                let failed = Arc::new(AtomicBool::new(false));
+                let queue = Arc::new(Mutex::new(groups));
                 let jobs = (0..workers).map(|_| {
                     let queue = queue.clone();
+                    let failed = failed.clone();
                     let slab = slab.clone();
                     native::run_change(move |cancelled| {
                         loop {
+                            if failed.load(Ordering::Acquire) {
+                                return Ok(());
+                            }
                             let next = queue
                                 .lock()
                                 .unwrap_or_else(|err| err.into_inner())
                                 .pop_front();
-                            let Some((dest, attrs, range)) = next else {
+                            let Some(group) = next else {
                                 return Ok(());
                             };
-                            let data = slab.get(range).ok_or_else(|| {
-                                Error::Internal("Buffered transfer slice out of bounds".into())
-                            })?;
-                            if let Err(error) = native::publish_buffered(
-                                dest,
-                                attrs,
-                                data,
-                                creation_mask,
-                                cancelled,
-                            ) {
-                                queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
-                                return Err(error);
+                            for (dest, attrs, range) in group {
+                                if failed.load(Ordering::Acquire) {
+                                    return Ok(());
+                                }
+                                let data = slab.get(range).ok_or_else(|| {
+                                    Error::Internal("Buffered transfer slice out of bounds".into())
+                                })?;
+                                if let Err(error) = native::publish_buffered(
+                                    dest,
+                                    attrs,
+                                    data,
+                                    creation_mask,
+                                    cancelled,
+                                ) {
+                                    failed.store(true, Ordering::Release);
+                                    queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
+                                    return Err(error);
+                                }
                             }
                         }
                     })
@@ -3317,7 +3380,12 @@ mod tests {
         let scan = async {
             started.notify_one();
             resume.notified().await;
-            let specs = vec![(path, old, data.len() as u64)];
+            let specs = vec![BasisSpec {
+                path,
+                dir: None,
+                old,
+                source_size: data.len() as u64,
+            }];
             Ok(prepare_packed_reuse_sigs(specs, ReuseBudget(1), Vec::new()).await?)
         };
         let sender = async {
@@ -3508,7 +3576,12 @@ mod tests {
             let path = tmp.path().join(format!("f{i}"));
             fs::write(&path, vec![i as u8; len]).unwrap();
             let stat = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-            specs.push((path, stat, len as u64));
+            specs.push(BasisSpec {
+                path,
+                dir: None,
+                old: stat,
+                source_size: len as u64,
+            });
         }
         let serial = prepare_packed_reuse_sigs(specs.clone(), ReuseBudget(1), Vec::new())
             .await
@@ -3555,8 +3628,18 @@ mod tests {
         );
         let readable = fs::File::open(&first).is_ok();
         let specs = vec![
-            (first, old, source.size),
-            (second, next, bytes.len() as u64),
+            BasisSpec {
+                path: first,
+                dir: None,
+                old,
+                source_size: source.size,
+            },
+            BasisSpec {
+                path: second,
+                dir: None,
+                old: next,
+                source_size: bytes.len() as u64,
+            },
         ];
         for workers in [1, 2] {
             let prepared =
@@ -3584,7 +3667,12 @@ mod tests {
             let path = tmp.path().join(format!("f{i:02}.bin"));
             fs::write(&path, vec![i as u8; len]).unwrap();
             let st = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-            specs.push((path, st, len as u64));
+            specs.push(BasisSpec {
+                path,
+                dir: None,
+                old: st,
+                source_size: len as u64,
+            });
         }
 
         // Doubling this previous batch's buffer would exceed the 8 MiB cap.
@@ -3658,6 +3746,7 @@ mod tests {
                     attrs: attrs(),
                     size: payload_a.len() as u64,
                     reuse: false,
+                    basis_no_acl: false,
                 },
                 CopyFile {
                     path: file_empty.clone(),
@@ -3666,6 +3755,7 @@ mod tests {
                     attrs: attrs(),
                     size: 0,
                     reuse: false,
+                    basis_no_acl: false,
                 },
                 CopyFile {
                     path: file_b.clone(),
@@ -3674,6 +3764,7 @@ mod tests {
                     attrs: attrs(),
                     size: payload_b.len() as u64,
                     reuse: false,
+                    basis_no_acl: false,
                 },
             ],
             out_slab,
@@ -3758,7 +3849,12 @@ mod tests {
             let mut specs = Vec::new();
             for (path, src) in &files {
                 let st = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-                specs.push((path.clone(), st, src.len() as u64));
+                specs.push(BasisSpec {
+                    path: path.clone(),
+                    dir: Some(root_wd.clone()),
+                    old: st,
+                    source_size: src.len() as u64,
+                });
                 batch.push(CopyFile {
                     path: path.clone(),
                     parent: FileParent::RootParent(root_wd.clone()),
@@ -3766,6 +3862,7 @@ mod tests {
                     attrs: attrs(),
                     size: src.len() as u64,
                     reuse: true,
+                    basis_no_acl: false,
                 });
             }
 
@@ -3857,8 +3954,18 @@ mod tests {
         let st0 = statat(CWD, &f0, AtFlags::SYMLINK_NOFOLLOW).unwrap();
         let st1 = statat(CWD, &f1, AtFlags::SYMLINK_NOFOLLOW).unwrap();
         let specs = vec![
-            (f0.clone(), st0, new0.len() as u64),
-            (f1.clone(), st1, new1.len() as u64),
+            BasisSpec {
+                path: f0.clone(),
+                dir: Some(root_wd.clone()),
+                old: st0,
+                source_size: new0.len() as u64,
+            },
+            BasisSpec {
+                path: f1.clone(),
+                dir: Some(root_wd.clone()),
+                old: st1,
+                source_size: new1.len() as u64,
+            },
         ];
         let batch = vec![
             CopyFile {
@@ -3868,6 +3975,7 @@ mod tests {
                 attrs: attrs(),
                 size: new0.len() as u64,
                 reuse: true,
+                basis_no_acl: false,
             },
             CopyFile {
                 path: f1.clone(),
@@ -3876,6 +3984,7 @@ mod tests {
                 attrs: attrs(),
                 size: new1.len() as u64,
                 reuse: true,
+                basis_no_acl: false,
             },
         ];
 
@@ -3961,6 +4070,7 @@ mod tests {
             attrs: attrs(),
             size: 7,
             reuse: true,
+            basis_no_acl: false,
         }];
         let pre = PrefetchReuseSigs::spawn(&batch, ReuseBudget(2), Vec::new()).unwrap();
 

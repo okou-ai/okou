@@ -167,10 +167,23 @@ fn open_basis_sync(
     path: &Path,
     old: impl Into<FileVersion>,
 ) -> super::Result<Option<std::fs::File>> {
+    open_basis_at_sync(None, path, old)
+}
+
+#[cfg(not(target_os = "android"))]
+fn open_basis_at_sync(
+    directory: Option<std::os::fd::BorrowedFd<'_>>,
+    path: &Path,
+    old: impl Into<FileVersion>,
+) -> super::Result<Option<std::fs::File>> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
+    let (dir, target) = match (directory, path.file_name()) {
+        (Some(dir), Some(leaf)) => (dir, Path::new(leaf)),
+        _ => (CWD, path),
+    };
     match openat(
-        CWD,
-        path,
+        dir,
+        target,
         OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     ) {

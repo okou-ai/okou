@@ -17,7 +17,7 @@ export function bridge(
     // Keep the socket open after its read side ends (half-close).
     for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
       await writer.write(
-        typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk),
+        typeof chunk === "string" ? Buffer.from(chunk) : chunk,
       );
     }
     await writer.close();

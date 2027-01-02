@@ -120,6 +120,13 @@ export interface IrohSessionStats extends IrohNetworkStats {
   readonly relayRegions: ReadonlyMap<string, string>;
 }
 
+export interface DirectStreamReservation {
+  readonly socketPath: string;
+  readonly openHeader: Record<string, unknown>;
+  cancel(id: number): void;
+  release(): void;
+}
+
 export interface NodeTunnelSession {
   readonly networkStats?: () => IrohSessionStats;
   readonly welcome: NodeTunnelWelcome;
@@ -137,6 +144,12 @@ export interface NodeTunnelSession {
       readonly pipelined?: boolean;
     },
   ): Promise<NodeTunnelStream>;
+  reserveDirectStream?(
+    target: string,
+    options?: NodeActivityLabels & {
+      readonly authorization?: { ticket: string } | { desktop: string };
+    },
+  ): DirectStreamReservation;
   reauth(ticket: string): Promise<void>;
   close(reason?: string): void;
 }
@@ -314,6 +327,11 @@ export interface StreamChannel {
   onClose(callback: () => void): void;
 }
 
+export interface LocalStreamEndpoint {
+  readonly path: string;
+  cancel(id: number): void;
+}
+
 export interface NativeTunnelLink {
   readonly closed: Promise<string>;
   /** The transport may already have failed open() when closed settles first. */
@@ -321,6 +339,7 @@ export interface NativeTunnelLink {
   close(reason: string, mode?: "normal" | "abort"): void;
   readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
+  readonly localStream?: LocalStreamEndpoint;
   open(): Promise<StreamChannel>;
 }
 
@@ -332,6 +351,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private abortOpen?: (error: Error) => void;
   private pending?: PendingControl;
   private draining = false;
+  private directStreams = 0;
   private phase: "opening" | "hello" | "ready" = "opening";
   private shutdown?: { reason: string; error?: Error };
   private control!: StreamChannel;
@@ -590,7 +610,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       throw new NodeTunnelError("going_away", "Tunnel session is draining");
     this.throwIfClosed();
     const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
-    if (this.link.streamCount > limit)
+    if (this.link.streamCount + this.directStreams > limit)
       throw new NodeTunnelError(
         "too_many_streams",
         `At most ${limit} streams can be open`,
@@ -626,6 +646,52 @@ class TunnelSessionImpl implements NodeTunnelSession {
       channel.abort(new Error("Open failed"));
       throw error;
     }
+  }
+
+  reserveDirectStream(
+    target: string,
+    options: NodeActivityLabels & {
+      readonly authorization?: { ticket: string } | { desktop: string };
+    } = {},
+  ): DirectStreamReservation {
+    if (this.draining)
+      throw new NodeTunnelError("going_away", "Tunnel session is draining");
+    this.throwIfClosed();
+    const endpoint = this.link.localStream;
+    if (!endpoint) {
+      throw new NodeTunnelError(
+        "unsupported",
+        "Tunnel transport does not support direct local streams",
+      );
+    }
+    const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
+    if (this.link.streamCount + this.directStreams > limit)
+      throw new NodeTunnelError(
+        "too_many_streams",
+        `At most ${limit} streams can be open`,
+      );
+    const route = streamRoute(this.welcome, target);
+    const openHeader: Record<string, unknown> = {
+      ...route,
+      ...(options.authorization
+        ? { authorization: options.authorization }
+        : {}),
+      ...definedLabels(options),
+    };
+    this.directStreams += 1;
+    let released = false;
+    return {
+      socketPath: endpoint.path,
+      openHeader,
+      cancel(id) {
+        endpoint.cancel(id);
+      },
+      release: () => {
+        if (released) return;
+        released = true;
+        this.directStreams -= 1;
+      },
+    };
   }
 
   async reauth(ticket: string): Promise<void> {
