@@ -28,11 +28,12 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     private fun TestChatListScreen(
         state: ChatListUiState,
         projectExpansion: ProjectExpansionModel?,
+        open: (ConfirmedChat) -> Unit = {},
     ) {
         ChatListScreen(
             presentation = ChatListPresentation(state),
             draftIds = remember { mutableStateOf(emptySet()) },
-            open = {},
+            open = open,
             openProvisional = {},
             performRowAction = { _, _ -> false },
             moveFocus = null,
@@ -99,6 +100,110 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         compose.runOnIdle {
             assertTrue("Rename reads: ${renamed.reads}", renamed.reads < 2 * rows.size)
         }
+    }
+
+    @Test
+    fun projectUpdatesKeepTheTappedChatAndSkipUnchangedRowsUntilTheCutoffChanges() {
+        val first = confirmedProject().copy(lastArchivedAt = CHAT_DATE)
+        val second = confirmedProject("Design", "design")
+        val target = testConfirmedChat("target", "Target")
+        val rows =
+            CountingThreads(
+                listOf(target, testConfirmedChat("next", "Next")) +
+                    List(100) { testConfirmedChat("other-$it", projectId = first.id) },
+            )
+        val newer = "2026-11-13T00:00:00.001Z"
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = rows,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList =
+                        ProjectListUiState(
+                            rows = listOf(first, second),
+                            source = ChatListSource.Network,
+                        ),
+                    indicators = Indicators(emptyMap(), mapOf(rows.last().id to newer)),
+                ),
+            )
+        val opened = mutableListOf<String>()
+        compose.setOkouContent { TestChatListScreen(state, null) { opened.add(it.id) } }
+        val badge = tag("project_unread_badge", useUnmergedTree = true)
+        badge.assertIsDisplayed()
+        val row = tag("chat_target")
+        row.performTouchInput { down(center) }
+        val renamed = first.copy(name = "Library")
+        updateAndSettle {
+            rows.reset()
+            state = state.copy(projectList = state.projectList.copy(rows = listOf(second, renamed)))
+        }
+        row.performTouchInput { up() }
+        assertDisplayed("Library", "Design")
+        assertTrue(text("Design").displayedBounds().top < text("Library").displayedBounds().top)
+        onIdle {
+            assertEquals(listOf(target.id), opened)
+            assertTrue("Header update visits: ${rows.reads}", rows.reads < rows.size)
+        }
+        updateAndSettle {
+            state =
+                state.copy(
+                    projectList =
+                        state.projectList.copy(
+                            rows = listOf(second, renamed.copy(lastArchivedAt = newer)),
+                        ),
+                )
+        }
+        badge.assertDoesNotExist()
+        assertDisplayed("Target")
+    }
+
+    @Test
+    fun pendingAndConfirmedChildrenFollowLateProjectMetadataAndArchiveChanges() {
+        val project = confirmedProject()
+        val child = testConfirmedChat("child", "Child", projectId = project.id)
+        val pending = ProvisionalChat("pending", "missing")
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = listOf(child, testConfirmedChat(title = "Personal")),
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList = ProjectListUiState(source = ChatListSource.Network),
+                ),
+            )
+        compose.setOkouContent { TestChatListScreen(state, null) }
+        assertDisplayed("Child", "Personal")
+        updateAndSettle { state = state.copy(acceptedNewChats = listOf(pending)) }
+        val provisional = tag("chat_pending")
+        provisional.assertIsDisplayed()
+        assertTrue(text("Child").displayedBounds().top < provisional.displayedBounds().top)
+        assertTrue(provisional.displayedBounds().top < text("Personal").displayedBounds().top)
+        updateAndSettle {
+            state = state.copy(projectList = state.projectList.copy(rows = listOf(project)))
+        }
+        assertDisplayed("Research", "Personal")
+        text("Child").assertDoesNotExist()
+        updateAndSettle {
+            state =
+                state.copy(
+                    projectList =
+                        state.projectList.copy(rows = listOf(project.copy(archived = true))),
+                    threads = state.threads + testConfirmedChat(pending.threadId, hidden = true),
+                )
+        }
+        provisional.assertDoesNotExist()
+        text("Research").assertDoesNotExist()
+        assertDisplayed("Personal")
+        updateAndSettle { state = state.copy(filter = ChatListFilter.Archived) }
+        assertDisplayed("Research")
+        updateAndSettle {
+            state = state.copy(projectList = state.projectList.copy(rows = listOf(project)))
+        }
+        text("Research").assertDoesNotExist()
+        text("Child").assertDoesNotExist()
+        updateAndSettle { state = state.copy(filter = ChatListFilter.Inbox) }
+        assertDisplayed("Research", "Personal")
     }
 
     @Test

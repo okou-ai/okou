@@ -283,20 +283,16 @@ fun ChatListScreen(
     val expandProjects = presentation.expandProjects
     val load = presentation.load
     val unreadAt = state.displayUnreadAt
-    val archivedProjectIds =
-        remember(state.projects) {
-            state.projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
-        }
+    val archivedProjectIds = remember(state.projects) { state.projects.archivedIds() }
     val pendingByProject =
-        remember(
-            state.threads,
-            archivedProjectIds,
-            state.projectList.deletingProjectIds,
-            state.filter,
-            provisionalChats,
-        ) {
-            if (state.filter != ChatListFilter.Inbox || provisionalChats.isEmpty()) emptyMap()
-            else {
+        if (state.filter != ChatListFilter.Inbox || provisionalChats.isEmpty()) emptyMap()
+        else
+            remember(
+                state.threads,
+                archivedProjectIds,
+                state.projectList.deletingProjectIds,
+                provisionalChats,
+            ) {
                 val confirmedIds =
                     findPresentChatIds(
                         state.threads,
@@ -309,7 +305,6 @@ fun ChatListScreen(
                     }
                     .groupBy { it.projectId?.takeUnless { id -> id in deletingIds } }
             }
-        }
     val indicators = state.indicators?.threads.orEmpty()
     val activeChatIds = remember(indicators) { indicators.activeChatIds() }
     val unreadChatIds =
@@ -317,14 +312,18 @@ fun ChatListScreen(
             state.unreadChatIds()
         }
     val projectUnreadChatIds =
-        remember(
-            unreadAt,
-            unreadChatIds,
-            state.threads,
-            state.projects,
-            state.projectList.archivingProjectId,
-        ) {
-            state.projectUnreadChatIds(unreadChatIds)
+        if (unreadChatIds.isEmpty()) unreadChatIds
+        else {
+            val cutoffs = remember(state.projects) { state.projectUnreadCutoffs() }
+            remember(
+                unreadAt,
+                unreadChatIds,
+                state.threads,
+                cutoffs,
+                state.projectList.archivingProjectId,
+            ) {
+                state.projectUnreadChatIds(unreadChatIds, cutoffs)
+            }
         }
     val activeSwipes =
         remember(listState, projectExpansion, state.filter) {
@@ -335,6 +334,7 @@ fun ChatListScreen(
         rememberChatListGroups(
             state.threads,
             state.projects,
+            archivedProjectIds,
             state.filter,
             projectUnreadChatIds,
             pendingByProject.keys,
@@ -1548,13 +1548,19 @@ private class RowsShownState {
 internal fun rememberChatListGroups(
     threads: List<ConfirmedChat>,
     projects: List<ConfirmedProject>,
+    archivedProjectIds: Set<String>,
     filter: ChatListFilter,
     unreadChatIds: Set<String>,
     provisionalProjectIds: Set<String?>,
 ): List<ChatListGroup> {
     val unreadMembership = if (filter == ChatListFilter.Unread) unreadChatIds else emptySet()
-    return remember(threads, projects, filter, unreadMembership, provisionalProjectIds) {
-        chatListGroups(threads, projects, filter, unreadMembership, provisionalProjectIds)
+    val archived = if (filter == ChatListFilter.Muted) emptySet() else archivedProjectIds
+    val rows =
+        remember(threads, filter, archived, unreadMembership) {
+            ChatListRows(threads, filter, archived, unreadMembership)
+        }
+    return remember(rows, projects, provisionalProjectIds) {
+        rows.groups(projects, provisionalProjectIds)
     }
 }
 

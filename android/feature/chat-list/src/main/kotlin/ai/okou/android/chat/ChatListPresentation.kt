@@ -226,24 +226,44 @@ internal inline fun ConfirmedChat.matchesFilter(
             ChatListFilter.Unread -> !projectArchived && muted != true && unread()
         }
 
-/** The chat stream owns membership. Project metadata supplies the header when available. */
 internal fun chatListGroups(
     threads: List<ConfirmedChat>,
     projects: List<ConfirmedProject>,
     filter: ChatListFilter,
     unreadChatIds: Set<String>,
     provisionalProjectIds: Set<String?>,
-): List<ChatListGroup> {
-    val known = projects.associateBy { it.id }
-    val byProject = linkedMapOf<String?, MutableList<ConfirmedChat>>()
-    for (row in threads) {
-        val projectArchived = known[row.projectId]?.archived == true
-        if (row.matchesFilter(filter, projectArchived) { row.id in unreadChatIds }) {
-            byProject.getOrPut(row.projectId) { mutableListOf() }.add(row)
+): List<ChatListGroup> =
+    ChatListRows(threads, filter, projects.archivedIds(), unreadChatIds)
+        .groups(projects, provisionalProjectIds)
+
+internal fun List<ConfirmedProject>.archivedIds(): Set<String> =
+    mapNotNullTo(hashSetOf()) { if (it.archived == true) it.id else null }
+
+/** Project names and order can change without changing which chats belong in each group. */
+internal class ChatListRows(
+    threads: List<ConfirmedChat>,
+    private val filter: ChatListFilter,
+    archivedProjectIds: Set<String>,
+    unreadChatIds: Set<String>,
+) {
+    private val byProject = linkedMapOf<String?, MutableList<ConfirmedChat>>()
+
+    init {
+        for (row in threads) {
+            val archived = row.projectId in archivedProjectIds
+            if (row.matchesFilter(filter, archived) { row.id in unreadChatIds }) {
+                byProject.getOrPut(row.projectId) { mutableListOf() }.add(row)
+            }
         }
     }
-    return buildList {
+
+    fun groups(
+        projects: List<ConfirmedProject>,
+        provisionalProjectIds: Set<String?>,
+    ): List<ChatListGroup> = buildList {
+        val known = hashSetOf<String>()
         for (project in projects) {
+            known.add(project.id)
             val rows = byProject[project.id].orEmpty()
             if (
                 rows.isNotEmpty() ||
