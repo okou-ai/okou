@@ -142,7 +142,7 @@ class CaptureScenario {
                     page = "catalog-load-$name"
                     state = FeatureSwitchState()
                 }
-                nav.await(app.pkgSelector().textContains("Maintainer")) { !it.isEnabled }
+                nav.await(editText()) { !it.isEnabled }
                 operation("delivery-$name", all) { state = original }
                 nav.await(editText(true))
                 if (round == 1 && size == 51) ScreenCapture.takeScreenshot("all.png")
@@ -152,7 +152,10 @@ class CaptureScenario {
                 operation("filter-$name", "local/team0/false") { SwitchProbe.choose("team0") }
                 operation("unfilter-$name", "local/any/false") { SwitchProbe.choose(null) }
                 operation("clear-$name", all) { SwitchProbe.input.setTextAndPlaceCursorAtEnd("") }
-                val first = nav.await(app.pkgSelector().checkable(true).enabled(true))
+                val chip = nav.await(app.pkgSelector().textContains("Maintainer")).visibleBounds
+                val first = nav.await(app.pkgSelector().checkable(true).enabled(true)) {
+                    it.visibleBounds.top > chip.bottom
+                }
                 Trace.beginSection("test:pending-$name")
                 try {
                     first.click()
