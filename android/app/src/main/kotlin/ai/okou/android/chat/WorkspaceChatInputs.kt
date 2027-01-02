@@ -177,6 +177,10 @@ private class WorkspaceMentionLocalCatalog(
 internal fun composerMentionSource(chats: List<ConfirmedChat>): ComposerMentionSource =
     ComposerMentionSource(WorkspaceMentionLocalCatalog(chats))
 
+private fun List<ConfirmedChat>.containsVisibleChat(id: String, title: String?) = any {
+    it.hidden != true && it.id == id && it.title == title
+}
+
 internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
         override fun observe(): ComposerMentionCatalogObservation {
@@ -201,11 +205,7 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMent
 
         override fun containsChat(target: ComposerMentionTarget.Chat): Boolean =
             target.isValidMention() &&
-                value.confirmedThreads.any {
-                    it.hidden != true &&
-                        it.id == target.threadId &&
-                        it.title == target.titleSnapshot
-                }
+                value.confirmedThreads.containsVisibleChat(target.threadId, target.titleSnapshot)
     }
 
 internal fun ConfirmedProject.skillProject() = SkillProject(id, deviceId, path)
@@ -269,12 +269,17 @@ internal fun composerMentions(
                         .mentionCandidates(keyword, localOnly) {
                             threads.artifactMentionContext(destination, ranked)
                         }
-                        .mapNotNull {
-                            val target = ComposerMentionTarget.Artifact(it.id, it.title)
+                        .mapNotNull { match ->
+                            val target = ComposerMentionTarget.Artifact(match.id, match.title)
                             if (target.isValidMention())
-                                ComposerArtifactMention(target, it.sourceChatTitle) {
-                                    service.isCurrentMention(it) &&
-                                        chats.value.confirmedThreads == threads
+                                ComposerArtifactMention(target, match.sourceChatTitle) {
+                                    val latest = chats.value.confirmedThreads
+                                    service.isCurrentMention(match) &&
+                                        (latest === threads ||
+                                            latest.containsVisibleChat(
+                                                match.sourceThreadId,
+                                                match.sourceChatTitle,
+                                            ))
                                 }
                             else null
                         }

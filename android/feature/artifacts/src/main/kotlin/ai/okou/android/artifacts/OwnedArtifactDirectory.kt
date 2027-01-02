@@ -224,6 +224,7 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
             ArtifactMentionItem(
                 it.item.id,
                 it.item.title,
+                checkNotNull(it.thread),
                 visibleThreads[it.thread],
                 snapshot.throughSeq,
             )

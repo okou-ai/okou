@@ -246,9 +246,17 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                 waitGone(hasContentDescription(summary))
                 waitDesc(site)
                 input.assertIsFocused().assertTextContains("@Product")
-                desc("Product chat, chat").performClick()
+                waitDesc("Product chat, chat")
+                val siteTap = desc(site).clickAction()
+                onIdle {
+                    chats.value =
+                        ChatListUiState(
+                            confirmedThreads = listOf(source, local.copy(archived = true)),
+                        )
+                    assertTrue(siteTap())
+                }
                 assertEquals(
-                    ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "Product chat"),
+                    ComposerMentionTarget.Artifact(files.site.id, files.site.title),
                     model.uiState.value.mentions(target).single().target,
                 )
             }

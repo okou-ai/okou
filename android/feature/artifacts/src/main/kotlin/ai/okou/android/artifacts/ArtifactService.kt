@@ -102,6 +102,7 @@ data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 data class ArtifactMentionItem(
     val id: String,
     val title: String,
+    val sourceThreadId: String,
     val sourceChatTitle: String?,
     internal val throughSeq: Long,
 )

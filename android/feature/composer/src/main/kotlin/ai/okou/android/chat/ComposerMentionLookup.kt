@@ -170,7 +170,7 @@ internal fun currentComposerMentionSource(
                 ?.let { search ->
                     val ranked by
                         inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
-                    key(query, ranked, local) {
+                    key(query, ranked) {
                         mentionRead(
                             inputs.artifactInvalidations,
                             inputs.authorized,
@@ -186,7 +186,8 @@ internal fun currentComposerMentionSource(
         val resumed = rememberDestinationResumed()
         val source =
             remember(local, deviceSnapshot, artifactSnapshot, results != null) {
-                val matches = artifactSnapshot?.result?.getOrNull().orEmpty()
+                val matches =
+                    artifactSnapshot?.result?.getOrNull().orEmpty().filter { it.current() }
                 ComposerMentionSource(
                     local = local,
                     computers = deviceSnapshot?.result?.getOrNull().orEmpty(),
