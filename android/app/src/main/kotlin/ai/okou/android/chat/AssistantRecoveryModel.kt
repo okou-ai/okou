@@ -165,7 +165,7 @@ class AssistantRecoveryModel(
         if (current == wasActive) return
         wasActive = current
         if (!current) {
-            cancelRead(keepScheduledRetry = hasCurrentSelection())
+            stopRead(pause = hasCurrentSelection())
             return
         }
         val state = mutable.value
@@ -173,7 +173,8 @@ class AssistantRecoveryModel(
         when {
             state.selection != selected -> refresh()
             state.phase == ChatReadPhase.Failed -> refresh()
-            state.phase == ChatReadPhase.Loading -> refreshDetails()
+            // A refresh queued during loading can still be retrying after details become ready.
+            reader.running || state.phase == ChatReadPhase.Loading -> refreshDetails()
             state.phase == ChatReadPhase.Ready && state.data?.hasRefreshableDetails() == true ->
                 refreshDetails()
         }
@@ -185,9 +186,9 @@ class AssistantRecoveryModel(
         reader.refresh()
     }
 
-    private fun cancelRead(keepScheduledRetry: Boolean = false) {
+    private fun stopRead(pause: Boolean = false) {
         readTicket++
-        reader.cancel(keepScheduledRetry = keepScheduledRetry)
+        if (pause) reader.pause() else reader.cancel()
     }
 
     fun selection(): RecoverySelection? {
@@ -214,7 +215,7 @@ class AssistantRecoveryModel(
             refreshDetails()
             return
         }
-        cancelRead()
+        stopRead()
         // Older turns lack a captured model. Record the first observation before
         // any reads so a concurrent confirmed model change cannot replace it.
         if (
@@ -285,7 +286,7 @@ class AssistantRecoveryModel(
             return
         val current = mutable.value
         if (current.selection != selected || current.phase != ChatReadPhase.Ready) return
-        cancelRead()
+        stopRead()
         mutable.value = FailureRecoveryState(selected, ChatReadPhase.Ready, validated)
     }
 
@@ -405,7 +406,7 @@ class AssistantRecoveryModel(
     override fun onCleared() {
         closed = true
         revision++
-        cancelRead()
+        stopRead()
     }
 }
 
