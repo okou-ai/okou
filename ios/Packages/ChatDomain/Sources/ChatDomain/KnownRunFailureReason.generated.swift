@@ -6,6 +6,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
   case unknown = "unknown"
   case finalizationFailed = "finalization_failed"
   case heartbeatFailed = "heartbeat_failed"
+  case toolTimeout = "tool_timeout"
   case sessionHistoryLimit = "session_history_limit"
   case guestRootFilesystemFull = "guest_root_filesystem_full"
   case guestHomeFilesystemFull = "guest_home_filesystem_full"
@@ -45,6 +46,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
     private let unknown: Value
     private let finalizationFailed: Value
     private let heartbeatFailed: Value
+    private let toolTimeout: Value
     private let sessionHistoryLimit: Value
     private let guestRootFilesystemFull: Value
     private let guestHomeFilesystemFull: Value
@@ -83,6 +85,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       unknown: Value,
       finalizationFailed: Value,
       heartbeatFailed: Value,
+      toolTimeout: Value,
       sessionHistoryLimit: Value,
       guestRootFilesystemFull: Value,
       guestHomeFilesystemFull: Value,
@@ -120,6 +123,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       self.unknown = unknown
       self.finalizationFailed = finalizationFailed
       self.heartbeatFailed = heartbeatFailed
+      self.toolTimeout = toolTimeout
       self.sessionHistoryLimit = sessionHistoryLimit
       self.guestRootFilesystemFull = guestRootFilesystemFull
       self.guestHomeFilesystemFull = guestHomeFilesystemFull
@@ -160,6 +164,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       case .unknown: unknown
       case .finalizationFailed: finalizationFailed
       case .heartbeatFailed: heartbeatFailed
+      case .toolTimeout: toolTimeout
       case .sessionHistoryLimit: sessionHistoryLimit
       case .guestRootFilesystemFull: guestRootFilesystemFull
       case .guestHomeFilesystemFull: guestHomeFilesystemFull

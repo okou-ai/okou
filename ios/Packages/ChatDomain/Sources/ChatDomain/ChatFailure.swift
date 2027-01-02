@@ -167,7 +167,7 @@ public struct ChatFailure: Equatable, Sendable {
     case .safetyPolicyRefusal: kind = .safety
     case .unsupportedModel, .providerModelRestricted: kind = .unavailable
     case .usageLimit: kind = .usage
-    case .unknown, .finalizationFailed, .heartbeatFailed, .providerStreamError,
+    case .unknown, .finalizationFailed, .heartbeatFailed, .toolTimeout, .providerStreamError,
       .accountVerificationRequired, .googleAccountVerificationRequired, .firewallAuthFailed:
       kind = .unknown
     }

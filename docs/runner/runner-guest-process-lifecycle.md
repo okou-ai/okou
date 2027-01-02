@@ -231,6 +231,11 @@ When a failed control heartbeat wins termination, Guest reports
 Runner fallback. Attempt details stay in the diagnostic. A recovered probe or
 a heartbeat failure that loses to a terminal CLI result leaves that result intact.
 
+When the stuck-tool watchdog terminates the CLI, Guest reports `tool_timeout`
+in both completion paths. The diagnostic retains `stuck_tool_watchdog` and
+the observed child exit. The Run exits with code 1. Only the Run execution
+deadline maps to `execution_timeout` and exit 124.
+
 The control heartbeat can also request a subscription usage read for the
 personal account bound to the Run. The API grants at most one automatic
 attempt per account every five minutes across Runs. Settings and CLI reads, including

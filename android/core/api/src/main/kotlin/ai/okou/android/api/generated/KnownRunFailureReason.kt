@@ -7,6 +7,7 @@ enum class KnownRunFailureReason(val wireValue: String) {
     UNKNOWN("unknown"),
     FINALIZATION_FAILED("finalization_failed"),
     HEARTBEAT_FAILED("heartbeat_failed"),
+    TOOL_TIMEOUT("tool_timeout"),
     SESSION_HISTORY_LIMIT("session_history_limit"),
     GUEST_ROOT_FILESYSTEM_FULL("guest_root_filesystem_full"),
     GUEST_HOME_FILESYSTEM_FULL("guest_home_filesystem_full"),

@@ -586,6 +586,9 @@ export const rustTypeBindings = [
           heartbeat_failed: [
             "The Guest stopped the run after its control heartbeat failed.",
           ],
+          tool_timeout: [
+            "The Guest stopped the run after a tool failed to return in time.",
+          ],
           session_history_limit: ["Session history exceeded its size limit."],
           guest_root_filesystem_full: [
             "The sandbox root filesystem ran out of free blocks or inodes.",

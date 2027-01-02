@@ -546,6 +546,7 @@ fn failure_reason_maps_exhaustively_to_the_public_completion_contract() {
             "guest_home_filesystem_full",
         ),
         (FailureReason::HeartbeatFailed, "heartbeat_failed"),
+        (FailureReason::ToolTimeout, "tool_timeout"),
         (FailureReason::ExecutionTimeout, "execution_timeout"),
         (
             FailureReason::GuestMemoryOomKilled,
@@ -1094,6 +1095,7 @@ fn failure_reason_filesystem_full_and_request_round_trip() {
         FailureReason::GuestHomeFilesystemFull,
         FailureReason::GuestMemoryOomKilled,
         FailureReason::HeartbeatFailed,
+        FailureReason::ToolTimeout,
         FailureReason::ExecutionTimeout,
         FailureReason::InsufficientCredits,
         FailureReason::ProviderInsufficientCredits,

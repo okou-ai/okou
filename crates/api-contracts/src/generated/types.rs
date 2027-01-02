@@ -707,6 +707,9 @@ pub mod webhooks {
                 /// The Guest stopped the run after its control heartbeat failed.
                 #[serde(rename = "heartbeat_failed")]
                 HeartbeatFailed,
+                /// The Guest stopped the run after a tool failed to return in time.
+                #[serde(rename = "tool_timeout")]
+                ToolTimeout,
                 /// Session history exceeded its size limit.
                 #[serde(rename = "session_history_limit")]
                 SessionHistoryLimit,

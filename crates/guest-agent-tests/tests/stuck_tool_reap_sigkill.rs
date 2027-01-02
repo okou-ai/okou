@@ -3,9 +3,10 @@
 //!
 //! See: https://github.com/vm0-ai/vm0/issues/11667
 
+use guest_agent::failure_diagnostics::select_cli_failure;
 use guest_agent_tests as common;
 
-use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
+use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal, FailureReason};
 use std::time::Duration;
 
 #[tokio::test]
@@ -65,7 +66,15 @@ async fn stuck_tool_reap_escalates_to_sigkill_when_sigterm_ignored()
         err.to_string().contains("Tool timeout: WebFetch"),
         "expected stuck tool timeout error, got {err}"
     );
-    let termination = result
+    let failure = select_cli_failure(&runtime.config, None, &Ok(result))
+        .expect("SIGKILL escalation must preserve the tool timeout");
+    assert_eq!(failure.exit_code, 1);
+    assert_eq!(
+        failure.diagnostic.failure_reason,
+        Some(FailureReason::ToolTimeout)
+    );
+    let termination = failure
+        .diagnostic
         .cli_termination
         .expect("stuck tool timeout should attach CLI termination diagnostic");
     assert_eq!(termination.reason, CliTerminationReason::StuckToolWatchdog);

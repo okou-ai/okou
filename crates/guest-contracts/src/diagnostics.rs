@@ -763,6 +763,8 @@ pub enum FailureReason {
     GuestMemoryOomKilled,
     /// The Guest stopped the run after its control heartbeat failed.
     HeartbeatFailed,
+    /// The Guest stopped the run after a tool failed to return in time.
+    ToolTimeout,
     /// The run reached its execution time limit.
     ExecutionTimeout,
     /// The vm0 workspace has insufficient credits.
@@ -840,6 +842,7 @@ impl FailureReason {
             Self::GuestHomeFilesystemFull => "guest_home_filesystem_full",
             Self::GuestMemoryOomKilled => "guest_memory_oom_killed",
             Self::HeartbeatFailed => "heartbeat_failed",
+            Self::ToolTimeout => "tool_timeout",
             Self::ExecutionTimeout => "execution_timeout",
             Self::InsufficientCredits => "insufficient_credits",
             Self::ProviderInsufficientCredits => "provider_insufficient_credits",
@@ -882,6 +885,7 @@ impl From<FailureReason>
             FailureReason::GuestHomeFilesystemFull => Self::GuestHomeFilesystemFull,
             FailureReason::GuestMemoryOomKilled => Self::GuestMemoryOomKilled,
             FailureReason::HeartbeatFailed => Self::HeartbeatFailed,
+            FailureReason::ToolTimeout => Self::ToolTimeout,
             FailureReason::ExecutionTimeout => Self::ExecutionTimeout,
             FailureReason::InsufficientCredits => Self::InsufficientCredits,
             FailureReason::ProviderInsufficientCredits => Self::ProviderInsufficientCredits,
@@ -932,6 +936,7 @@ impl TryFrom<api_contracts::generated::types::webhooks::agent::complete::Request
             RequestFailureReason::GuestHomeFilesystemFull => Ok(Self::GuestHomeFilesystemFull),
             RequestFailureReason::GuestMemoryOomKilled => Ok(Self::GuestMemoryOomKilled),
             RequestFailureReason::HeartbeatFailed => Ok(Self::HeartbeatFailed),
+            RequestFailureReason::ToolTimeout => Ok(Self::ToolTimeout),
             RequestFailureReason::ExecutionTimeout => Ok(Self::ExecutionTimeout),
             RequestFailureReason::InsufficientCredits => Ok(Self::InsufficientCredits),
             RequestFailureReason::ProviderInsufficientCredits => {

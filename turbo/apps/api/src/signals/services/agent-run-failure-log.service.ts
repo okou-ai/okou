@@ -64,6 +64,7 @@ const KNOWN_FAILURE_LOG_POLICY = Object.freeze({
   session_history_limit: "retain",
   finalization_failed: "retain",
   heartbeat_failed: "retain",
+  tool_timeout: "retain",
   unknown: "retain",
   guest_root_filesystem_full: "retain",
   guest_home_filesystem_full: "retain",
