@@ -3,7 +3,6 @@ node_modules/
 .env
 .env.local
 debug-*.png
-lighthouse/lighthouse-reports/
 playwright/.auth/
 playwright/.clerk/
 playwright-report/
