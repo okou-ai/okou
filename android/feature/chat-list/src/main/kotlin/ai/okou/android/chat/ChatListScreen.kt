@@ -617,7 +617,7 @@ fun ChatListScreen(
     ) { _, bottomSpace, inlineControls ->
         // Manual moves already position the moved header and restore focus below.
         if (undoReturnFocus.pending?.revealItemSize == null) {
-            KeepChatListProjectAnchor(listState, projectLayout, sections)
+            KeepChatListProjectAnchor(listState, projectLayout, expandedProjectIds, sections)
         }
         if (swipes.isNotEmpty()) {
             // A frame can request a scroll just before sync changes the lazy item indices.
@@ -1599,18 +1599,22 @@ internal fun rememberCollapsedProjectActivity(
 private fun KeepChatListProjectAnchor(
     listState: LazyListState,
     layout: ProjectLayout,
+    expandedProjectIds: Set<String>,
     sections: List<ChatListSection>,
 ) {
-    val previous = remember(listState) { PreviousProjects(layout) }
+    // Each filter retains its last measured rows while off screen. Recheck that anchor on
+    // return and when saved expansion arrives, even if the project order still looks the same.
+    val previous =
+        remember(listState, expandedProjectIds) { PreviousProjects<ProjectLayout?>(null) }
     SideEffect {
         if (previous.value == layout) return@SideEffect
         previous.value = layout
-        // Reordering or hiding a large project can move a chat beyond Compose's nearby-key index.
         val first = listState.firstAnchorItem() ?: return@SideEffect
-        val anchor =
-            sections.findScrollAnchor(first.key, listState.firstVisibleItemScrollOffset)
-                ?: return@SideEffect
-        listState.requestScrollToItem(anchor.index, anchor.offset)
+        val offset = listState.firstVisibleItemScrollOffset
+        val anchor = sections.findScrollAnchor(first.key, offset) ?: return@SideEffect
+        if (anchor.index != first.index || anchor.offset != offset) {
+            listState.requestScrollToItem(anchor.index, anchor.offset)
+        }
     }
 }
 

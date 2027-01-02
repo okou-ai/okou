@@ -195,7 +195,11 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 ),
             )
         val list = LazyListState(firstVisibleItemIndex = 42, firstVisibleItemScrollOffset = 12)
-        compose.setOkouContent { TestChatListScreen(state, setOf(first.id, second.id), list) }
+        val archived = LazyListState()
+        compose.setOkouContent {
+            val position = if (state.filter == ChatListFilter.Inbox) list else archived
+            TestChatListScreen(state, setOf(first.id, second.id), position)
+        }
         val anchor = tag("chat_chat-40")
         val bounds = anchor.displayedBounds()
         fun refresh(project: ConfirmedProject, expectedIndex: Int) {
@@ -211,6 +215,16 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         refresh(second, shifted)
         refresh(second.copy(archived = true), 42)
         refresh(second, shifted)
+
+        // The Inbox keeps its own list state while sync moves Design back below Research.
+        updateAndSettle { state = state.copy(filter = ChatListFilter.Archived) }
+        text("No archived chats").assertIsDisplayed()
+        updateAndSettle {
+            state = state.copy(projectList = state.projectList.copy(rows = listOf(first, second)))
+        }
+        updateAndSettle { state = state.copy(filter = ChatListFilter.Inbox) }
+        assertEquals(42, onIdle { list.firstVisibleItemIndex })
+        assertEquals(bounds, anchor.displayedBounds())
     }
 
     @Test
@@ -228,7 +242,8 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 ),
             )
         val list = LazyListState(firstVisibleItemIndex = 41, firstVisibleItemScrollOffset = 12)
-        compose.setOkouContent { TestChatListScreen(state, listState = list) }
+        var expanded by mutableStateOf(emptySet<String>())
+        compose.setOkouContent { TestChatListScreen(state, expanded, list) }
         val anchor = tag("chat_writing-40")
         val bounds = anchor.displayedBounds()
 
@@ -252,6 +267,11 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 )
         }
         assertEquals(43, onIdle { list.firstVisibleItemIndex })
+        assertEquals(bounds, anchor.displayedBounds())
+
+        // The expansion choice can arrive after the project itself.
+        updateAndSettle { expanded = setOf(design.id) }
+        assertEquals(43 + designRows.size, onIdle { list.firstVisibleItemIndex })
         assertEquals(bounds, anchor.displayedBounds())
     }
 
