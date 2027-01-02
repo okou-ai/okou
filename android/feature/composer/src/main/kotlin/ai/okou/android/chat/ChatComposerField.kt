@@ -72,6 +72,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -1003,6 +1004,8 @@ fun ChatComposerField(
                 inputFocused = focused
             },
             onPreviewKeyEvent = { editorController, event ->
+                if (event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN)
+                    SlashCapture.sample?.mark("key:${event.nativeKeyEvent.keyCode}")
                 suggestions.handleEditorKeyEvent(editingEnabled, editorController, event)
             },
         )
@@ -1655,6 +1658,10 @@ private fun ComposerInputCard(
                                         Modifier
                                     },
                                 )
+                                .drawWithContent {
+                                    drawContent()
+                                    SlashCapture.sample?.text(wiring.controller.editor.text)
+                                }
                                 .testTag("message_input")
                                 .semantics { contentDescription = controls.editorDescription },
                         enabled = controls.editingEnabled,

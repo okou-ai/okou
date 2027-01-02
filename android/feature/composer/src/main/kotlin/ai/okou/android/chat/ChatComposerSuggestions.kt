@@ -161,7 +161,7 @@ internal fun ComposerSuggestionsHost(
     val resumed = rememberDestinationResumed()
     val latestEditingEnabled by rememberUpdatedState(editingEnabled)
     val latestActiveMentions by rememberUpdatedState(activeMentions)
-    val workflowCatalog = model.workflowCatalog
+    val workflowCatalog = SlashCapture.catalog ?: model.workflowCatalog
     val workflowVisit = suggestions.compactWorkflow
     val mentionVisit = suggestions.compactMention
     val visit = suggestions.visit
@@ -212,7 +212,9 @@ internal fun ComposerSuggestionsHost(
         }
     val workflowQuery = workflowToken?.query.orEmpty()
     val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
-    val skills = workflowStart?.let { rememberComposerSkills(model, activeController, entry, it) }
+    val skills = workflowStart?.let {
+        SlashCapture.skills ?: rememberComposerSkills(model, activeController, entry, it)
+    }
     val suggestionsAvailable =
         !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val workflowPresentation =
@@ -230,7 +232,9 @@ internal fun ComposerSuggestionsHost(
     val displayed =
         remember(workflowPresentation, workflowState, skills, pendingInput) {
             if (workflowPresentation != null && workflowState != null) {
-                workflowPresentation.display(workflowState, skills?.state, pendingInput)
+                SlashCapture.measure("rank") {
+                    workflowPresentation.display(workflowState, skills?.state, pendingInput)
+                }
             } else null
         }
     val workflowCandidates = displayed?.candidates ?: WorkflowCandidates()
@@ -326,7 +330,8 @@ internal fun ComposerSuggestionsHost(
     }
     fun chooseSlash(match: SlashMatch, token: WorkflowToken) {
         when (match) {
-            is WorkflowMatch -> chooseWorkflow(match.workflow, token)
+            is WorkflowMatch ->
+                SlashCapture.measure("accept") { chooseWorkflow(match.workflow, token) }
             is SkillMatch ->
                 suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) {
                     current ->
@@ -572,6 +577,7 @@ private fun ComposerSuggestionPopupOverlay(
                         suggestion.candidates,
                         suggestion.position,
                         suggestion.highlighted,
+                        probeQuery = suggestion.token.query,
                         focusableRows = false,
                         interactive = interactive,
                     ) {
