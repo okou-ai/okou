@@ -9,6 +9,8 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ComposerApiModelsTest {
+    private val json = Json { ignoreUnknownKeys = true }
+
     @Test
     fun prepareOmitsUnsetFlagsAndEncodesPrivateMultipartAsBooleans() {
         val request =
@@ -18,10 +20,10 @@ class ComposerApiModelsTest {
                 size = 5242880,
             )
         val fields = """"filename":"clip.wav","contentType":"audio/wav","size":5242880"""
-        assertEquals(Json.parseToJsonElement("{$fields}"), Json.encodeToJsonElement(request))
+        assertEquals(json.parseToJsonElement("{$fields}"), json.encodeToJsonElement(request))
         assertEquals(
-            Json.parseToJsonElement("""{$fields,"multipart":true,"requirePrivateArtifact":true}"""),
-            Json.encodeToJsonElement(
+            json.parseToJsonElement("""{$fields,"multipart":true,"requirePrivateArtifact":true}"""),
+            json.encodeToJsonElement(
                 request.copy(multipart = CanonicalTrue, requirePrivateArtifact = true),
             ),
         )
@@ -32,7 +34,7 @@ class ComposerApiModelsTest {
         val response =
             """{"id":"file","filename":"clip.wav","contentType":"audio/wav","size":5242880,"url":"/clip","uploadUrl":"https://storage.example/put","uploadHeaders":{},"multipart":{"uploadId":"upload","partSize":5242880,"parts":[]}}"""
         assertThrows(SerializationException::class.java) {
-            Json { ignoreUnknownKeys = true }.decodeFromString<PrepareChatUploadResult>(response)
+            val _ = json.decodeFromString<PrepareChatUploadResult>(response)
         }
     }
 }
