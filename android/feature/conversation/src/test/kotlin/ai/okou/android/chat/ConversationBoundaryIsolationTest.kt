@@ -83,7 +83,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     fun firstFrameShowsLoadingOnAColdOpenAndTheReplyAvatarOnARetainedOpen() {
         val gate = CompletableDeferred<Unit>()
         val reply = testHistoryEvent(eventId(1), 1, payload = """{"content":"Saved reply"}""")
-        val (model, _) = createIsolatedModel(IsolatedConversationService(listOf(reply), gate))
+        val model = createIsolatedModel(IsolatedConversationService(listOf(reply), gate))
         var mounted by mutableStateOf(true)
         val loading = desc(str(R.string.history_loading))
         val avatar = unmergedTag("conversation_reply_avatar")
@@ -113,10 +113,63 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun historyWaitsForTheSavedPositionBeforeRevealingTheConversation() =
+        openAtSavedMessage(historyFirst = true)
+
+    @Test
+    fun aReadyPositionOpensTheFirstHistoryAtTheSavedMessage() =
+        openAtSavedMessage(historyFirst = false)
+
+    private fun openAtSavedMessage(historyFirst: Boolean) {
+        val history = CompletableDeferred<Unit>()
+        val position = CompletableDeferred<Unit>()
+        val cache =
+            object : ConversationHistoryCache by FakeConversationHistoryCache() {
+                override suspend fun loadReadingAnchor(threadId: String): ConversationAnchor {
+                    position.await()
+                    return ConversationAnchor(eventId(8), 16f)
+                }
+            }
+        val messages =
+            (1..32).map { n ->
+                testHistoryEvent(
+                    eventId(n),
+                    n.toLong(),
+                    type = "input.prompt",
+                    payload = promptPayload("Question $n"),
+                    run = eventId(100 + n),
+                    createdAt = "2026-01-${(n / 2 + 1).toString().padStart(2, '0')}T10:00:00Z",
+                )
+            }
+        val model =
+            createIsolatedModel(IsolatedConversationService(messages, history), cache = cache)
+        try {
+            compose.runOnUiThread { model.open(testConfirmedChat()) }
+            compose.setOkouContent {
+                ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+            }
+            if (historyFirst) {
+                history.complete(Unit)
+                waitIdle { model.uiState.value.phase == HistoryPhase.Ready }
+            } else {
+                position.complete(Unit)
+                waitIdle { model.cachedReadingPosition(CHAT_PERSONAL) != null }
+            }
+            desc(str(R.string.history_loading)).assertIsDisplayed()
+            text("Question 32").assertDoesNotExist()
+        } finally {
+            history.complete(Unit)
+            position.complete(Unit)
+        }
+        awaitLabel("Question 8").assertIsDisplayed()
+        text("Question 32").assertDoesNotExist()
+    }
+
+    @Test
     fun retryLoadsMissingHistoryWithoutHidingThePendingMessage() {
         val service = TestHistoryService(rowsRead = { _, _ -> throw httpError(400) })
         // The retry can fail again before Compose draws a loading frame.
-        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
         val feedback = SnackbarHostState()
         val pending =
             ConversationLocalMessage(
@@ -162,7 +215,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 payload = promptPayload("Earlier message"),
             )
         val service = TestHistoryService(rowsRead = singlePageRowsRead { prompt })
-        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
         val feedback = SnackbarHostState()
         var anchor by mutableStateOf<SearchMessageAnchor?>(null)
         var found = false
@@ -221,7 +274,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 run = eventId(50),
             )
         val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
-        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
         val feedback = SnackbarHostState()
         val target = ConversationFindTarget(HISTORY_RUN, null, isRun = true)
         var position by mutableStateOf<ConversationLinkPosition?>(null)
@@ -301,7 +354,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     fun missingSearchAndNotificationTargetsResolveOnlyAfterHistoryCatchesUp() {
         val earlier = testHistoryEvent(eventId(1), 1, payload = """{"content":"Earlier reply"}""")
         val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
-        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val model = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
         val feedback = SnackbarHostState()
         var search by mutableStateOf<SearchMessageAnchor?>(null)
         var notification by mutableStateOf<ConversationLinkPosition?>(null)
@@ -360,7 +413,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     fun pendingAndRejectedLocalMessagesDeduplicateByEventIdAndRetryOnlyWhenInteractive() {
         val localId = eventId(10)
         val service = IsolatedConversationService(initialEvents = emptyList())
-        val (model, _) = createIsolatedModel(service)
+        val model = createIsolatedModel(service)
         val localMessages =
             mutableStateOf(
                 listOf(
@@ -447,7 +500,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 payload = promptPayload("Start writing"),
             )
         val service = IsolatedConversationService(listOf(prompt))
-        val (model, _) = createIsolatedModel(service)
+        val model = createIsolatedModel(service)
         compose.setOkouContent {
             ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
         }
@@ -488,8 +541,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         markRead: suspend (String, HistoryConfirmation) -> Boolean = { _, _ -> true },
         canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
         allowCreditAdvice: Boolean = true,
-    ): Pair<ConversationHistoryModel, FakeConversationHistoryCache> {
-        val cache = FakeConversationHistoryCache()
+        cache: ConversationHistoryCache = FakeConversationHistoryCache(),
+    ): ConversationHistoryModel {
         val model = compose.runOnUiThread {
             ConversationHistoryModel(
                 service = service,
@@ -505,7 +558,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             )
         }
         historyModel = model
-        return model to cache
+        return model
     }
 
     private fun str(id: Int): String = compose.activity.getString(id)
