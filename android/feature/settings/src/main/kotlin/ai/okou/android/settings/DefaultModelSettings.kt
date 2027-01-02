@@ -645,10 +645,10 @@ class DefaultModelSettings(
             )
     }
 
-    fun synchronizeAfterSessionFailure(callerJob: Job? = null) {
+    fun synchronizeAfterSessionFailure() {
         if (authorized()) return
-        val retiringSave = saving?.takeIf { it !== callerJob }
-        if (retiringSave != null) saving = null
+        val retiringSave = saving
+        saving = null
         val current = mutable.value
         if (current.save != null) mutable.value = current.copy(save = null)
         synchronizeReads()
