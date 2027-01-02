@@ -120,16 +120,6 @@ describe("okou model command", () => {
     return captured;
   }
 
-  it("marks the saved subscription as the default in the model list", async () => {
-    serveSelection({ selectedModel: "grok-4.7", serviceTier: null });
-
-    await modelCommand.parseAsync(["node", "cli", "list"]);
-
-    const output = log.mock.calls.flat().join("\n");
-    expect(output).toContain("Grok 4.7 (grok-4.7) (default)");
-    expect(output).not.toContain("Okou (auto) (default)");
-  });
-
   async function select(...args: string[]): Promise<string> {
     // Commander keeps parsed option values on the command between runs.
     for (const command of modelCommand.commands) {

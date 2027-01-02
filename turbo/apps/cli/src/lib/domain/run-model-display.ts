@@ -1,28 +1,37 @@
-import { getModelProviderPresentationLabel } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  getModelProviderPresentationLabel,
+  type ModelProviderType,
+} from "@okouai/api-contracts/contracts/model-providers";
 import {
   v2ModelAvailability,
   v2ModelProviderToSubscriptionType,
   type V2ModelItem,
 } from "@okouai/api-contracts/contracts/models";
-import { sameSelectedModel } from "@okouai/core/auto-run-model";
-import chalk from "chalk";
-import { formatModelSelectionArgument } from "./model-catalog-display";
 
-export function formatModelChoice(
-  model: V2ModelItem,
-  defaultModel: string | null,
-): string {
-  const type = v2ModelProviderToSubscriptionType(model.provider) ?? "built-in";
-  const kind = type === "built-in" ? "built-in" : "subscription";
-  const label = getModelProviderPresentationLabel(type);
-  const argument = formatModelSelectionArgument(model.id);
-  const marker = sameSelectedModel(model.id, defaultModel) ? " (default)" : "";
-  const efforts = model.efforts?.length ? model.efforts.join(", ") : "none";
-  return [
-    `  - ${model.name} ${chalk.dim(`(${argument})${marker}`)}`,
-    `    provider: ${kind} (${label}; ${type})`,
-    `    efforts: ${efforts}`,
-  ].join("\n");
+type ModelProviderRouteKind = "built-in" | "subscription";
+
+export function getModelProviderRouteKind(
+  runModel: V2ModelItem,
+): ModelProviderRouteKind {
+  return runModel.provider === "built-in" ? "built-in" : "subscription";
+}
+
+export function getModelProviderTypeLabel(type: ModelProviderType): string {
+  return getModelProviderPresentationLabel(type);
+}
+
+export function formatModelProviderRoute(runModel: V2ModelItem): string {
+  const kind = getModelProviderRouteKind(runModel);
+  const providerType: ModelProviderType =
+    runModel.provider === "built-in"
+      ? "built-in"
+      : (v2ModelProviderToSubscriptionType(runModel.provider) ?? "built-in");
+  const label = getModelProviderTypeLabel(providerType);
+  return `${kind} (${label}; ${providerType})`;
+}
+
+export function formatModelEfforts(model: V2ModelItem): string {
+  return model.efforts?.length ? model.efforts.join(", ") : "none";
 }
 
 export function formatRunModelStatus(runModel: V2ModelItem): string | null {

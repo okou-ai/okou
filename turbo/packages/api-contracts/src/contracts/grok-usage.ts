@@ -55,37 +55,25 @@ export type GrokUsageReport = zInfer<typeof grokUsageReportSchema>;
 
 export function grokUsageAt(
   usage: ModelProviderResponse["subscriptionUsage"],
-  observation: {
-    readonly subscriptionUsageCachedAt: Date | null;
-    readonly subscriptionResetPeriod: string | null;
-    readonly subscriptionNextResetAt: Date | null;
-  } | null,
+  observedAt: Date | null | undefined,
   nowMs: number,
 ) {
-  // A single observation can report the period and reset time independently.
-  const resetAt = observation?.subscriptionNextResetAt;
-  const expired = resetAt != null && resetAt.getTime() <= nowMs;
-  const observedAt =
-    observation?.subscriptionUsageCachedAt?.toISOString() ?? null;
-  const metadata = {
-    subscriptionUsageCachedAt: observedAt,
-    subscriptionResetPeriod: expired
-      ? null
-      : (observation?.subscriptionResetPeriod ?? null),
-    subscriptionNextResetAt: expired ? null : (resetAt?.toISOString() ?? null),
-  };
+  const subscriptionUsageCachedAt = observedAt?.toISOString() ?? null;
   const window = usage?.weekly ?? usage?.monthly;
-  if (!window || !observedAt) {
-    return { ...metadata, subscriptionUsage: null };
+  if (!window || !subscriptionUsageCachedAt) {
+    return { subscriptionUsage: null, subscriptionUsageCachedAt };
   }
   const current = usage?.weekly
     ? { fiveHour: null, weekly: window }
     : { fiveHour: null, weekly: null, monthly: window };
-  return expired
+  return window.resetAt && Date.parse(window.resetAt) <= nowMs
     ? {
-        ...metadata,
         subscriptionUsage: null,
-        subscriptionUsageBeforeReset: { ...current, observedAt },
+        subscriptionUsageCachedAt,
+        subscriptionUsageBeforeReset: {
+          ...current,
+          observedAt: subscriptionUsageCachedAt,
+        },
       }
-    : { ...metadata, subscriptionUsage: current };
+    : { subscriptionUsage: current, subscriptionUsageCachedAt };
 }

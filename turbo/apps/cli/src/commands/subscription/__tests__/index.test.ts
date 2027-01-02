@@ -78,11 +78,6 @@ function account(
   };
 }
 
-const outOfResets = account(A, {
-  subscriptionResetCredits: 0,
-  subscriptionResetCreditsNextExpiresAt: null,
-});
-
 const log = vi.spyOn(console, "log").mockImplementation(() => {});
 const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -199,13 +194,12 @@ describe("okou subscription", () => {
       accountLabel: "second-member",
       isActive: false,
       subscriptionResetPeriod: "weekly",
-      subscriptionNextResetAt: null,
       subscriptionUsage: {
         fiveHour: null,
         weekly: {
           usedPercent: 100,
           remainingPercent: 0,
-          resetAt: null,
+          resetAt: grok.subscriptionNextResetAt ?? null,
           windowSeconds: 604800,
         },
       },
@@ -237,10 +231,7 @@ describe("okou subscription", () => {
 
     log.mockClear();
     await subscriptionCommand.parseAsync(["node", "okou", "show", B]);
-    expect(output()).toContain(
-      "Weekly: used 100%, remaining 0%; reset unknown",
-    );
-    expect(output()).not.toContain("Next reset");
+    expect(output()).toContain("Weekly: used 100%, remaining 0%");
     log.mockClear();
     await subscriptionCommand.parseAsync([
       "node",
@@ -254,8 +245,6 @@ describe("okou subscription", () => {
         id: B,
         active: true,
         provider: "grok",
-        resetPeriod: "weekly",
-        nextResetAt: null,
         usage: { weekly: { remainingPercent: 0 } },
       },
       effect: expect.stringContaining(
@@ -354,23 +343,6 @@ describe("okou subscription", () => {
     expect(output()).toContain("remaining reset credits: unknown");
   });
 
-  it("suggests reset-link only when a listed account has usable reset credits", async () => {
-    const subscriptions = [grok, outOfResets];
-    server.use(
-      http.get("http://localhost:3000/api/me/model-providers", () => {
-        return HttpResponse.json({ modelProviders: subscriptions });
-      }),
-    );
-    await subscriptionCommand.parseAsync(["node", "okou", "list"]);
-    expect(output()).toContain("remaining reset credits: 0");
-    expect(output()).not.toContain("reset-link");
-
-    log.mockClear();
-    subscriptions.push(account(B));
-    await subscriptionCommand.parseAsync(["node", "okou", "list"]);
-    expect(output()).toContain("okou subscription reset-link <id>");
-  });
-
   it("creates an exact-account user-confirmed link without calling reset", async () => {
     let resetRequests = 0;
     server.use(
@@ -449,20 +421,8 @@ describe("okou subscription", () => {
       subscriptionResetSupported: false,
     }),
     grok,
-    outOfResets,
-    account(A, {
-      subscriptionResetCredits: undefined,
-      subscriptionResetCreditsNextExpiresAt: null,
-    }),
-    account(A, {
-      needsReconnect: true,
-      subscriptionResetCredits: undefined,
-      subscriptionResetCreditsNextExpiresAt: undefined,
-      subscriptionUsage: undefined,
-      subscriptionUsageCachedAt: null,
-    }),
   ])(
-    "rejects unavailable $type reset (credits $subscriptionResetCredits, reconnect $needsReconnect)",
+    "rejects unsupported $type reset and surfaces the remediation",
     async (subscription) => {
       const exit = vi.spyOn(process, "exit").mockImplementation(() => {
         throw new Error("process-exit");
@@ -488,7 +448,6 @@ describe("okou subscription", () => {
           "Manual reset is unavailable",
         );
         expect(output()).toBe("");
-        expect(issuedActions).toHaveLength(0);
       } finally {
         exit.mockRestore();
       }

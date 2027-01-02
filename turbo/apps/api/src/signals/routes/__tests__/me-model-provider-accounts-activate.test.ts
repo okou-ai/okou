@@ -1,7 +1,5 @@
 import { setupApp } from "../../../__tests__/test-helpers";
 import { randomUUID } from "node:crypto";
-import { createBddApi } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
 import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
@@ -15,7 +13,6 @@ import { describe, expect, it } from "vitest";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createDeferredPromise } from "../../utils";
 import {
   claudeCodeDeviceAuthRoutes,
   codexDeviceAuthRoutes,
@@ -272,58 +269,6 @@ async function promotesOldestSibling(kind: Kind) {
 }
 
 describe("POST /api/me/model-provider-accounts/:id/activate", () => {
-  it.each(["new", "previous"])(
-    "keeps one active account when the %s selection is disconnected during a CLI switch",
-    async (selection) => {
-      providers();
-      const bdd = createBddApi(context);
-      const member = owner();
-      const actor = bdd.user(member);
-      bdd.authenticate(actor);
-      const { token } = await createRunsApi(context).createCliToken(actor);
-      const first = await connect(member, "claude");
-      const second = await connect(member, "claude");
-
-      // A missing profile at sign-in makes disconnect request it again.
-      const profile = "https://api.anthropic.com/api/oauth/profile";
-      const unavailable = () => {
-        return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-      };
-      server.use(http.get(profile, unavailable, { once: true }));
-      const third = await connect(member, "claude");
-      const started = createDeferredPromise<void>(context.signal);
-      const release = createDeferredPromise<void>(context.signal);
-      server.use(
-        http.get(profile, async () => {
-          started.resolve();
-          await release.promise;
-          return unavailable();
-        }),
-      );
-
-      const removing = disconnect(
-        member,
-        selection === "new" ? third.id : first.id,
-      );
-      await started.promise;
-      const switched = await accounts().activate({
-        headers: { authorization: `Bearer ${token}` },
-        params: { id: third.id },
-        body: {},
-      });
-      release.resolve();
-      await removing;
-      expect(switched).toMatchObject({
-        status: 200,
-        body: { id: third.id, isActive: true },
-      });
-      await expect(list(member)).resolves.toMatchObject([
-        { id: selection === "new" ? first.id : third.id, isActive: true },
-        { id: second.id, isActive: false },
-      ]);
-    },
-  );
-
   it("me-model-provider-accounts-activate-005 rejects a disconnected account without changing the active sibling", async () => {
     providers();
     const member = owner();

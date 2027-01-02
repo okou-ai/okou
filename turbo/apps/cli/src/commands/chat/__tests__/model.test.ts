@@ -54,14 +54,6 @@ const AVAILABLE_MODELS_RESPONSE: V2ModelsResponse = {
       efforts: ["low", "medium", "high", "xhigh", "max"],
       defaultEffort: "max",
     },
-    {
-      id: "grok-4.7",
-      name: "Grok 4.7",
-      shortName: "4.7",
-      provider: "grok",
-      efforts: ["low", "high"],
-      defaultEffort: "high",
-    },
   ],
 };
 
@@ -115,7 +107,7 @@ describe("okou chat model command", () => {
     expect(output).toContain("Okou (auto) (default)");
   });
 
-  it("distinguishes the current chat model from the saved default", async () => {
+  it("prints the current chat model and switchable models without an argument", async () => {
     server.use(
       http.get(GET_URL, ({ request }) => {
         expect(request.headers.get("authorization")).toBe("Bearer test-token");
@@ -127,13 +119,7 @@ describe("okou chat model command", () => {
         });
       }),
       http.get(MODELS_V2_URL, () => {
-        return HttpResponse.json({
-          ...AVAILABLE_MODELS_RESPONSE,
-          preference: {
-            ...AVAILABLE_MODELS_RESPONSE.preference,
-            selectedModel: "grok-4.7",
-          },
-        });
+        return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
     );
 
@@ -144,8 +130,6 @@ describe("okou chat model command", () => {
     expect(output).toContain(
       "Model:  Claude Sonnet 5 (claude-sonnet-5) · effort high",
     );
-    expect(output).toContain("Grok 4.7 (grok-4.7) (default)");
-    expect(output).not.toContain("Okou (auto) (default)");
     expect(output).toContain("Switchable models:");
     expect(output).toContain("provider: built-in (Built-in model; built-in)");
     expect(output).toContain(`okou chat model --thread ${THREAD_ID} <model>`);
@@ -422,7 +406,20 @@ describe("okou chat model command", () => {
     const model = "grok-4.7";
     server.use(
       http.get(MODELS_V2_URL, () => {
-        return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
+        return HttpResponse.json({
+          ...AVAILABLE_MODELS_RESPONSE,
+          models: [
+            ...AVAILABLE_MODELS_RESPONSE.models,
+            {
+              id: model,
+              name: "Grok 4.7",
+              shortName: "4.7",
+              provider: "grok",
+              efforts: ["low", "high"],
+              defaultEffort: "high",
+            },
+          ],
+        });
       }),
       http.post(OTHER_MODEL_SELECTION_URL, async ({ request }) => {
         await expect(request.json()).resolves.toStrictEqual({
