@@ -296,6 +296,27 @@ Add this coverage with the real API integration, rather than inventing a network
 path for an offline scaffold. Keep first-display independence distinct from data
 readiness and any separately justified physical-device latency measurement.
 
+### Attributing Process Startup
+
+Use a profileable release build (`-PokouProfileable=true`) on a test device.
+Record whether crash reporting is configured. Debug and a release without a
+DSN both skip Sentry initialization. Start Perfetto before launch, tracing
+the app package, ART, scheduling, Activity Manager and FrameTimeline. Compare
+process starts with returns to the same process under the same compilation,
+account, cache and network conditions.
+
+On the main thread, `Okou.startCrashReporting` includes first-use work outside
+the SDK's own `SentryAndroid.init` section. `Okou.createAuthentication` includes
+first access to Clerk flows. `Okou.initializeAuthentication` measures the
+synchronous call and `Okou.startPushRegistration` starts registration and
+reconciliation. These sections end when the calls return. Trace later callbacks
+separately and distinguish CPU time, runnable delays and blocking within each
+section. Class loading can overlap those intervals.
+
+Match the first draw of useful content to its presented display frame. Check
+the first accepted interaction, subsequent frames and the point when protected
+actions become available. Keep account data and input out of trace labels.
+
 ## Native Acceptance
 
 Use a small instrumented suite for boundaries that need the Android framework,
