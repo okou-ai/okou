@@ -426,21 +426,6 @@ export function resolvePrivateRegistryResourceArchive(
   expectedSha256: string,
   defaultSha256: string,
 ): PrivateRegistryResourceArchive | undefined {
-  // Old Runners request this exact digest. Remove after they finish draining
-  // and supported rollbacks can no longer start a CLI with the previous pin.
-  if (
-    id === "template:frosted-scatter" &&
-    expectedSha256 ===
-      "3aa13240db1b905b8222c3eb7eccacfeec44f93aba30e3f495e0e2f1dc395e58"
-  ) {
-    return {
-      storageName: `registry-resource@${id}`,
-      versionId:
-        "2954955f13a31eeb5a9b5cf69c6c170a92c328ed807eed8573bbac52685e2b16",
-      sha256: expectedSha256,
-    };
-  }
-
   const versionId = PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS[id];
   if (!versionId || expectedSha256 !== defaultSha256) {
     return undefined;
