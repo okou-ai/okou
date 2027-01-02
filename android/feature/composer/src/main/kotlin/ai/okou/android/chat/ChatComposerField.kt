@@ -432,6 +432,22 @@ fun ChatComposerField(
     val entry = state.entry
     val mentions = state.mentions
     val attachments = remember(state.attachments) { state.attachments.filterNot { it.voice } }
+    androidx.compose.runtime.SideEffect {
+        if (IntakeProbe.label.isNotEmpty()) {
+            val stage =
+                when {
+                    attachments.any { it.failure != null } -> "failed"
+                    attachments.isNotEmpty() && attachments.all { it.reference != null } -> "ready"
+                    attachments.isNotEmpty() -> "chip"
+                    else -> "edit"
+                }
+            val key = IntakeProbe.label + stage + state.entry.text.length
+            if (IntakeProbe.snapshot != key) {
+                IntakeProbe.snapshot = key
+                IntakeProbe.mark("compose-$stage-${state.entry.text.length}")
+            }
+        }
+    }
     val draftKey = state.draftKey
     val stagedFailures =
         remember(state.attachments) {
@@ -611,16 +627,18 @@ fun ChatComposerField(
                 if (!editingEnabled || !canReceiveAttachments) {
                     return@ReceiveContentListener transferableContent
                 }
-                val partition = partitionReceivedContent(packageName, transferableContent)
-                if (partition.attachments.isNotEmpty()) {
-                    latestSynchronizeAll()
-                    model.addAttachmentSources(
-                        latestDraftKey,
-                        latestTargetKey,
-                        partition.attachments,
-                    )
+                IntakeProbe.span("editor") {
+                    val partition = partitionReceivedContent(packageName, transferableContent)
+                    if (partition.attachments.isNotEmpty()) {
+                        latestSynchronizeAll()
+                        model.addAttachmentSources(
+                            latestDraftKey,
+                            latestTargetKey,
+                            partition.attachments,
+                        )
+                    }
+                    partition.remaining
                 }
-                partition.remaining
             }
         }
     val suggestions = remember(activeController) { ComposerSuggestionsState(activeController) }
