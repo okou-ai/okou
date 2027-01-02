@@ -44,7 +44,7 @@ class MarkdownLayoutCacheTest {
             assertEquals("formatted first" to true, shown)
             input = "second"
         }
-        compose.waitUntil(5_000) { started.isCompleted }
+        compose.waitUntil(5_000) { compose.runOnIdle { started.isCompleted } }
         compose.runOnIdle { input = "third" }
         compose.runOnIdle {
             assertEquals("formatted first" to false, shown)
