@@ -450,15 +450,16 @@ class WorkflowModel(
     fun foregroundChanged(resumed: Boolean) {
         if (foreground == resumed) return
         foreground = resumed
-        scopeUpdates.value++
         // Foreground changes retain the current visit, including the active editor.
         if (resumed) {
             refresh(joinOnly = true)
             joinChatReads()
         } else {
-            chatRead.cancel(keepScheduledRetry = true)
+            chatRead.pause()
             stopReads(keepScheduledRetry = true)
         }
+        // Join existing reads before waking a due retry that can finish immediately.
+        scopeUpdates.value++
     }
 
     fun showChatAutomations(threadId: String?) {
@@ -657,7 +658,7 @@ class WorkflowModel(
         // The user can leave the source chat while Run now is in flight. Reads started
         // on the next page can still contain the deleted rule or its old delivery.
         refreshChatConnections()
-        chatRead.replace(keepScheduledRetry = true)
+        if (canReadChat()) chatRead.replace(keepScheduledRetry = true)
         if (rulesRead.pending != null) {
             rulesRead.cancel()
             loadDirectoryRules()
@@ -991,8 +992,7 @@ class WorkflowModel(
                             canRead = ::current,
                             awaitRetry = { wait ->
                                 range.retryWait = owner
-                                if (range === connectionsRead) delay(wait)
-                                else awaitWorkflowRetry(wait)
+                                awaitWorkflowRetry(wait, waitForWrite = range !== connectionsRead)
                                 range.retryWait = null
                             },
                             publishFailure = { if (!range.pendingRefresh) failure(it) },
@@ -1408,10 +1408,10 @@ class WorkflowModel(
         detailRetryWait = null
     }
 
-    private suspend fun awaitWorkflowRetry(waitMillis: Long) {
+    private suspend fun awaitWorkflowRetry(waitMillis: Long, waitForWrite: Boolean = true) {
         delay(waitMillis)
-        // A write can outlast the delay. Keep the same retry budget until it settles.
-        mutable.first { !it.writing }
+        // Stay in the same bounded read if the deadline passes while paused.
+        scopeUpdates.first { foreground && (!waitForWrite || !mutable.value.writing) }
     }
 
     private suspend fun retryReads(
@@ -1709,7 +1709,7 @@ class WorkflowModel(
         if (detailLoad?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Detail)
         stopWorkflowReads(keepScheduledRetry = true)
         if (detailLoad != null) pendingDetail = DetailRefresh.AfterWrite
-        chatRead.cancel()
+        chatRead.pause()
         val toggles =
             when {
                 ruleId != null && toggleTo != null ->
@@ -1838,6 +1838,7 @@ class WorkflowModel(
                         readsAfterWrite.clear()
                         if (authorized() && pending.isNotEmpty()) refresh(pending)
                         joinChatReads()
+                        scopeUpdates.value++
                     }
                 }
             }

@@ -1059,6 +1059,33 @@ internal class WorkflowRunTargetTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aMovedRunWhileHiddenKeepsTheOpenChatsLastRetry() = workflowTest {
+        val target = service.boundRule()
+        val receipt = leaveChatDuringRun(target)
+        val attempts = mutableListOf<Long>()
+        service.chatRead = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        showChat("two")
+        advance(10_000)
+        act { model.foregroundChanged(false) }
+        advance(10_000)
+        completeAndRun(receipt, WorkflowRunResponse("two", null))
+        act {
+            model.foregroundChanged(true)
+            model.foregroundChanged(false)
+        }
+        advance(1_000)
+        act { model.foregroundChanged(true) }
+        advance(30_000)
+
+        assertEquals(listOf(0L, 9_000L, 21_000L), attempts)
+        assertTrue(chatState.failure is WorkflowReadFailure.Failed)
+        assertEquals(listOf(target.id), service.runRequests)
+    }
+
+    @Test
     fun scheduledRetryPublishesTheMovedRule() = workflowTest {
         val target = service.boundRule()
         val moved = target.copy(chatThreadId = "two")
