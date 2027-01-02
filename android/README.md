@@ -191,10 +191,11 @@ backoff across all filters. Switching filters preserves its retry schedule.
 Chat list, project and unread refreshes keep their last confirmed results,
 including empty results, without posting failure notices. Check each resource
 separately. A readable chat list can still need first-load recovery for
-Projects or unread status. Preserve feedback for failed actions and their
-confirmation reads. If a write stays unconfirmed,
-Refresh chats reads back the list and clears the unresolved projection once
-that read succeeds.
+Projects or unread status. The inline Retry reloads only the missing resource
+for the active filter. Other reads keep their pending requests and server
+deadlines. Preserve feedback for failed actions and their confirmation reads.
+If a write stays unconfirmed, Refresh chats reads back the list and clears
+the unresolved projection once that read succeeds.
 
 A definitively failed Undo keeps the confirmed row state and closes its offer.
 An uncertain Undo keeps its receipt check available.

@@ -274,7 +274,7 @@ fun ChatListScreen(
     ground: () -> Color,
     startupFailed: Boolean = false,
     openProjectCreation: (() -> Unit)? = null,
-    retryLoad: () -> Unit = {},
+    retryLoad: (ChatListResource) -> Unit = {},
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
     barLeading: (@Composable () -> Unit)? = null,
@@ -573,25 +573,25 @@ fun ChatListScreen(
     // As on iOS, the header, every row's content and the bottom bar share one leading edge, the
     // 24 dp page inset. The rows' own padding holds the selection pill 12 dp from the sides.
     val listInset = SidebarPageEdge - SidebarRowPadding
-    val missingUnread = state.confirmedAt != null && state.waitingForUnreadIndicators
-    val needsInboxProjects =
-        state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
-    val firstLoadFailed =
-        when {
-            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed || startupFailed
-            state.hasUsableList -> false
-            missingUnread -> state.indicatorsNonRetryableFailure || startupFailed
-            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry || startupFailed
-        }
-    val hasUsableList = state.hasUsableList && !needsInboxProjects
+    val missingResource = state.missingFirstLoadResource(provisionalChats)
+    val failedResource = missingResource?.takeIf {
+        startupFailed ||
+            when (it) {
+                ChatListResource.Chats -> state.listReadFailure == ChatListReadFailure.NeedsRetry
+                ChatListResource.Projects -> state.projectsPhase == ChatReadPhase.Failed
+                ChatListResource.Unread -> state.indicatorsPhase == ChatReadPhase.Failed
+            }
+    }
+    val hasUsableList = missingResource == null
     val skeletonVisible =
-        if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
+        if (missingResource == null || pendingByProject.isNotEmpty() || failedResource != null)
+            false
         else {
             val startedAt =
-                when {
-                    needsInboxProjects -> state.projectList.skeletonStartedAt
-                    missingUnread -> state.indicatorsSkeletonStartedAt
-                    else -> state.listSkeletonStartedAt
+                when (missingResource) {
+                    ChatListResource.Projects -> state.projectList.skeletonStartedAt
+                    ChatListResource.Unread -> state.indicatorsSkeletonStartedAt
+                    ChatListResource.Chats -> state.listSkeletonStartedAt
                 }
             key(state.filter) {
                 rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
@@ -775,7 +775,7 @@ fun ChatListScreen(
                         }
                         if (inlineControls != null) inlineControls()
                         else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
-                        if (!hasUsableList && skeletonVisible) {
+                        if (skeletonVisible) {
                             OkouLoadingRow(
                                 stringResource(R.string.chat_loading),
                                 Modifier.heightIn(min = OkouControl.listRow)
@@ -787,14 +787,14 @@ fun ChatListScreen(
                     },
                 ) {
                     when {
-                        firstLoadFailed ->
+                        failedResource != null ->
                             OkouLoadErrorRow(
                                 stringResource(R.string.chat_first_load_failed),
                                 Modifier.padding(horizontal = SidebarRowPadding)
                                     .semantics { liveRegion = LiveRegionMode.Polite }
                                     .testTag("chat_list_first_read_status"),
                                 actionLabel = stringResource(UiR.string.recovery_retry),
-                                onRetry = retryLoad,
+                                onRetry = { retryLoad(failedResource) },
                             )
                         showEmpty && state.filter == ChatListFilter.Inbox ->
                             EmptyInbox(hasArchivedInboxChats, showFilter)

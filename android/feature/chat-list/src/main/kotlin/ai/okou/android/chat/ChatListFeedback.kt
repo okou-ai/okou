@@ -11,7 +11,6 @@ import ai.okou.android.UndoSnackbarTime
 import ai.okou.android.feature.chatlist.R
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackVisuals
-import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -190,10 +189,6 @@ fun ChatListFeedbackEffects(
             edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
         }
     }
-    val batchFailures = list.markAllReadFailures
-    LaunchedEffect(chats, showChatList, batchFailures) {
-        if (!showChatList) batchFailures.forEach(chats::dismissMarkAllReadFailure)
-    }
 }
 
 fun chatConversationRowFailureError(
@@ -288,15 +283,8 @@ fun ChatListPaneFeedback(
             it.isVisibleInPane(showChatList, visibleConversationId, visibleWorkflowId)
     }
     val projectError = deleteFeedback.firstOrNull()
-    val batchError = list.markAllReadFailures.firstOrNull()?.takeIf { showChatList }
+    val batchError = list.markAllReadFeedback?.takeIf { showChatList }
     val listUndo = list.rowUndo?.takeIf { showChatList }
-
-    fun retryError(order: Long, @StringRes messageId: Int, retry: () -> Unit) =
-        PaneFeedbackError(order) {
-            PaneFeedbackRetry(listSnackbar, order, stringResource(messageId), retry) {
-                chats.dismissListRefreshFailure(order)
-            }
-        }
 
     PaneFeedback(
         snackbar = listSnackbar.takeIf { showChatList },
@@ -315,33 +303,41 @@ fun ChatListPaneFeedback(
                         ProjectDeleteSnackbar(chats, error, listSnackbar)
                     }
                 },
+                // Mark all as read can run before the list has loaded.
                 batchError?.let { error ->
-                    PaneFeedbackError(error.feedbackOrder) {
-                        PaneFeedbackFailure(
-                            listSnackbar,
-                            error,
-                            stringResource(R.string.chat_mark_all_read_failed),
-                        ) {
-                            chats.dismissMarkAllReadFailure(error)
+                    PaneFeedbackError(error.order) {
+                        when (error) {
+                            is MarkAllRead.WriteFailed ->
+                                PaneFeedbackFailure(
+                                    listSnackbar,
+                                    error,
+                                    stringResource(R.string.chat_mark_all_read_failed),
+                                ) {
+                                    chats.dismissMarkAllReadFeedback(error)
+                                }
+                            is MarkAllRead.Retry ->
+                                PaneFeedbackRetry(
+                                    listSnackbar,
+                                    error,
+                                    stringResource(R.string.chat_refresh_failed),
+                                    retry = { chats.retryUnreadConfirmation(error) },
+                                    onDismissed = { chats.dismissMarkAllReadFeedback(error) },
+                                )
                         }
                     }
                 },
-                // Mark all as read can run as soon as indicators arrive, even before the list.
-                list.indicatorsRefreshFailureOrder
-                    ?.takeIf { showChatList }
-                    ?.let { order ->
-                        retryError(order, R.string.chat_refresh_failed) {
-                            chats.retryUnreadConfirmation(order)
-                        }
-                    },
                 list.projectList.refreshFailureOrder
-                    ?.takeIf {
-                        showChatList &&
-                            list.hasUsableList &&
-                            !list.needsProjectsToConfirmEmptyInbox(list.acceptedNewChats)
-                    }
-                    ?.let {
-                        retryError(it, R.string.chat_metadata_unavailable, chats::refreshMetadata)
+                    ?.takeIf { showChatList && list.missingFirstLoadResource() == null }
+                    ?.let { order ->
+                        PaneFeedbackError(order) {
+                            PaneFeedbackRetry(
+                                listSnackbar,
+                                order,
+                                stringResource(R.string.chat_metadata_unavailable),
+                                retry = chats::refreshMetadata,
+                                onDismissed = { chats.dismissListRefreshFailure(order) },
+                            )
+                        }
                     },
                 list.projectList.organizationFailure
                     ?.takeIf { showChatList }

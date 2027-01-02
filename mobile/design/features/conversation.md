@@ -146,7 +146,9 @@ sheet opens or closes. Show delivery failures on the affected message.
   retrying, offer `Retry` in a Snackbar without hiding those messages.
   Offer the same recovery when the visible history lacks the message opened
   from workspace search or the run opened from a [notification](notifications.md#tap-routing-and-tray-sync).
-  Jump to the requested item when it loads.
+  Keep the target while retrying and jump to it when it loads. Report it as
+  unavailable only after the synchronized history confirms it is absent.
+  Once the target is available, later background failures stay silent.
 - **iOS** restores position during the session. Cold starts open at latest
   unless targeting a message. Show the destination on the first frame and
   keep text below a reloading HTML preview steady at the same width.

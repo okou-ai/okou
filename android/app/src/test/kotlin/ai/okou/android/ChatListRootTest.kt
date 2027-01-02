@@ -131,6 +131,79 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun inlineRetryLoadsChatsThenMissingProjectsWithoutInterruptingUnreadBackoff() {
+        val app = chatApp
+        val fixture = app.fixture
+        val listReads = AtomicInteger()
+        val projectReads = AtomicInteger()
+        val unreadReads = AtomicInteger()
+        val projects = fixture.projects
+        fixture.events = {
+            if (listReads.incrementAndGet() == 1) httpStatusResponse(400)
+            else """{"events":[],"hasMore":false}""".toJsonResponse()
+        }
+        fixture.projects = {
+            if (projectReads.incrementAndGet() == 1) httpStatusResponse(400) else projects()
+        }
+        fixture.indicators = {
+            unreadReads.incrementAndGet()
+            httpStatusResponse(429, retryAfter = "60")
+        }
+        app.responseGate.countDown()
+        waitList {
+            it.listPhase == ChatReadPhase.Failed &&
+                it.projectsPhase == ChatReadPhase.Failed &&
+                unreadReads.get() > 0
+        }
+
+        val retry = text(UiR.string.recovery_retry)
+        retry.performClick()
+        waitList { it.listPhase == ChatReadPhase.Ready }
+        assertEquals(1, projectReads.get())
+        assertEquals(1, unreadReads.get())
+
+        retry.performClick()
+        waitList { it.projectsPhase == ChatReadPhase.Ready }
+        text("Research").assertIsDisplayed()
+        retry.assertDoesNotExist()
+        assertEquals(2, listReads.get())
+        assertEquals(2, projectReads.get())
+        assertEquals(1, unreadReads.get())
+    }
+
+    @Test
+    fun unreadFilterRetriesOnlyMissingIndicators() {
+        val app = chatApp
+        val fixture = app.fixture
+        val listReads = AtomicInteger()
+        val projectReads = AtomicInteger()
+        val events = fixture.events
+        val projectEvents = fixture.projectEvents
+        fixture.events = {
+            listReads.incrementAndGet()
+            events(it)
+        }
+        fixture.projectEvents = {
+            projectReads.incrementAndGet()
+            projectEvents(it)
+        }
+        fixture.indicators = { httpStatusResponse(400) }
+        startList()
+        openFilter("Unread")
+        waitList {
+            it.filter == ChatListFilter.Unread && it.indicatorsPhase == ChatReadPhase.Failed
+        }
+        val chatsBefore = listReads.get()
+        val projectsBefore = projectReads.get()
+        fixture.indicators = { """{"threads":{},"unreadAt":{}}""".toJsonResponse() }
+        awaitLabel(str(UiR.string.recovery_retry)).performClick()
+        waitList { it.indicatorsPhase == ChatReadPhase.Ready }
+        text("No unread chats").assertIsDisplayed()
+        assertEquals(chatsBefore, listReads.get())
+        assertEquals(projectsBefore, projectReads.get())
+    }
+
+    @Test
     fun markAllReadConfirmationCanBeRetriedBeforeTheFirstChatListLoads() {
         val app = chatApp
         val writes = AtomicInteger()

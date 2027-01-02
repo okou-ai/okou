@@ -21,6 +21,7 @@ import org.junit.Test
 internal class ChatListModelTest : ChatListTestFixture() {
     private fun assertRetryTimes(
         expected: List<Long>,
+        expectedIndicators: List<Long> = expected,
         interrupt: TestScope.(ChatListModel) -> Unit = {},
     ) = refreshedModelTest { service, model ->
         val listStarts = mutableListOf<Long>()
@@ -38,7 +39,7 @@ internal class ChatListModelTest : ChatListTestFixture() {
         interrupt(model)
         advanceAndRun(20_000 - currentTime)
         assertEquals("chat events", expected, listStarts)
-        assertEquals("indicators", expected, indicatorStarts)
+        assertEquals("indicators", expectedIndicators, indicatorStarts)
     }
 
     @Test fun foregroundReadsHonorEachRetryAfter() = assertRetryTimes(listOf(0, 9_000, 18_000))
@@ -86,8 +87,16 @@ internal class ChatListModelTest : ChatListTestFixture() {
         }
 
     @Test
-    fun manualRetryInterruptsBothServerWaits() =
-        assertRetryTimes(listOf(0, 1_000, 10_000, 19_000)) { it.retryListReads() }
+    fun retryingChatsRespectsTheUnreadServerWait() =
+        assertRetryTimes(listOf(0, 1_000, 10_000, 19_000), listOf(0, 9_000, 18_000)) {
+            it.retryFirstLoad(ChatListResource.Chats)
+        }
+
+    @Test
+    fun retryingUnreadRespectsTheChatServerWait() =
+        assertRetryTimes(listOf(0, 9_000, 18_000), listOf(0, 1_000, 10_000, 19_000)) {
+            it.retryFirstLoad(ChatListResource.Unread)
+        }
 
     @Test
     fun manualRetryDoesNotInheritFailuresFromInFlightReads() =
@@ -102,7 +111,10 @@ internal class ChatListModelTest : ChatListTestFixture() {
                 EmptyIndicators
             }
             refreshAll(model)
-            runStep { model.retryListReads() }
+            runStep {
+                model.retryFirstLoad(ChatListResource.Chats)
+                model.retryFirstLoad(ChatListResource.Unread)
+            }
             service.listRead = { page(chatEventWire(AltEventId, 18, CHAT_IN_PROJECT)) }
             service.statusRead = { EmptyIndicators }
             reject(previous, httpError(429, retryAfter = 9))
@@ -339,15 +351,18 @@ internal class ChatListModelTest : ChatListTestFixture() {
             }
             model.selectFilter(Filter.Unread)
             refreshAll(model)
-            runStep { model.retryListReads() }
+            runStep {
+                model.retryFirstLoad(ChatListResource.Chats)
+                model.retryFirstLoad(ChatListResource.Unread)
+            }
             reject(previousList, httpError(400))
             reject(previousStatus, httpError(400))
             assertEquals(2, listCalls)
             assertEquals(2, statusCalls)
             assertTrue(model.state.listRetryProgressVisible)
             assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
-            assertFalse(model.state.indicatorsNonRetryableFailure)
+            assertNull(model.state.markAllReadFeedback)
+            assertEquals(Phase.Loading, model.state.indicatorsPhase)
             advanceAndRun(3_000)
             assertEquals(Phase.Ready, model.state.listPhase)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
@@ -451,11 +466,11 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             advanceAndRun(6_000)
 
             val state = model.state
-            assertTrue(state.hasUsableList)
+            assertNull(state.missingFirstLoadResource())
             assertTrue(state.threads.isEmpty())
             assertTrue(state.listRetryProgressVisible)
             assertEquals(Phase.Loading, state.indicatorsPhase)
-            assertNull(state.indicatorsRefreshFailureOrder)
+            assertNull(state.markAllReadFeedback)
             assertEquals(Phase.Failed, state.projectsPhase)
             assertNotNull(state.projectsSource)
             assertTrue(state.projects.isEmpty())
@@ -685,6 +700,8 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
         }
     }
 
+    private fun ChatListModel.unreadRetry() = state.markAllReadFeedback as MarkAllRead.Retry
+
     private fun markAllReadTest(exercise: suspend TestScope.(Service, ChatListModel) -> Unit) =
         refreshedModelTest(
             setup = {
@@ -743,8 +760,7 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             advanceAndRun(5_000)
             assertEquals(listOf(0L, 100L), starts)
             assertEquals(Phase.Failed, model.state.indicatorsPhase)
-            assertTrue(model.state.indicatorsNonRetryableFailure)
-            assertNotNull(model.state.indicatorsRefreshFailureOrder)
+            assertTrue(model.state.markAllReadFeedback is MarkAllRead.Retry)
         }
 
     @Test
@@ -758,20 +774,20 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             }
             runStep { model.markAllRead() }
             advanceAndRun(8_999)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
             advanceAndRun(1)
             assertEquals(listOf(0L, 9_000L), starts)
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val failure = model.unreadRetry()
             runStep {
                 model.retryUnreadConfirmation(failure)
-                model.dismissListRefreshFailure(failure)
+                model.dismissMarkAllReadFeedback(failure)
             }
-            val next = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val next = model.unreadRetry()
             assertNotEquals(failure, next)
-            model.dismissListRefreshFailure(next)
+            model.dismissMarkAllReadFeedback(next)
             refreshIndicators(model)
             assertEquals(listOf(0L, 9_000L, 9_000L, 9_000L), starts)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -797,12 +813,12 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             }
             refreshList(model)
             runStep { model.markAllRead() }
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val failure = model.unreadRetry()
             advanceAndRun(1_000)
             runStep { model.retryUnreadConfirmation(failure) }
 
             assertFalse(model.isUnread())
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
             assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
             advanceAndRun(59_000)
             assertEquals(listOf(0L, 60_000L), listStarts)
@@ -813,11 +829,91 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
         }
 
     @Test
+    fun projectsAndUnreadRecoverIndependentlyWhileChatsAreRateLimited() =
+        markAllReadTest { service, model ->
+            val listStarts = mutableListOf<Long>()
+            var projects = 0
+            var indicators = 0
+            var writes = 0
+            service.listRead = {
+                listStarts.add(currentTime)
+                if (listStarts.size == 1) throw httpError(429, retryAfter = 60)
+                EmptyChatEvents
+            }
+            service.projectEventsRead = {
+                if (++projects == 1) throw httpError(404)
+                EmptyProjectEvents
+            }
+            service.markAllReadWrite = { writes++ }
+            service.statusRead = {
+                if (++indicators == 1) throw httpError(400)
+                EmptyIndicators
+            }
+
+            refreshList(model)
+            runStep { model.markAllRead() }
+            val offer = model.unreadRetry()
+            refreshMetadata(model)
+            val projectError = checkNotNull(model.state.projectList.refreshFailureOrder)
+            assertTrue(offer.order < projectError)
+
+            advanceAndRun(1_000)
+            runStep { model.retryFirstLoad(ChatListResource.Projects) }
+            assertEquals(Phase.Ready, model.state.projectsPhase)
+            assertNull(model.state.projectList.refreshFailureOrder)
+            assertEquals(1, indicators)
+            assertEquals(offer, model.state.markAllReadFeedback)
+
+            model.selectFilter(Filter.Archived)
+            assertEquals(offer, model.state.markAllReadFeedback)
+            runStep { model.retryUnreadConfirmation(offer) }
+            model.selectFilter(Filter.Unread)
+            assertFalse(model.isUnread())
+            assertNull(model.state.markAllReadFeedback)
+            refreshList(model)
+            advanceAndRun(58_999)
+            assertEquals(listOf(0L), listStarts)
+            advanceAndRun(1)
+            assertEquals(listOf(0L, 60_000L), listStarts)
+            assertEquals(Phase.Ready, model.state.listPhase)
+            assertEquals(2, projects)
+            assertEquals(2, indicators)
+            assertEquals(1, writes)
+        }
+
+    @Test
+    fun earlierReadCannotConfirmANewerMarkAllRead() = markAllReadTest { service, model ->
+        val first = deferred<Indicators>()
+        service.statusRead = { first.await() }
+        runStep { model.markAllRead() }
+        service.statusRead = { throw httpError(400) }
+        runStep { model.markAllRead() }
+        complete(first, unreadOnly())
+        assertTrue(model.isUnread())
+        assertTrue(model.state.markAllReadFeedback is MarkAllRead.Retry)
+    }
+
+    @Test
+    fun writeFailureDoesNotFollowALaterListVisit() = markAllReadTest { service, model ->
+        val write = gate()
+        service.markAllReadWrite = { write.await() }
+        runStep { model.markAllRead() }
+        model.listPaneVisibilityChanged(false)
+        model.listPaneVisibilityChanged(true)
+        assertFalse(model.state.canMarkAllRead())
+        service.statusRead = { EmptyIndicators }
+        reject(write, lostResponse("response lost"))
+        assertFalse(model.state.markingAllRead)
+        assertFalse(model.isUnread())
+        assertNull(model.state.markAllReadFeedback)
+    }
+
+    @Test
     fun successfulInFlightConfirmationSatisfiesTheQueuedUnreadRetry() =
         markAllReadTest { service, model ->
             service.statusRead = { throw httpError(400) }
             runStep { model.markAllRead() }
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val failure = model.unreadRetry()
             val older = deferred<Indicators>()
             var reads = 0
             service.statusRead = {
@@ -827,12 +923,12 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             refreshIndicators(model)
             runStep {
                 model.retryUnreadConfirmation(failure)
-                model.dismissListRefreshFailure(failure)
+                model.dismissMarkAllReadFeedback(failure)
             }
             complete(older, EmptyIndicators)
             assertFalse(model.isUnread())
             assertEquals(1, reads)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -840,18 +936,18 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
         markAllReadTest { service, model ->
             service.statusRead = { throw httpError(400) }
             runStep { model.markAllRead() }
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val failure = model.unreadRetry()
             val older = deferred<Indicators>()
             service.statusRead = { older.await() }
             refreshIndicators(model)
             service.statusRead = { throw httpError(503) }
             runStep {
                 model.retryUnreadConfirmation(failure)
-                model.dismissListRefreshFailure(failure)
+                model.dismissMarkAllReadFeedback(failure)
             }
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
             reject(older, httpError(429, retryAfter = 9))
-            val next = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val next = model.unreadRetry()
             assertNotEquals(failure, next)
 
             service.statusRead = { EmptyIndicators }
@@ -859,37 +955,33 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             assertTrue(model.isUnread())
             advanceAndRun(1)
             assertFalse(model.isUnread())
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
-    fun listRetryTakingOverUnreadRetryStillReportsTheFirstFailure() =
-        markAllReadTest { service, model ->
-            service.statusRead = { throw httpError(400) }
-            runStep { model.markAllRead() }
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
-            val superseded = deferred<Indicators>()
-            service.statusRead = { superseded.await() }
-            runStep {
-                model.retryUnreadConfirmation(failure)
-                model.dismissListRefreshFailure(failure)
-            }
-
-            val replacement = deferred<Indicators>()
-            service.statusRead = { replacement.await() }
-            runStep { model.retryListReads() }
-            reject(superseded, httpError(400))
-            assertNull(model.state.indicatorsRefreshFailureOrder)
-            reject(replacement, httpError(503))
-            assertNotEquals(failure, checkNotNull(model.state.indicatorsRefreshFailureOrder))
+    fun listRetryDoesNotSupersedeAnInFlightUnreadRetry() = markAllReadTest { service, model ->
+        service.statusRead = { throw httpError(400) }
+        runStep { model.markAllRead() }
+        val failure = model.unreadRetry()
+        val check = deferred<Indicators>()
+        var reads = 0
+        service.statusRead = {
+            reads++
+            check.await()
         }
+        runStep { model.retryUnreadConfirmation(failure) }
+        runStep { model.retryFirstLoad(ChatListResource.Chats) }
+        reject(check, httpError(503))
+        assertEquals(1, reads)
+        assertNotEquals(failure, model.unreadRetry())
+    }
 
     @Test
     fun unreadRetryReturning400PreservesTheServerWaitForRealtimeRefresh() =
         markAllReadTest { service, model ->
             service.statusRead = { throw httpError(400) }
             runStep { model.markAllRead() }
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val failure = model.unreadRetry()
 
             val starts = mutableListOf<Long>()
             service.statusRead = {
@@ -904,15 +996,15 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             advanceAndRun(1_000)
             runStep {
                 model.retryUnreadConfirmation(failure)
-                model.dismissListRefreshFailure(failure)
+                model.dismissMarkAllReadFeedback(failure)
             }
-            assertNotEquals(failure, checkNotNull(model.state.indicatorsRefreshFailureOrder))
+            assertNotEquals(failure, model.unreadRetry())
 
             runStep { model.requestIndicators(immediate = true, verifyReadCursors = true) }
             advanceAndRun(8_000)
             assertEquals(listOf(0L, 1_000L, 9_000L), starts)
             assertFalse(model.isUnread())
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -921,14 +1013,14 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             service.statusRead = { throw httpError(503) }
             runStep { model.markAllRead() }
             advanceAndRun(3_000)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
             advanceAndRun(3_000)
             assertTrue(model.isUnread())
-            model.dismissListRefreshFailure(checkNotNull(model.state.indicatorsRefreshFailureOrder))
+            model.dismissMarkAllReadFeedback(model.unreadRetry())
             service.statusRead = { throw httpError(400) }
             advanceAndRun(6_000)
             assertEquals(Phase.Failed, model.state.indicatorsPhase)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -944,14 +1036,14 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             }
             refreshIndicators(model)
             advanceAndRun(6_000)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
 
             runStep { model.markAllRead() }
-            model.dismissListRefreshFailure(checkNotNull(model.state.indicatorsRefreshFailureOrder))
+            model.dismissMarkAllReadFeedback(model.unreadRetry())
             advanceAndRun(12_000)
             assertEquals(listOf(0L, 3_000L, 6_000L, 6_000L, 18_000L), starts)
             assertEquals(1, writes)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -964,7 +1056,7 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
         service.statusRead = { throw httpError(400) }
         refreshIndicators(model)
         assertEquals(Phase.Failed, model.state.indicatorsPhase)
-        assertNull(model.state.indicatorsRefreshFailureOrder)
+        assertNull(model.state.markAllReadFeedback)
     }
 
     @Test
@@ -977,11 +1069,11 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             reject(readback, httpError(400))
 
             assertTrue(model.isUnread())
-            val failure = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            val failure = model.unreadRetry()
             model.selectFilter(Filter.Inbox)
-            assertEquals(failure, model.state.indicatorsRefreshFailureOrder)
-            model.dismissListRefreshFailure(failure)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertEquals(failure, model.state.markAllReadFeedback)
+            model.dismissMarkAllReadFeedback(failure)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -994,7 +1086,7 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             service.statusRead = { throw httpError(400) }
             advanceAndRun(3_000)
             assertEquals(Phase.Failed, model.state.indicatorsPhase)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -1009,7 +1101,7 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             service.statusRead = { throw httpError(400) }
             complete(oldRead, unreadOnly())
             assertEquals(Phase.Failed, model.state.indicatorsPhase)
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -1018,14 +1110,15 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             service.markAllReadWrite = { throw lostResponse("response lost") }
             service.statusRead = { throw httpError(503) }
             runStep { model.markAllRead() }
-            model.dismissMarkAllReadFailure(model.state.markAllReadFailures.single())
+            val error = model.state.markAllReadFeedback
+            assertTrue(error is MarkAllRead.WriteFailed)
+            model.dismissMarkAllReadFeedback(checkNotNull(error))
 
             service.statusRead = { throw httpError(400) }
             advanceAndRun(3_000)
             assertEquals(Phase.Failed, model.state.indicatorsPhase)
             assertTrue(model.isUnread())
-            assertTrue(model.state.markAllReadFailures.isEmpty())
-            assertNull(model.state.indicatorsRefreshFailureOrder)
+            assertNull(model.state.markAllReadFeedback)
         }
 
     @Test
@@ -1044,7 +1137,7 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             runStep { model.markAllRead() }
             val failed = model.state
             assertFalse(failed.markingAllRead)
-            assertEquals(1, failed.markAllReadFailures.size)
+            assertTrue(failed.markAllReadFeedback is MarkAllRead.WriteFailed)
             assertTrue(failed.isUnread(CHAT_PERSONAL))
             complete(readback, EmptyIndicators, settle = true)
             assertEquals(1, submissions)
@@ -2484,7 +2577,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
                 }
             }
             model.refreshIndicators()
-            model.retryListReads()
+            model.retryFirstLoad(ChatListResource.Unread)
             runCurrent()
             assertEquals(2, statusCalls)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
@@ -2501,7 +2594,7 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
             model.requestIndicators(immediate = true, verifyReadCursors = true)
             advanceAndRun(2_000)
             assertEquals(2, service.reads.size)
-            runStep { model.retryListReads() }
+            runStep { model.retryFirstLoad(ChatListResource.Unread) }
             reject(service.reads[1], httpError(400))
             assertEquals(3, service.reads.size)
             complete(service.reads[2], EmptyIndicators)

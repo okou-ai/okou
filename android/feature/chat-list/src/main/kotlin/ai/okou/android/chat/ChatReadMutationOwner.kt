@@ -6,9 +6,24 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.writeDidNotExecute
+import ai.okou.android.nextPaneFeedbackOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+internal sealed interface MarkAllRead {
+    data object Writing : MarkAllRead
+
+    class Confirming(val retry: Retry? = null) : MarkAllRead
+
+    sealed class Feedback : MarkAllRead {
+        val order = nextPaneFeedbackOrder()
+    }
+
+    class WriteFailed : Feedback()
+
+    class Retry : Feedback()
+}
 
 /** Owns read transactions and their receipts. The list model schedules and publishes indicators. */
 internal class ChatReadMutationOwner(
@@ -20,6 +35,7 @@ internal class ChatReadMutationOwner(
     private val remoteAccessVerified: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val onNotificationsMayBeRead: ((Long) -> Unit)?,
+    private val visibleListVisit: () -> Any?,
     private val invalidateIndicators: () -> Unit,
     private val indicatorsReading: () -> Boolean,
     private val readIndicatorsAfterWrite: suspend ((String) -> Boolean) -> Unit,
@@ -43,49 +59,55 @@ internal class ChatReadMutationOwner(
             get() = receiptCoversIntent || confirmedByReadback
     }
 
-    fun markAllRead(restartIndicatorsAfterBulkRead: (succeeded: Boolean) -> Unit) {
+    fun markAllRead(reconcile: () -> Unit) {
         if (!current() || !remoteAccessVerified()) return
         val state = mutable.value
         if (!state.canMarkAllRead()) return
-        mutable.value = state.copy(markingAllRead = true)
+        val visit = visibleListVisit()
+        mutable.value = state.copy(markAllRead = MarkAllRead.Writing)
         scope.launch {
-            var succeeded = false
+            var result: MarkAllRead? = null
             try {
                 requireCurrent()
                 service.markAllRead()
                 requireCurrent()
                 onNotificationsMayBeRead?.invoke(0L)
-                succeeded = true
+                result = MarkAllRead.Confirming()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
                 if (error.isWorkspaceSessionFailure()) onFailure(error)
-                if (current()) {
-                    val latest = mutable.value
-                    mutable.value =
-                        latest.copy(
-                            markAllReadFailures =
-                                latest.markAllReadFailures + ChatMarkAllReadFailure(),
-                        )
-                }
+                result = MarkAllRead.WriteFailed()
             } finally {
                 if (current()) {
-                    // Reconcile even a lost response. A failed command already owns its notice.
-                    restartIndicatorsAfterBulkRead(succeeded)
-                    mutable.value = mutable.value.copy(markingAllRead = false)
+                    mutable.value =
+                        mutable.value.copy(
+                            markAllRead =
+                                result.takeIf { visit != null && visit === visibleListVisit() },
+                        )
+                    // A lost response still needs reconciliation. The write owns its error.
+                    reconcile()
                 }
             }
         }
     }
 
-    fun dismissMarkAllReadFailure(failure: ChatMarkAllReadFailure) {
+    val needsUnreadRetry: Boolean
+        get() = (mutable.value.markAllRead as? MarkAllRead.Confirming)?.retry != null
+
+    fun retryUnreadConfirmation(offer: MarkAllRead.Retry): Boolean {
         val state = mutable.value
-        if (current() && state.markAllReadFailures.any { it === failure })
-            mutable.value =
-                state.copy(
-                    markAllReadFailures = state.markAllReadFailures.filterNot { it === failure },
-                )
+        if (!current() || !remoteAccessVerified() || state.markAllRead !== offer) return false
+        mutable.value = state.copy(markAllRead = MarkAllRead.Confirming(offer))
+        return true
+    }
+
+    fun dismissMarkAllReadFeedback(feedback: MarkAllRead.Feedback) {
+        val state = mutable.value
+        if (current() && state.markAllRead === feedback) {
+            mutable.value = state.copy(markAllRead = null)
+        }
     }
 
     fun nextUndo(threadId: String, action: ChatRowAction, fromConversation: Boolean): ChatRowUndo =
@@ -461,10 +483,31 @@ internal class ChatReadMutationOwner(
         return if (chatTimestamp(unread) <= watermark) this - threadId else this
     }
 
-    fun beginIndicatorRead(): Map<String, ReadConfirmation> {
+    /** A read can settle only operations that preceded its dispatch. */
+    class IndicatorRead(
+        val rows: Map<String, ReadConfirmation>,
+        private val bulk: MarkAllRead?,
+    ) {
+        fun confirmed(state: ChatListUiState): ChatListUiState {
+            if (bulk !is MarkAllRead.Confirming && bulk !is MarkAllRead.Retry) return state
+            val active = state.markAllRead
+            // Success also satisfies a retry requested while this read was in flight.
+            return if (active === bulk || (active as? MarkAllRead.Confirming)?.retry === bulk)
+                state.copy(markAllRead = null)
+            else state
+        }
+
+        fun failed(state: ChatListUiState, failures: Int): ChatListUiState {
+            if (bulk !is MarkAllRead.Confirming || state.markAllRead !== bulk) return state
+            if (bulk.retry == null && state.indicatorsPhase != ChatReadPhase.Failed && failures < 3)
+                return state
+            return state.copy(markAllRead = MarkAllRead.Retry())
+        }
+    }
+
+    fun beginIndicatorRead(): IndicatorRead {
         indicatorReadReceipts.clear()
-        // Responses can only settle writes that finished before this request.
-        return readConfirmations.toMap()
+        return IndicatorRead(readConfirmations.toMap(), mutable.value.markAllRead)
     }
 
     fun finishIndicatorRead() {

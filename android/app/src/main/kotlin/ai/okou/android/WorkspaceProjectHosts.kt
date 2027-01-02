@@ -182,9 +182,9 @@ internal fun WorkspaceChatListPane(
             startupPending = chats == null && !startupFailed,
             ground = ground,
             startupFailed = chats == null && startupFailed,
-            retryLoad = {
-                if (startupFailed) retryStartup()
-                chats?.retryListReads()
+            retryLoad = { resource ->
+                if (chats != null) chats.retryFirstLoad(resource)
+                else if (startupFailed) retryStartup()
             },
             forYou = ForYouEntry(forYouUnreadCount ?: 0, wide && forYouVisible, onOpenForYou),
             barLeading = barLeading,

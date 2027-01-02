@@ -8,7 +8,6 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.PaneFeedbackRetry
 import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WorkspaceFeedbackHost
@@ -66,7 +65,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -111,12 +109,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 val ConversationContentMaxWidth = 760.dp
 private const val TimelineEnd = "conversation_end"
@@ -438,103 +434,24 @@ fun ConversationRoute(
                         completion = completion,
                         summarizeRun = summarizeRun,
                     )
-            val searchMessage =
-                remember(transcript, searchMessageAnchor) {
-                    searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
-                }
             val linkTarget = linkPosition?.destination
-            val requestedSearchTarget =
-                if (searchMessage != null && searchMessageAnchor != null) {
-                    key(searchMessageAnchor, searchMessage, inlineImages) {
-                        val target by
-                            produceState<ConversationFindTarget?>(null) {
-                                value =
-                                    withContext(Dispatchers.Default) {
-                                        searchMessage.workspaceSearchTarget(
-                                            searchMessageAnchor.range,
-                                            inlineImages,
-                                        )
-                                    }
-                            }
-                        target
-                    }
-                } else null
-            var revealedSearchTarget by
-                remember(model, threadId) { mutableStateOf<ConversationFindTarget?>(null) }
-            val searchTarget =
-                if (searchMessageAnchor == null) revealedSearchTarget else requestedSearchTarget
-            val readingTarget = findTarget ?: linkTarget ?: searchTarget
-            // Keep cached history usable while a failed lookup awaits a retry.
-            val waitingForSearch =
-                searchMessageAnchor != null &&
-                    searchTarget == null &&
-                    !missing &&
-                    state.phase != HistoryPhase.Failed
-            LaunchedWhenInteractive(model, thread?.id, searchMessageAnchor) {
-                val anchor = searchMessageAnchor ?: return@LaunchedWhenInteractive
-                if (thread != null && model.searchMessageIsMissing(threadId, anchor.sequence)) {
-                    revealedSearchTarget = null
-                    onSearchMessageResolved(anchor, false)
-                }
-            }
-            val searchPositioned = requestedSearchTarget?.positioned == true
-            LaunchedWhenInteractive(searchMessageAnchor, requestedSearchTarget, searchPositioned) {
-                if (
-                    searchMessageAnchor != null && requestedSearchTarget != null && searchPositioned
-                ) {
-                    revealedSearchTarget = requestedSearchTarget
-                    onSearchMessageResolved(searchMessageAnchor, true)
-                }
-            }
-            val targetMessageId =
-                remember(readingTarget, structuralContent) {
-                    when {
-                        readingTarget == null -> null
-                        !readingTarget.isRun -> readingTarget.id
-                        else ->
-                            structuralContent
-                                .firstOrNull { it.message.runId == readingTarget.id }
-                                ?.firstMessageId
-                    }
-                }
-            val missingNotificationRun =
-                onNotificationRunUnavailable != null &&
-                    linkTarget != null &&
-                    readingTarget === linkTarget &&
-                    targetMessageId == null &&
-                    !linkTarget.positioned
-            // A visible timeline can still lack the content the user opened.
-            val loadFailure =
-                when {
-                    thread == null || !hasContent -> null
-                    transcript == null || missingNotificationRun -> R.string.history_failed
-                    searchMessageAnchor != null && searchMessage == null ->
-                        R.string.conversation_find_unavailable
-                    else -> null
-                }
-            if (
-                loadFailure != null &&
-                    feedback != null &&
-                    (state.phase == HistoryPhase.Failed || state.consecutiveReadFailures >= 3)
-            ) {
-                var notice by
-                    remember(model, threadId, searchMessageAnchor, linkTarget) {
-                        mutableStateOf<Any?>(Any())
-                    }
-                notice?.let { shown ->
-                    PaneFeedbackRetry(
-                        feedback,
-                        shown,
-                        stringResource(loadFailure),
-                        retry = {
-                            // The next read can fail before Compose draws a loading frame.
-                            notice = Any()
-                            onRetryLoad()
-                        },
-                        onDismissed = { if (notice === shown) notice = null },
-                    )
-                }
-            }
+            val opening =
+                rememberConversationOpening(
+                    model,
+                    thread,
+                    state,
+                    inlineImages,
+                    structuralContent,
+                    findTarget,
+                    linkTarget,
+                    searchMessageAnchor,
+                    onSearchMessageResolved,
+                    onNotificationRunUnavailable,
+                    feedback.takeIf { hasContent },
+                    onRetryLoad,
+                )
+            val readingTarget = findTarget ?: opening.position
+            val targetMessageId = opening.messageId
             key(model, threadId) {
                 val position = rememberLazyListState()
                 val sendMotion = LocalSendMotion.current.takeIf { interactive }
@@ -615,12 +532,8 @@ fun ConversationRoute(
                             ReadingPosition(model.restoreReadingAnchor(threadId))
                     }
                 }
-                // Restoring cached rows does not finish a notification jump. Position again
-                // when the requested run arrives.
-                var positioned by
-                    remember(linkPosition, searchTarget, missingNotificationRun) {
-                        mutableStateOf(false)
-                    }
+                // Restoring cached rows and jumping to a newly available target are separate moves.
+                var positioned by remember(linkPosition, opening.position) { mutableStateOf(false) }
                 var transcriptShown by remember { mutableStateOf(false) }
                 var findViewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 val previewId = content.lastOrNull()?.preview?.eventId
@@ -689,7 +602,7 @@ fun ConversationRoute(
                     restored != null &&
                         !positioned &&
                         !waitingForAnchor &&
-                        !waitingForSearch &&
+                        !opening.waitingForTarget &&
                         (hasContent || missing)
                 val showTimeline =
                     !hasContent ||
@@ -846,7 +759,7 @@ fun ConversationRoute(
                 }
                 if (canPosition) {
                     if (jumpIndex >= 0) {
-                        LaunchedEffect(linkPosition, searchTarget, pendingFind, jumpIndex) {
+                        LaunchedEffect(linkPosition, opening.position, pendingFind, jumpIndex) {
                             // A gesture can cancel the scroll without cancelling this entry.
                             coroutineScope {
                                 launch { position.scrollToItem(jumpIndex + 1) }.join()
@@ -869,13 +782,7 @@ fun ConversationRoute(
                         }
                     }
                 }
-                if (
-                    interactive &&
-                        positioned &&
-                        pendingFind != null &&
-                        jumpIndex < 0 &&
-                        !missingNotificationRun
-                ) {
+                if (interactive && positioned && pendingFind != null && jumpIndex < 0) {
                     LaunchedEffect(pendingFind) { pendingFind.finishPositioning() }
                 }
                 if (onLinkUnavailable != null) {
@@ -892,37 +799,6 @@ fun ConversationRoute(
                                 state.source == ChatListSource.Network
                     LaunchedWhenInteractive(linkUnavailable, confirmedUnavailable, linkPosition) {
                         if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
-                    }
-                }
-                if (onNotificationRunUnavailable != null && linkTarget != null) {
-                    // Share selection and deferred layout can omit rows from the conversation
-                    // history.
-                    val latestTimelineHistory = rememberUpdatedState(state)
-                    val latestMissing = rememberUpdatedState(missing)
-                    val latestReadingTarget = rememberUpdatedState(readingTarget)
-                    val latestTargetMessageId = rememberUpdatedState(targetMessageId)
-                    val latestOnNotificationRunUnavailable =
-                        rememberUpdatedState(onNotificationRunUnavailable)
-                    LaunchedWhileInteractive(model, thread?.id, linkTarget) {
-                        if (thread == null) return@LaunchedWhileInteractive
-                        val confirmed =
-                            model.awaitConfirmedHistory(threadId) ?: return@LaunchedWhileInteractive
-                        val hasRun = snapshotFlow {
-                            val history = latestTimelineHistory.value
-                            when {
-                                latestMissing.value -> true
-                                latestReadingTarget.value !== linkTarget -> null
-                                history.generation == confirmed.generation &&
-                                    (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
-                                    history.phase == HistoryPhase.Ready &&
-                                    history.source == ChatListSource.Network ->
-                                    latestTargetMessageId.value != null
-                                else -> null
-                            }
-                        }
-                            .filterNotNull()
-                            .first()
-                        if (!hasRun) latestOnNotificationRunUnavailable.value()
                     }
                 }
                 val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
@@ -966,7 +842,7 @@ fun ConversationRoute(
                 LaunchedWhileInteractive(readingTarget, pendingFind) {
                     if (pendingFind == null) readingTarget?.expireHighlight()
                 }
-                val readingReady = positioned && !awaitingFindPosition && !waitingForSearch
+                val readingReady = positioned && !awaitingFindPosition && !opening.waitingForTarget
                 val sendArrives = shareVisit == null && sendMotion?.carries(previewId) == true
                 if (sendMotion != null) SideEffect { sendMotion.shownMessageId = previewId }
                 if (sendArrives && previewId != null) {

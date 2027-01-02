@@ -247,8 +247,73 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         text(str(UiR.string.recovery_retry)).performClick()
         waitIdle { target.positioned }
         text("Notified reply").assertIsDisplayed()
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            model.refresh()
+        }
+        waitIdle { model.uiState.value.phase == HistoryPhase.Failed }
+        text("Notified reply").assertIsDisplayed()
         text(str(R.string.history_failed)).assertDoesNotExist()
         assertFalse(unavailable)
+    }
+
+    @Test
+    fun missingSearchAndNotificationTargetsResolveOnlyAfterHistoryCatchesUp() {
+        val earlier = testHistoryEvent(eventId(1), 1, payload = """{"content":"Earlier reply"}""")
+        val service = TestHistoryService(rowsRead = singlePageRowsRead { earlier })
+        val (model, _) = createIsolatedModel(service, dispatcher = Dispatchers.Main.immediate)
+        val feedback = SnackbarHostState()
+        var search by mutableStateOf<SearchMessageAnchor?>(null)
+        var notification by mutableStateOf<ConversationLinkPosition?>(null)
+        val results = mutableListOf<String>()
+        compose.setOkouContent {
+            ConversationRoute(
+                model,
+                CHAT_PERSONAL,
+                EmptyConversationThreadState,
+                feedback = feedback,
+                searchMessageAnchor = search,
+                onSearchMessageResolved = { _, found ->
+                    results.add(if (found) "found" else "missing message")
+                    search = null
+                },
+                linkPosition = notification,
+                onNotificationRunUnavailable = {
+                    results.add("missing run")
+                    notification = null
+                },
+            )
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        awaitLabel("Earlier reply").assertIsDisplayed()
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            search = SearchMessageAnchor(2, null)
+        }
+        val retry = str(UiR.string.recovery_retry)
+        awaitLabel(retry).assertIsDisplayed()
+        assertTrue(results.isEmpty())
+        onIdle { service.rowsRead = { _, cursor -> emptyHistoryPage(cursor) } }
+        text(retry).performClick()
+        waitIdle { results.isNotEmpty() }
+        assertEquals(listOf("missing message"), results)
+
+        onIdle {
+            service.rowsRead = { _, _ -> throw httpError(400) }
+            model.open(testConfirmedChat(), refreshIfSame = true)
+            notification =
+                ConversationLinkPosition(
+                    destination = ConversationFindTarget(eventId(51), null, isRun = true),
+                )
+        }
+        awaitLabel(retry).assertIsDisplayed()
+        assertEquals(listOf("missing message"), results)
+        onIdle { service.rowsRead = { _, cursor -> emptyHistoryPage(cursor) } }
+        text(retry).performClick()
+        waitIdle { results.size == 2 }
+        text("Earlier reply").assertIsDisplayed()
+        text(retry).assertDoesNotExist()
+        assertEquals(listOf("missing message", "missing run"), results)
     }
 
     @Test
