@@ -379,15 +379,18 @@ internal class OwnedArtifactDirectory(
     }
 
     // A retained catalog or preview can keep paging after a loaded item is removed.
-    // Resume at the first unseen ID, or its old slot if that item itself was removed.
+    // Count from the end so removals above the boundary don't shift it. If the first
+    // unseen row is also gone, resume with the rows that followed it.
     private fun List<Entry>.startIndex(cursor: String?): Int {
         if (cursor == null) return 0
         val parts = cursor.split(':', limit = 3)
         if (parts.size != 3 || parts[0] != "owned") throw ApiFailure.IncompatibleResponse()
-        val index =
-            parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: throw ApiFailure.IncompatibleResponse()
+        val remaining =
+            parts[1].toIntOrNull()?.takeIf { it > 0 } ?: throw ApiFailure.IncompatibleResponse()
+        val index = size - remaining
         if (getOrNull(index)?.item?.id == parts[2]) return index
-        return indexOfFirst { it.item.id == parts[2] }.takeIf { it >= 0 } ?: index
+        return indexOfFirst { it.item.id == parts[2] }.takeIf { it >= 0 }
+            ?: (index + 1).coerceAtLeast(0)
     }
 
     fun page(query: ArtifactQuery, cursor: String?, limit: Int): ArtifactPage {
@@ -413,7 +416,8 @@ internal class OwnedArtifactDirectory(
                     !item.title.contains(query.keyword, ignoreCase = true)
             )
                 continue
-            if (matches.size == limit) return ArtifactPage(matches, "owned:$index:${item.id}")
+            if (matches.size == limit)
+                return ArtifactPage(matches, "owned:${source.size - index}:${item.id}")
             matches.add(item)
         }
         return ArtifactPage(matches, null)

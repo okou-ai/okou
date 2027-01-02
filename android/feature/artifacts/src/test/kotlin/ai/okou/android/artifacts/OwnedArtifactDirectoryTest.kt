@@ -248,6 +248,17 @@ class OwnedArtifactDirectoryTest {
     }
 
     @Test
+    fun removingBothSidesOfAPageBoundaryKeepsTheRemainingItemReachable() {
+        val query = ArtifactQuery()
+        val head = OwnedArtifactDirectory(first).page(query, null, 1)
+        assertEquals("c", head.items.single().id)
+        for (changed in listOf(first.delete("b"), first.delete("c").delete("b"))) {
+            val next = OwnedArtifactDirectory(changed).page(query, head.nextCursor, 1)
+            assertEquals(listOf("a"), next.items.map { it.id })
+        }
+    }
+
+    @Test
     fun removingALoadedItemDoesNotSkipTheNextRowInAnOpenListOrPreview() {
         val query = ArtifactQuery(ArtifactFilter.Favorites, "photo")
         val saved =
