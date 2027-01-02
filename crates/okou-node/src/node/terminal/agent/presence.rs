@@ -24,6 +24,9 @@ pub(crate) fn observe(
             dir,
             shell: node.shell_env().await,
         };
+        if let Err(error) = tools.ensure_current_core().await {
+            tracing::warn!(%error, "Could not verify or restart herdr-core daemon");
+        }
         observe_tools(&node.agent_events, &tools, publish).await;
     }))
 }

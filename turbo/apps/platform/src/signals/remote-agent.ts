@@ -117,10 +117,7 @@ function hasSessionName(sessions: AgentCatalog["sessions"], name: string) {
   });
 }
 
-function createLaunchRecovery(
-  catalog: ReturnType<typeof createAgentCatalog>,
-  phase$: Computed<AgentPhase>,
-) {
+function createLaunchRecovery(catalog: ReturnType<typeof createAgentCatalog>) {
   const pendingStart$ = state<PendingStart | null>(null);
   const failedLaunch$ = state<FailedAgentLaunch | null>(null);
   return {
@@ -158,19 +155,6 @@ function createLaunchRecovery(
             ? "alreadyExists"
             : undefined);
         set(failedLaunch$, { ...pendingStart, reason: resolvedReason });
-      },
-    ),
-    reconcileCatalog$: command(
-      ({ get, set }, sessions: AgentCatalog["sessions"]) => {
-        const failed = get(failedLaunch$);
-        if (
-          get(phase$) === "unavailable" &&
-          failed &&
-          !failed.reason &&
-          hasSessionName(sessions, failed.name)
-        ) {
-          set(failedLaunch$, { ...failed, reason: "alreadyExists" });
-        }
       },
     ),
   };
@@ -293,7 +277,7 @@ export function createAgentPanel(
   const input = createTerminalIO<AgentAction>();
   const catalog = createAgentCatalog(catalog$, phase$, input);
   const ending$ = state<string | null>(null);
-  const launch = createLaunchRecovery(catalog, phase$);
+  const launch = createLaunchRecovery(catalog);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
     set(ending$, null);
@@ -592,7 +576,6 @@ function createAgentFrameHandler({
             set(attachment$, null);
             return;
           }
-          set(launch.reconcileCatalog$, frame.sessions);
           return;
         }
         case "agentStatus": {
