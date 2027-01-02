@@ -6,15 +6,11 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.SyncFrontierCursors
-import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
-import ai.okou.android.api.generated.SyncFrontierResponse
-import ai.okou.android.api.generated.SyncFrontierStreamAction
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.artifacts.ArtifactSyncDecision
@@ -45,7 +41,6 @@ import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.connectors.ConnectorService
-import ai.okou.android.connectors.ConnectorSyncDecision
 import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
@@ -121,10 +116,8 @@ interface WorkspaceSession : Closeable {
     val thisPhone: ThisPhone?
         get() = null
 
-    val syncFrontierStore: SyncFrontierStore?
+    val syncFrontier: WorkspaceSyncFrontier?
         get() = null
-
-    suspend fun readSyncFrontier(cursors: SyncFrontierCursors): SyncFrontierResponse? = null
 
     suspend fun organization(): Organization
 
@@ -162,10 +155,7 @@ class CanonicalWorkspaceSession(
             isTestLab = isTestLab,
         )
     private val api = ApiClient(transport)
-    override val syncFrontierStore = SyncFrontierStore()
-
-    override suspend fun readSyncFrontier(cursors: SyncFrontierCursors): SyncFrontierResponse =
-        api.syncFrontier(cursors)
+    override val syncFrontier = WorkspaceSyncFrontier(identity, api::syncFrontier)
 
     override val settings =
         CanonicalWorkspaceSettingsService(
@@ -196,14 +186,7 @@ class CanonicalWorkspaceSession(
     }
 
     override val connectors =
-        ConnectorService(transport, api::reverify) {
-            syncFrontierStore.takeConnectors()?.let { (accounts, permissions) ->
-                ConnectorSyncDecision(
-                    accountsCurrent = accounts.action == SyncFrontierStreamAction.UPTODATE,
-                    permissionsCurrent = permissions.action == SyncFrontierStreamAction.UPTODATE,
-                )
-            }
-        }
+        ConnectorService(transport, api::reverify, syncFrontier::takeConnectors)
     override val workflowService = WorkflowService(transport)
     override val conversationActions =
         WorkspaceConversationActionService(
@@ -273,7 +256,12 @@ class CanonicalWorkspaceSession(
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val chatList: ChatListService =
-        CanonicalChatListService(api, transfers, syncFrontierStore)
+        CanonicalChatListService(
+            api,
+            transfers,
+            chatThreadsFrontier = syncFrontier::takeChatThreads,
+            projectsFrontier = syncFrontier::takeProjects,
+        )
     private val conversationService =
         CanonicalConversationService(api, transfers, chatList, responseFeedback)
     override val conversation: RunControlService = conversationService
@@ -295,16 +283,8 @@ class CanonicalWorkspaceSession(
 
     private val artifactWorkspaceResources =
         object : ArtifactWorkspaceResources {
-            override suspend fun takeSyncDecision(): ArtifactSyncDecision? {
-                val (artifacts, favorites) = syncFrontierStore.takeArtifacts() ?: return null
-                val snapshot = artifacts.takeIf { it.action == SyncFrontierStreamAction.SNAPSHOT }
-                return ArtifactSyncDecision(
-                    artifactsCurrent = artifacts.action == SyncFrontierStreamAction.UPTODATE,
-                    favoritesCurrent = favorites.action == SyncFrontierStreamAction.UPTODATE,
-                    snapshotUrl = snapshot?.url,
-                    snapshotHasTail = snapshot?.hasTail,
-                )
-            }
+            override suspend fun takeSyncDecision(): ArtifactSyncDecision? =
+                syncFrontier.takeArtifacts()
 
             override suspend fun relatedChats(
                 threadId: String,
@@ -376,6 +356,7 @@ class CanonicalWorkspaceSession(
     }
 
     override fun close() {
+        syncFrontier.close()
         hostVisibilityRegistration?.close()
         thisPhone.close()
         artifacts.closeDirectory()

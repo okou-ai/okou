@@ -3,23 +3,24 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.SyncFrontierStore
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SyncFrontierStream
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.decodeFromStream
 
 class CanonicalChatListService(
     private val api: ApiClient,
     private val transfers: SignedTransferClient,
-    private val frontier: SyncFrontierStore? = null,
+    private val chatThreadsFrontier: suspend () -> SyncFrontierStream? = { null },
+    private val projectsFrontier: suspend () -> SyncFrontierStream? = { null },
 ) : ChatListService {
-    override suspend fun takeChatThreadsFrontier() = frontier?.takeChatThreads()
+    override suspend fun takeChatThreadsFrontier() = chatThreadsFrontier()
 
-    override suspend fun takeProjectsFrontier() = frontier?.takeProjects()
+    override suspend fun takeProjectsFrontier() = projectsFrontier()
 
     override suspend fun chatSnapshot() = api.chatSnapshot()
 
