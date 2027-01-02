@@ -51,6 +51,40 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
+    fun latePrefixesWinBeforeSourceLimitsAndPathsStayInServerOrder() {
+        val chats = (1..7).map { chat.copy(titleSnapshot = "Chat plan $it") }
+        val first = chat.copy(titleSnapshot = "Plan ahead")
+        val computers = (1..4).map { MentionTarget.Computer("device-$it", "My plan $it") }
+        val artifacts = (1..4).map { MentionTarget.Artifact("file-$it", "Plan $it") }
+        val paths =
+            listOf("docs/plan", "plan").map {
+                MentionCandidate(
+                    MentionTarget.WorkspaceFile(CHAT_PROJECT, it, "file"),
+                    it.indexOf("plan"),
+                    null,
+                )
+            }
+        val source =
+            ComposerMentionSource(artifacts, chats + first)
+                .copy(
+                    computers = computers,
+                    sourceChats = mapOf("file-1" to "Research"),
+                    workspace = WorkspaceMentions(paths),
+                )
+        val matches = source.candidates("PLAN")
+        assertEquals(
+            listOf(first) +
+                artifacts.take(3) +
+                chats.take(2) +
+                computers.take(3) +
+                paths.map { it.target },
+            matches.map { it.target },
+        )
+        assertEquals("Research", matches[1].sourceChat)
+        assertEquals(5..8, matches[4].match)
+    }
+
+    @Test
     fun acceptedCommandsUseTheSameUnicodeWhitespaceAsTheEditor() {
         assertEquals(
             setOf("release-check", "review-changes"),

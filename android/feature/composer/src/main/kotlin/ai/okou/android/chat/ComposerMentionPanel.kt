@@ -91,12 +91,12 @@ internal fun ComposerMentionPickerContent(
         )
     val choices = currentComposerMentionSource(editor, destination, query, paths)
     val source = choices.source
-    val current = remember(source, query) { source.candidates(query) }
+    val current = choices.candidates
     val candidates =
         key(editor, destination, picker, query) {
-            retainSearchResultsWhileComposing(current, picker.hasPendingInput).filter {
-                it in current
-            }
+            val retained = retainSearchResultsWhileComposing(current, picker.hasPendingInput)
+            if (retained === current) current
+            else retained.mapNotNull { row -> current.firstOrNull { it == row } }
         }
     ComposerSuggestionPickerLayout(
         picker,
@@ -115,8 +115,8 @@ internal fun ComposerMentionPickerContent(
             focusableRows = true,
             select = { item ->
                 val queryReady =
-                    item !is ComposerMentionTarget.WorkspaceFile ||
-                        (!picker.hasPendingInput && picker.committedQuery.trim() == query)
+                    picker.committedQuery.trim() == query &&
+                        (item !is ComposerMentionTarget.WorkspaceFile || !picker.hasPendingInput)
                 if (queryReady && choices.accepts(item)) select(item)
             },
         )
