@@ -36,6 +36,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Volatile var entryDisplayVariant = 1
+@Volatile var entryHold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
 enum class HistoryPhase {
     Loading,
     Ready,
@@ -692,6 +695,11 @@ class ConversationHistoryModel(
         if (saved == null || saved === retained) return
         val currentThread = mutable.value.thread?.takeIf { it.id == threadId } ?: return
         val timeline = projectTimeline(currentThread, saved)
+        android.os.Trace.beginSection("entry:restore-ready")
+        android.os.Trace.endSection()
+        entryHold?.await()
+        android.os.Trace.beginSection("entry:publish")
+        android.os.Trace.endSection()
         requireCurrentRead(ticket, attempt)
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
         acceptTimeline(timeline)
