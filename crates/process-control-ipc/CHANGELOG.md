@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.5.199](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.198...process-control-ipc-v0.5.199) (2027-01-02)
+
 ## [0.5.198](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.197...process-control-ipc-v0.5.198) (2027-01-02)
 
 ## [0.5.197](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.196...process-control-ipc-v0.5.197) (2027-01-01)

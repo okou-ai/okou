@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.149.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.148.0...guest-agent-v0.149.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** run grok as the primary chat agent over acp ([#62253](https://github.com/okou-ai/okou/issues/62253)) ([3e9b50e](https://github.com/okou-ai/okou/commit/3e9b50ef103b2fe40b2ccee76a305d5b3642a5da))
+
 ## [0.148.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.147.3...guest-agent-v0.148.0) (2027-01-02)
 
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.252.1](https://github.com/okou-ai/okou/compare/android-v0.252.0...android-v0.252.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **android:** distinguish expired approvals from unavailable requests ([#62229](https://github.com/okou-ai/okou/issues/62229)) ([581330a](https://github.com/okou-ai/okou/commit/581330a3327f0b07fc4eb44e9a1922c64af4e192))
+* **android:** preserve credit and member read retries across foreground pauses ([#62233](https://github.com/okou-ai/okou/issues/62233)) ([67425ed](https://github.com/okou-ai/okou/commit/67425ed9698a553a93e0defe4f49139f1f4a5bc5))
+* **android:** preserve for you summary and deck retry budgets across pauses ([#62228](https://github.com/okou-ai/okou/issues/62228)) ([ca660a3](https://github.com/okou-ai/okou/commit/ca660a31d514d49368ec3be4125fde1818941807))
+
+
+### Performance Improvements
+
+* **android:** limit row layout for large markdown tables in chat ([#62264](https://github.com/okou-ai/okou/issues/62264)) ([e67e67c](https://github.com/okou-ai/okou/commit/e67e67cffc1cfb38a210b00adeb77775ec76dbe0))
+* **android:** move large workspace chat title searches off the main thread ([#62256](https://github.com/okou-ai/okou/issues/62256)) ([1bd90bb](https://github.com/okou-ai/okou/commit/1bd90bb61ae3fc36d90b093e3be49ce0fb3de112))
+* **android:** prepare camera captures off the main thread ([#62259](https://github.com/okou-ai/okou/issues/62259)) ([69a5e0e](https://github.com/okou-ai/okou/commit/69a5e0ebb1f6c4d505f009ced3b59fc2f4ed6807))
+* **android:** reduce ranking work for slash suggestions ([#62272](https://github.com/okou-ai/okou/issues/62272)) ([e47f165](https://github.com/okou-ai/okou/commit/e47f1654c05ea3bc229db5904297dd3ecbcb25d9))
+* **android:** render feature switches lazily in settings ([#62265](https://github.com/okou-ai/okou/issues/62265)) ([3141cd5](https://github.com/okou-ai/okou/commit/3141cd5d9fad5a95c1ee24d3602354bbbd24fcbb))
+* **android:** resolve chat day dividers only for composed rows ([#62255](https://github.com/okou-ai/okou/issues/62255)) ([8745518](https://github.com/okou-ai/okou/commit/8745518824c2de8b59e4926e13b1cd2248366f55))
+* **android:** reuse computer directory order across searches and filters ([#62266](https://github.com/okou-ai/okou/issues/62266)) ([dd58425](https://github.com/okou-ai/okou/commit/dd584257fe6f49cd5f08ee83b08be0a2013d9c67))
+* **android:** reuse connector sections and sort matched names once ([#62258](https://github.com/okou-ai/okou/issues/62258)) ([c716a50](https://github.com/okou-ai/okou/commit/c716a508726adb7496db51e91a8528d84e90d50f))
+* **android:** reuse local day lookups across artifact catalog updates ([#62263](https://github.com/okou-ai/okou/issues/62263)) ([be6a9b8](https://github.com/okou-ai/okou/commit/be6a9b89213cb1b37f96468b1837f0b40349e504))
+* **android:** reuse prepared chat turns for live output and local sends ([#62257](https://github.com/okou-ai/okou/issues/62257)) ([39e43d5](https://github.com/okou-ai/okou/commit/39e43d5d41604b9b0fa51159e17a69bffcf99cff))
+
 ## [0.252.0](https://github.com/okou-ai/okou/compare/android-v0.251.0...android-v0.252.0) (2027-01-02)
 
 

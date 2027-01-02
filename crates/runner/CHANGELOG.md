@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.290.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.289.0...runner-rs-v0.290.0) (2027-01-02)
+
+
+### Features
+
+* **runner:** run grok as the primary chat agent over acp ([#62253](https://github.com/okou-ai/okou/issues/62253)) ([3e9b50e](https://github.com/okou-ai/okou/commit/3e9b50ef103b2fe40b2ccee76a305d5b3642a5da))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.289.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.66...runner-rs-v0.289.0) (2027-01-02)
 
 
