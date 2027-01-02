@@ -1259,7 +1259,9 @@ class ApprovalModelTest {
             assertEquals(3, server.requestCount)
         }
     }
+}
 
+class ApprovalVerificationTest {
     @Test
     fun cancelledVerificationRestoresBothCopiesAndAllowsDenialWithoutAnotherCheck() = runTest {
         withMockApiTransport { server, transport ->
