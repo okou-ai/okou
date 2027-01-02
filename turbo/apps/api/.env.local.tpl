@@ -191,6 +191,10 @@ FIGMA_OAUTH_CLIENT_SECRET=op://Development/figma/FIGMA_OAUTH_CLIENT_SECRET
 X_OAUTH_CLIENT_ID=op://Development/x/X_OAUTH_CLIENT_ID
 X_OAUTH_CLIENT_SECRET=op://Development/x/X_OAUTH_CLIENT_SECRET
 
+# Optional: X Ads MCP OAuth Connector
+X_ADS_OAUTH_CLIENT_ID=op://Development/x-ads-mcp/X_ADS_OAUTH_CLIENT_ID
+X_ADS_OAUTH_CLIENT_SECRET=op://Development/x-ads-mcp/X_ADS_OAUTH_CLIENT_SECRET
+
 # Optional: Vercel OAuth Connector
 VERCEL_OAUTH_CLIENT_ID=op://Development/vercel/VERCEL_OAUTH_CLIENT_ID
 VERCEL_OAUTH_CLIENT_SECRET=op://Development/vercel/VERCEL_OAUTH_CLIENT_SECRET
