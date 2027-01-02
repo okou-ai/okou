@@ -1,4 +1,5 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
+import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -17,6 +18,13 @@ export const openBrowserStream$ = command(
     if (control.kind === "error") {
       if (control.error instanceof ControlRefused) {
         return control.error.response;
+      }
+      if (
+        purpose === "agentList" &&
+        control.error instanceof LocalBridgeResponseError &&
+        control.error.code === "dial_timeout"
+      ) {
+        return { status: "disconnected" as const, body: control };
       }
       throw control.error;
     }

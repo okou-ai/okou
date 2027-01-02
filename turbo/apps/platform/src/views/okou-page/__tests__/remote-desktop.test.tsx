@@ -395,6 +395,7 @@ function arrangeDesktop(
       expect(query.service).toBe("control");
       return respond(200, {
         service: "control",
+        bridgeNonce: body.bridge?.nonce,
         ticket: ++requests === 1 ? "first" : "renewed",
         ticketExp: Math.floor(now() / 1000) + 300,
         target: {
@@ -2873,7 +2874,7 @@ test("Escape leaves full screen while focus stays on the panel's corner button",
   await leaveWithEscape();
 });
 
-async function openAgentSidebar() {
+async function openAgentSidebar(host?: string) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
@@ -2881,6 +2882,7 @@ async function openAgentSidebar() {
   await setupPage({
     context,
     path: "/",
+    host,
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
   click(await findFastControl("button", "Device"));
@@ -3096,6 +3098,37 @@ test("the Agent menu respects the native Mac's local viewer permissions", async 
   const menu = await screen.findByRole("menu");
   await findFastControl("menuitem", "Terminal", menu);
   expect(queryFastControl("menuitem", "Desktop", menu)).toBeNull();
+});
+
+test("the Agent list treats a bridge dial timeout as disconnected and reports a rejected ticket on retry", async () => {
+  const { id, setActive } = agentComputers([]);
+  const { reports } = context.mocks.sentry();
+  initSentry();
+  let reason = "dial_timeout";
+  const bridge = context.mocks.browser.webSocket((data, url) => {
+    const request: unknown = JSON.parse(data);
+    if (request && typeof request === "object" && "challenge" in request) {
+      return JSON.stringify({
+        hostId: id,
+        nonce: crypto.randomUUID(),
+        signature: "a".repeat(86),
+      });
+    }
+    bridge.disconnect(url, { code: 4000, reason, wasClean: true });
+    return null;
+  });
+
+  await openAgentSidebar("app.okou.ai");
+  await screen.findByText("Not synced");
+  expect(reports).toHaveLength(0);
+
+  reason = "ticket_invalid";
+  setActive([id]);
+  await waitFor(() => {
+    expect(reports).toMatchObject([
+      { type: "exception", error: { code: "ticket_invalid" } },
+    ]);
+  });
 });
 
 test("a fresh host update restores a disconnected Agent list", async () => {
