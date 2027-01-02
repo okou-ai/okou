@@ -89,6 +89,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+@Volatile var entryMotionProbe: ((Int, Int) -> Unit)? = null
+
 private const val SlideOverUnderlayParallaxFraction = 0.25f
 private const val SlideOverScrimMaxAlpha = 0.12f
 private val SlideOverEdgeShadowWidth = 16.dp
@@ -456,6 +458,11 @@ private class OkouDecoratedScene<T : Any>(
                     val sign = if (layerState.slideOverLeadingRightEdge) -1 else 1
                     val offset = size.width * distance * standardSlideAway.value * sign
                     translationX = offset.roundToInt().toFloat()
+                    if (standardSlideTop) {
+                        android.os.Trace.beginSection("entry:x:${offset.roundToInt()}")
+                        android.os.Trace.endSection()
+                        entryMotionProbe?.invoke(offset.roundToInt(), size.width.roundToInt())
+                    }
                 }
             } else if (predictiveUnderlayAway != null) {
                 Modifier.graphicsLayer {
