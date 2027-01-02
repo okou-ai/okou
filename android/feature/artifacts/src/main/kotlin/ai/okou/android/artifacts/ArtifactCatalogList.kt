@@ -7,6 +7,7 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.SegmentedRowPosition
@@ -79,11 +80,43 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
-private data class ArtifactCatalogListState(
-    val page: ArtifactPage?,
-    val failure: ArtifactCatalogFailure?,
-    val reading: ArtifactCatalogRead?,
-)
+private fun ArtifactPage.whileComposing(latest: ArtifactPage): ArtifactPage {
+    // Edits and withdrawals keep the latest IDs in their committed order.
+    var matched = 0
+    for (item in items) {
+        if (matched == latest.items.size) break
+        if (item.id == latest.items[matched].id) matched++
+    }
+    if (matched == latest.items.size) return latest
+    if (matched == items.size) return copy(items = latest.items.subList(0, matched))
+
+    val rows = latest.items.associateBy { it.id }
+    return copy(items = items.mapNotNull { rows[it.id] })
+}
+
+/** Keep just the last window's local day lookups. Rows always come from the current page. */
+private class ArtifactDays(dates: LocalActivityDates) {
+    private class Entry(val time: Long, val day: LocalCalendarDay)
+
+    private val dayOf = dates.dayLookup()
+    private var previous: List<Entry> = emptyList()
+
+    fun group(items: List<ArtifactItem>): Map<LocalCalendarDay, List<ArtifactItem>> {
+        val next = ArrayList<Entry>(items.size)
+        var index = 0
+        val groups = items.groupBy { item ->
+            val time = item.listedAt
+            // Both windows are newest first. Even if a held row moves, only exact times hit.
+            while (index < previous.size && previous[index].time > time) index++
+            val entry =
+                previous.getOrNull(index)?.takeIf { it.time == time } ?: Entry(time, dayOf(time))
+            next.add(entry)
+            entry.day
+        }
+        previous = next
+        return groups
+    }
+}
 
 @Composable
 fun ArtifactTypeFilterButton(
@@ -137,34 +170,32 @@ fun ArtifactCatalogBody(
     val favoriteFailure = stringResource(R.string.artifact_favorite_failed)
     val returnRequest = returnFocus.pending
     val current = state.takeIf { it.query == query }
-    val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
-    val (displayedPage, failure, reading) =
-        when (state.failedRead) {
+    val latest = current?.page
+    val failure = current?.failedRead
+    val reading = current?.reading
+    // Hold only the committed rows. Paging and its feedback follow the current catalog.
+    val displayedPage =
+        when (failure) {
             ArtifactCatalogFailure.Denied,
             ArtifactCatalogFailure.Missing,
-            ArtifactCatalogFailure.ChatUnavailable -> listState
+            ArtifactCatalogFailure.ChatUnavailable -> latest
             else ->
-                key(query) {
-                    retainSearchResultsWhileComposing(listState, hasPendingInput)
+                key(model, query) {
+                    retainSearchResultsWhileComposing(latest, hasPendingInput)
                 }
         }
-    // Hold the order while the IME composes, but only show rows the current catalog allows.
     val page =
-        remember(displayedPage, current?.page) {
-            val latest = current?.page
-            when {
-                latest == null || displayedPage == null -> null
-                displayedPage === latest -> displayedPage
-                else -> {
-                    val rows = latest.items.associateBy { it.id }
-                    displayedPage.copy(items = displayedPage.items.mapNotNull { rows[it.id] })
-                }
-            }
+        when {
+            latest == null || displayedPage == null -> null
+            displayedPage === latest -> latest
+            else -> remember(displayedPage, latest) { displayedPage.whileComposing(latest) }
         }
     val localDates = rememberLocalActivityDates()
     val groups =
-        remember(page, localDates) {
-            localDates.groupByDay(page?.items.orEmpty()) { it.listedAt }
+        if (page == null || page.items.isEmpty()) emptyMap()
+        else {
+            val days = remember(model, query, localDates) { ArtifactDays(localDates) }
+            remember(days, page.items) { days.group(page.items) }
         }
     val rowFocus = remember { FocusRequester() }
     val returnRow = returnRequest?.let { request ->
@@ -180,7 +211,7 @@ fun ArtifactCatalogBody(
     if (model != null) {
         LoadNextArtifactPage(
             position,
-            page.takeIf { failure == null && reading == null },
+            latest.takeIf { failure == null && reading == null },
             model::loadNext,
         )
     }
@@ -203,7 +234,7 @@ fun ArtifactCatalogBody(
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (page == null && failure != null) {
+        if (latest == null && failure != null) {
             ArtifactInitialReadFailure(
                 failure,
                 Modifier.fillMaxWidth().weight(1f).pageBottomInset(),
@@ -217,7 +248,9 @@ fun ArtifactCatalogBody(
                 }
         val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
-            val empty = page?.items?.isEmpty() == true && page.nextCursor == null
+            // While composing, every held row may disappear before new matches are shown.
+            val empty =
+                page != null && latest?.items?.isEmpty() == true && latest.nextCursor == null
             val bottomPadding =
                 if (empty) workspaceSearchEmptyBottomPadding else workspaceHubListBottomPadding
             val viewport = (maxHeight - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
@@ -262,8 +295,7 @@ fun ArtifactCatalogBody(
                     failure != ArtifactCatalogFailure.More &&
                         reading == ArtifactCatalogRead.More &&
                         groups.isNotEmpty()
-                groups.entries.forEachIndexed { index, (groupDay, rows) ->
-                    val day = checkNotNull(groupDay)
+                groups.entries.forEachIndexed { index, (day, rows) ->
                     item(key = "artifact_day_${day.julianDay}") {
                         WorkspaceSearchGroupHeading(
                             localDates.dayLabel(day),
@@ -313,7 +345,7 @@ fun ArtifactCatalogBody(
                 if (
                     failure == ArtifactCatalogFailure.More ||
                         reading == ArtifactCatalogRead.More ||
-                        page?.items?.isEmpty() == true && page.nextCursor != null
+                        latest?.items?.isEmpty() == true && latest.nextCursor != null
                 ) {
                     item(key = "catalog-page-feedback") {
                         val lastRowsSize = groups.values.lastOrNull()?.size ?: 0
@@ -343,7 +375,7 @@ fun ArtifactCatalogBody(
     }
 }
 
-private fun Map<LocalCalendarDay?, List<ArtifactItem>>.returnRow(
+private fun Map<LocalCalendarDay, List<ArtifactItem>>.returnRow(
     openingKey: String,
     openingIndex: Int?,
 ): RowPosition? {

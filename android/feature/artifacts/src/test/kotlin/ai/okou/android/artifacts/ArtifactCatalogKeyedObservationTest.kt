@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.artifacts.ArtifactQuery as Query
@@ -247,6 +248,15 @@ class ArtifactCatalogKeyedObservationTest {
 
     private fun ArtifactCatalogState.itemIds() = page?.items?.map { it.id }
 
+    private suspend fun CatalogHarness.installPagedFiles(newest: Int = 50): List<String> {
+        val ids = (newest downTo 10).map { "art-$it" }
+        api.installDirectory(
+            *ids.map { directoryFile(chatA, it) }.toTypedArray(),
+            favoriteIds = ids,
+        )
+        return ids
+    }
+
     private fun ArtifactPreviewState?.textContent() = (this?.content as? ArtifactContent.Text)?.text
 
     @Test
@@ -368,6 +378,48 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNull(model.saveResult.value)
             }
         }
+
+    @Test
+    fun returningRetriesOnlyTheFailedTailAndKeepsLoadedRows() = withKeyedCatalog {
+        val favorites = Query(ArtifactFilter.Favorites)
+        val ids = installPagedFiles()
+        openCatalog(favorites)
+        val before = catalog(favorites)
+        assertEquals(ids.take(40), before.itemIds())
+
+        // A checkpoint without favorite data cannot serve the next page.
+        api.artifacts.installDirectory(
+            ArtifactSyncPage("me", "org", true, 1, false, emptyList(), emptyList()),
+        ) {
+            true
+        }
+        model.loadNext()
+        val failed = awaitCatalog(favorites)
+        assertEquals(ArtifactCatalogFailure.More, failed.failedRead)
+        assertEquals(before.page, failed.page)
+
+        // A new head entry moves the last loaded row into the retried page.
+        installPagedFiles(newest = 51)
+        pauseResume()
+        val recovered = awaitCatalog(favorites, clear = true)
+        assertEquals(ids, recovered.itemIds())
+        assertNull(recovered.page?.nextCursor)
+    }
+
+    @Test
+    fun switchingToFilteredResultsRetiresThePendingAppendAndItsFailure() = withKeyedCatalog {
+        val ids = installPagedFiles()
+        openCatalog(qAll)
+        model.loadNext()
+        assertEquals(ArtifactCatalogRead.More, catalog(qAll).reading)
+        val filtered = Query(ArtifactFilter.Files, keyword = "art-10")
+        model.query(filtered)
+        model.onCatalogEdgeFailure(qAll, pMissing)
+        val results = awaitCatalog(filtered)
+        assertEquals(listOf("art-10"), results.itemIds())
+        assertNull(results.failedRead)
+        assertEquals(ids.take(40), catalog(qAll).itemIds())
+    }
 
     @Test
     fun reenteringHubOnDifferentFilterClearsExpiredPreviousCatalogForMountedObserver() {
