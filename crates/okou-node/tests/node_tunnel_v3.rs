@@ -3780,3 +3780,283 @@ async fn outbound_dialer_uses_only_the_linked_device_and_closes_on_disconnect() 
     server.shutdown().await;
     endpoint.close().await;
 }
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn build_endpoint_tunnels_relay_via_env_http_connect_proxy() {
+    use base64::Engine as _;
+    use std::sync::Mutex;
+
+    #[derive(Debug, Clone)]
+    struct RecordedProxyRequest {
+        method: String,
+        target: String,
+        proxy_auth: Option<String>,
+    }
+
+    let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+        .await
+        .expect("spawn local iroh relay");
+    let relay_url = relay.url();
+    let expected_target = relay_url
+        .strip_prefix("http://")
+        .expect("local dev-relay uses http://")
+        .trim_end_matches('/')
+        .to_string();
+
+    let proxy_listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+        .await
+        .unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let recorded = Arc::new(Mutex::new(Vec::<RecordedProxyRequest>::new()));
+    let proxy_shutdown = CancellationToken::new();
+
+    let proxy_recorded = recorded.clone();
+    let proxy_cancel = proxy_shutdown.clone();
+    let proxy_task = tokio::spawn(async move {
+        loop {
+            let accepted = tokio::select! {
+                _ = proxy_cancel.cancelled() => break,
+                res = proxy_listener.accept() => res,
+            };
+            let Ok((mut client, _)) = accepted else {
+                break;
+            };
+            let recorded = proxy_recorded.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::with_capacity(1024);
+                let mut chunk = [0u8; 512];
+                let header_end = loop {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                    let Ok(n) = client.read(&mut chunk).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                };
+                let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+                let mut lines = head.split("\r\n");
+                let request_line = lines.next().unwrap_or_default();
+                let mut parts = request_line.split_whitespace();
+                let method = parts.next().unwrap_or_default().to_string();
+                let raw_target = parts.next().unwrap_or_default().to_string();
+                let header_lines: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
+                let proxy_auth = header_lines.iter().find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("proxy-authorization")
+                        .then(|| value.trim().to_string())
+                });
+
+                if method == "CONNECT" {
+                    recorded.lock().unwrap().push(RecordedProxyRequest {
+                        method,
+                        target: raw_target.clone(),
+                        proxy_auth,
+                    });
+                    let Ok(mut upstream) = tokio::net::TcpStream::connect(&raw_target).await else {
+                        let _ = client
+                            .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                            .await;
+                        return;
+                    };
+                    if client
+                        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if header_end < buf.len()
+                        && upstream.write_all(&buf[header_end..]).await.is_err()
+                    {
+                        return;
+                    }
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                    return;
+                }
+
+                // Forward plain HTTP proxy requests (used by iroh's net_report probe
+                // when the local dev-relay URL uses http://).
+                let Ok(parsed) = url::Url::parse(&raw_target) else {
+                    let _ = client
+                        .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                        .await;
+                    return;
+                };
+                let Some(host) = parsed.host_str() else {
+                    return;
+                };
+                let port = parsed.port_or_known_default().unwrap_or(80);
+                let target_addr = format!("{host}:{port}");
+                recorded.lock().unwrap().push(RecordedProxyRequest {
+                    method: method.clone(),
+                    target: target_addr.clone(),
+                    proxy_auth,
+                });
+                let Ok(mut upstream) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = client
+                        .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                        .await;
+                    return;
+                };
+                let path_and_query = match parsed.query() {
+                    Some(q) => format!("{}?{q}", parsed.path()),
+                    None => parsed.path().to_string(),
+                };
+                let mut forward = format!("{method} {path_and_query} HTTP/1.1\r\n");
+                for line in header_lines {
+                    if let Some((name, _)) = line.split_once(':')
+                        && (name.eq_ignore_ascii_case("proxy-authorization")
+                            || name.eq_ignore_ascii_case("proxy-connection")
+                            || name.eq_ignore_ascii_case("connection"))
+                    {
+                        continue;
+                    }
+                    forward.push_str(line);
+                    forward.push_str("\r\n");
+                }
+                forward.push_str("Connection: close\r\n\r\n");
+                if upstream.write_all(forward.as_bytes()).await.is_err() {
+                    return;
+                }
+                if header_end < buf.len() && upstream.write_all(&buf[header_end..]).await.is_err() {
+                    return;
+                }
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+            });
+        }
+    });
+
+    let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
+    for var in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"] {
+        cmd.env_remove(var);
+    }
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        cmd.args([
+            "--ignored",
+            "--exact",
+            "relay_proxy_env_child",
+            "--nocapture",
+        ])
+        .env("OKOU_NODE_PROXY_TEST_RELAY_URL", &relay_url)
+        .env(
+            "HTTPS_PROXY",
+            format!("http://alice:s%3Aecret@{proxy_addr}"),
+        )
+        .kill_on_drop(true)
+        .output(),
+    )
+    .await
+    .expect("proxied child timed out")
+    .expect("spawn proxied child");
+    assert!(
+        output.status.success(),
+        "proxied child failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let expected_auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("alice:s:ecret")
+    );
+    {
+        let requests = recorded.lock().unwrap();
+        let connects: Vec<_> = requests.iter().filter(|r| r.method == "CONNECT").collect();
+        assert!(
+            connects.len() >= 2,
+            "expected host and client to connect through HTTP CONNECT proxy, got {requests:?}"
+        );
+        for connect in connects {
+            assert_eq!(connect.target, expected_target);
+            assert_eq!(connect.proxy_auth.as_deref(), Some(expected_auth.as_str()));
+        }
+        for req in requests.iter() {
+            assert_eq!(req.proxy_auth.as_deref(), Some(expected_auth.as_str()));
+        }
+    }
+
+    proxy_shutdown.cancel();
+    let _ = proxy_task.await;
+    relay.shutdown().await;
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+#[ignore = "invoked in an isolated child process with controlled proxy environment variables"]
+async fn relay_proxy_env_child() {
+    let Some(relay_url) = std::env::var("OKOU_NODE_PROXY_TEST_RELAY_URL").ok() else {
+        return;
+    };
+    let host_id = IrohIdentity::ephemeral();
+    let host_ep = build_endpoint(
+        &host_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url.clone()],
+            relay_only: true,
+            accept_inbound: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("build host endpoint");
+    assert!(
+        wait_relay_online(&host_ep, Duration::from_secs(10)).await,
+        "host endpoint failed to reach home relay"
+    );
+
+    let client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url.clone()],
+            relay_only: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("build client endpoint");
+    let addr = build_endpoint_addr(host_ep.id(), &[relay_url], &[]).unwrap();
+
+    let (client_conn, host_conn) = tokio::join!(
+        async {
+            client_ep
+                .connect(addr, okou_node::node::iroh::TUNNEL_V3_ALPN)
+                .await
+                .expect("client connect via relay")
+        },
+        async {
+            host_ep
+                .accept()
+                .await
+                .expect("accept incoming")
+                .await
+                .expect("complete handshake")
+        }
+    );
+
+    let (client_reply, host_received) = tokio::join!(
+        async {
+            let (mut send, mut recv) = client_conn.open_bi().await.expect("open bi stream");
+            send.write_all(b"ping-via-proxy").await.unwrap();
+            send.finish().unwrap();
+            recv.read_to_end(64).await.unwrap()
+        },
+        async {
+            let (mut send, mut recv) = host_conn.accept_bi().await.expect("accept bi stream");
+            let received = recv.read_to_end(64).await.unwrap();
+            send.write_all(b"pong-via-proxy").await.unwrap();
+            send.finish().unwrap();
+            received
+        }
+    );
+    assert_eq!(host_received, b"ping-via-proxy");
+    assert_eq!(client_reply, b"pong-via-proxy");
+
+    client_ep.close().await;
+    host_ep.close().await;
+}
