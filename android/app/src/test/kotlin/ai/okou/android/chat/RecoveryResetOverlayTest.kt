@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
@@ -197,6 +198,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun failedContinuationKeepsTheWarningAndRetryVisibleInOneRow() =
         withMountedHarness("execution_timeout") { harness ->
             val retry = button("Continue") and isEnabled()
@@ -211,9 +213,14 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             val notice = text(warning).assert(politeLiveRegion)
             val action = node(retry)
             assertTrue(notice.displayedBounds().right <= action.displayedBounds().left)
-            for (element in listOf(notice, action)) {
+            for ((label, element) in listOf("Warning" to notice, "Continue" to action)) {
                 val semantics = element.fetchSemanticsNode()
-                assertEquals(semantics.size.height.toFloat(), semantics.boundsInRoot.height, 1f)
+                assertEquals(
+                    "$label should fit without scrolling",
+                    semantics.size.height.toFloat(),
+                    semantics.boundsInRoot.height,
+                    1f,
+                )
             }
             assertEquals(frame, card.bounds())
             assertTrue(harness.remote.inputs.isEmpty())
