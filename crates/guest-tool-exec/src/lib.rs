@@ -30,6 +30,9 @@ const PROC_SELF_CGROUP: &str = "/proc/self/cgroup";
 const PLACEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 const CLOSE_RANGE_CLOEXEC: u32 = 1 << 2;
 const MAX_TOOL_ID_DIGITS: usize = 20;
+// The whole rewrite can share one argv entry with provider setup. At 64 KiB
+// the v1 envelope leaves over 42 KiB for the Codex login-shell wrapper.
+const MAX_HOOK_COMMAND_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CgroupRole {
@@ -195,6 +198,12 @@ fn rewrite_pre_tool_use_hook(input: &mut impl Read, output: &mut impl Write) -> 
         .get("command")
         .and_then(Value::as_str)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Bash command is missing"))?;
+    if command.len() > MAX_HOOK_COMMAND_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("managed shell command exceeds {MAX_HOOK_COMMAND_BYTES} bytes"),
+        ));
+    }
     if command.contains('\0') {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -169,6 +169,23 @@ for action in sys.stdin:
         continue
     if action.strip() == "exit":
         sys.exit(0)
+    if action.strip() == "managed_shell_limit":
+        # Cross both real exec boundaries and recover every byte from the placed Bash.
+        script = 'cat /proc/self/cgroup; printf %s "$BASH_EXECUTION_STRING" #'.ljust(64 * 1024, "x")
+        leaves = []
+        for tool in ("Bash", "run_terminal_command"):
+            request = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": script}}
+            raw = subprocess.check_output(["/usr/local/bin/guest-tool-exec", "hook"],
+                                          input=json.dumps(request), text=True, timeout=5)
+            decision = json.loads(raw)["hookSpecificOutput"]
+            assert decision["permissionDecision"] == "allow"
+            output = subprocess.check_output(["/bin/bash", "-c", decision["updatedInput"]["command"]],
+                                             text=True, timeout=5)
+            leaf, received = output.split("\n", 1)
+            assert received == script
+            assert leaf.startswith("0::" + relative.removesuffix("/runtime") + "/tools/tool-")
+            leaves.append(leaf)
+        print(json.dumps(leaves), flush=True)
     if action.strip() == "persistent_tool":
         program = "import json,os,pathlib,signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(json.dumps({'pid':os.getpid(),'cgroup':pathlib.Path('/proc/self/cgroup').read_text().strip()[3:]}),flush=True); signal.pause()"
         tool = subprocess.Popen(["/usr/local/bin/guest-tool-exec", "-c", "exec python3 -u -c " + shlex.quote(program)],
@@ -344,6 +361,8 @@ def nested_path(child):
 
 a, b = launch(), launch()  # Deliberately one starter Bash, not two tool owners.
 assert a[1]["handle"] != b[1]["handle"] and a[3] != b[3]
+bash_leaf, grok_leaf = command(a[0], "managed_shell_limit")
+assert bash_leaf != grok_leaf
 # A real same-UID peer outside this operation cannot use even a known live handle.
 foreign = main_runtime.parents[2] / ("exec-foreign-" + str(uuid.uuid4()))
 foreign_runtime = foreign / "workload/runtime"

@@ -379,7 +379,6 @@ fn hook_wraps_commands_losslessly_and_preserves_other_bash_fields() {
         "  leading and trailing  ",
         "printf first\nprintf second",
         "printf '你好，世界 🌍'",
-        &"x".repeat(1024 * 1024),
     ];
     for command in commands {
         let payload = json!({
