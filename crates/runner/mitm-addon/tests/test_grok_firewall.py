@@ -16,7 +16,7 @@ from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.registry_builtin_helpers import write_registry_with_cache
 from tests.registry_helpers import builtin_sandbox, write_multi_sandbox_registry
 from tests.run_usage_helpers import control as control
-from tests.run_usage_helpers import json_response, read_usage
+from tests.run_usage_helpers import json_response, read_network, read_usage
 
 _HOST = "cli-chat-proxy.grok.com"
 _NAME = "model-provider:grok"
@@ -49,7 +49,14 @@ def _sandbox(tmp_path, run_id):
 
 
 def _registration(tmp_path):
-    rules = ["GET /v1/user", "GET /v1/billing", "POST /v1/responses", "POST /v1/chat/completions"]
+    rules = [
+        "GET /v1/user",
+        "GET /v1/billing",
+        "GET /v1/models",
+        "GET /v1/settings",
+        "POST /v1/responses",
+        "POST /v1/chat/completions",
+    ]
     api = {
         "base": f"https://{_HOST}",
         "auth": {"headers": {"Authorization": _TEMPLATE}},
@@ -77,29 +84,24 @@ def rows(monkeypatch):
     return records
 
 
-async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_run(
-    tmp_path, real_flow, headers, mitm_ctx, rows
-):
+@pytest.fixture
+def grok_requests(tmp_path, real_flow, headers, mitm_ctx, rows):
     registry, catalog = _registration(tmp_path)
     endpoint = FakeAuthEndpoint()
-    tokens = ["grant-first", "grant-renewed", "grant-second"]
-    for token in tokens:
-        endpoint.queue_json_response(
-            firewall_auth_success_response(
-                {"Authorization": f"Bearer {token}"},
-                expires_at=int(time.time()) + 3600,
-                resolved_secrets=["GROK_ACCESS_TOKEN"],
-            )
-        )
 
-    async def request(method, path):
+    async def request(method, path, *, turn=True, mode="stdio"):
+        request_headers = headers(
+            ("Host", _HOST), ("Authorization", _MARKER), ("X-Grok-Client-Mode", mode)
+        )
+        if method == "POST" and turn:
+            request_headers["X-Grok-Turn-Idx"] = "1"
         flow = real_flow(
             client_ip=_IP,
             host=_HOST,
             method=method,
             path=path,
             with_response=False,
-            request_headers=headers(("Host", _HOST), ("Authorization", _MARKER)),
+            request_headers=request_headers,
         )
         await mitm_addon.request(flow)
         return flow
@@ -112,26 +114,145 @@ async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_ru
             api_url=endpoint.api_url,
         ),
     ):
-        denied = await request("POST", "/v1/user")
-        assert denied.response.status_code == 403
-        assert endpoint.request_count == 0
+        yield registry, endpoint, request
 
-        for index, (method, path, status) in enumerate(
-            [
-                ("POST", "/v1/responses", 401),
-                ("GET", "/v1/user?include=coding_data_team", 200),
-                ("GET", "/v1/user?include=coding_data_team", 200),
-            ]
-        ):
-            if index == 2:
-                write_multi_sandbox_registry(registry, _sandbox(tmp_path, "b"))
-            flow = await request(method, path)
-            assert flow.response is None
-            assert flow.request.headers["Authorization"] == f"Bearer {tokens[index]}"
-            flow.response = http.Response.make(status, b"{}")
-            mitm_addon.responseheaders(flow)
-            mitm_addon.response(flow)
-            assert flow.response.status_code == status
+
+def _grant(token):
+    return firewall_auth_success_response(
+        {"Authorization": f"Bearer {token}"},
+        expires_at=int(time.time()) + 3600,
+        resolved_secrets=["GROK_ACCESS_TOKEN"],
+    )
+
+
+def _refresh_failure(reason, *connectors):
+    return {
+        "error": {
+            "code": "TOKEN_REFRESH_FAILED",
+            "message": "synthetic resolver error",
+            "connectors": list(connectors),
+            "failureReason": reason,
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("reason", "inference"),
+    [
+        ("reconnect_required", {"grok": "reconnect_required"}),
+        ("upstream_provider", {}),
+    ],
+)
+async def test_grok_auth_decisions_follow_the_failed_request(
+    control, grok_requests, reason, inference
+):
+    _, endpoint, request = grok_requests
+    empty = {"state": "available", "runId": "a"}
+    for method, path in [("GET", "/v1/models"), ("POST", "/v1/responses")]:
+        endpoint.queue_json_response(_refresh_failure(reason, "grok"), status=502)
+        flow = await request(method, path)
+        assert flow.response.status_code == 502
+        assert json.loads(flow.response.get_text())["failureReason"] == reason
+        mitm_addon.response(flow)
+    assert endpoint.request_count == 2
+    assert read_network(control, "a") == {**empty, "grokModels": reason, **inference}
+    endpoint.queue_json_response({}, status=500)
+    mitm_addon.response(await request("GET", "/v1/settings"))
+    assert read_network(control, "a") == {**empty, "grokModels": reason, **inference}
+
+    endpoint.queue_json_response(_grant("fresh"))
+    json_response(await request("GET", "/v1/models"), {"data": []})
+    assert read_network(control, "a") == {**empty, **inference}
+    json_response(await request("POST", "/v1/chat/completions"), {})
+    assert read_network(control, "a") == empty
+
+
+@pytest.mark.parametrize("status", [401, 502])
+async def test_grok_provider_response_clears_local_failure(control, grok_requests, status):
+    _, endpoint, request = grok_requests
+    endpoint.queue_json_response({}, status=500)
+    mitm_addon.response(await request("POST", "/v1/chat/completions"))
+    empty = {"state": "available", "runId": "a"}
+    assert read_network(control, "a") == {**empty, "grok": "firewall_auth_failed"}
+    endpoint.queue_json_response(_grant("valid"))
+    flow = await request("POST", "/v1/responses")
+    body = json.dumps(_refresh_failure("reconnect_required", "grok")).encode()
+    flow.response = http.Response.make(status, body)
+    mitm_addon.responseheaders(flow)
+    mitm_addon.response(flow)
+    assert flow.response.status_code == status
+    assert read_network(control, "a") == empty
+
+
+async def test_grok_background_requests_do_not_supply_or_erase_prompt_evidence(
+    control, grok_requests
+):
+    _, endpoint, request = grok_requests
+    empty = {"state": "available", "runId": "a"}
+    for _ in range(3):
+        endpoint.queue_json_response(_refresh_failure("reconnect_required", "grok"), status=502)
+    mitm_addon.response(await request("GET", "/v1/models", mode="headless"))
+    mitm_addon.response(await request("POST", "/v1/responses", turn=False))
+    assert read_network(control, "a") == empty
+    mitm_addon.response(await request("POST", "/v1/responses"))
+    endpoint.queue_json_response(_grant("valid"))
+    json_response(await request("POST", "/v1/responses", turn=False), {})
+    assert read_network(control, "a") == {**empty, "grok": "reconnect_required"}
+
+
+async def test_grok_auth_evidence_excludes_unbound_and_unrelated_failures(
+    tmp_path, control, grok_requests
+):
+    registry, endpoint, request = grok_requests
+    empty = {"state": "available", "runId": "a"}
+    for connectors in [("antigravity",), ("grok", "notion")]:
+        endpoint.queue_json_response(
+            _refresh_failure("reconnect_required", *connectors), status=502
+        )
+        mitm_addon.response(await request("POST", "/v1/responses"))
+        assert read_network(control, "a") == empty
+
+    endpoint.queue_json_response(_refresh_failure("reconnect_required", "grok"), status=502)
+    mitm_addon.response(await request("POST", "/v1/responses"))
+    assert read_network(control, "a") == {**empty, "grok": "reconnect_required"}
+    unbound = _sandbox(tmp_path, "b")
+    del unbound[_IP]["subscriptionUsageIdentity"]["accountId"]
+    write_multi_sandbox_registry(registry, unbound)
+    endpoint.queue_json_response(_refresh_failure("reconnect_required", "grok"), status=502)
+    flow = await request("POST", "/v1/responses")
+    assert flow.response.status_code == 502
+    mitm_addon.response(flow)
+    assert read_network(control, "b") == {"state": "available", "runId": "b"}
+
+
+async def test_first_request_after_reuse_and_refresh_are_bound_to_the_current_run(
+    tmp_path, grok_requests, rows
+):
+    registry, endpoint, request = grok_requests
+    tokens = ["grant-first", "grant-renewed", "grant-second"]
+    for token in tokens:
+        endpoint.queue_json_response(_grant(token))
+
+    denied = await request("POST", "/v1/user")
+    assert denied.response.status_code == 403
+    assert endpoint.request_count == 0
+
+    for index, (method, path, status) in enumerate(
+        [
+            ("POST", "/v1/responses", 401),
+            ("GET", "/v1/user?include=coding_data_team", 200),
+            ("GET", "/v1/user?include=coding_data_team", 200),
+        ]
+    ):
+        if index == 2:
+            write_multi_sandbox_registry(registry, _sandbox(tmp_path, "b"))
+        flow = await request(method, path)
+        assert flow.response is None
+        assert flow.request.headers["Authorization"] == f"Bearer {tokens[index]}"
+        flow.response = http.Response.make(status, b"{}")
+        mitm_addon.responseheaders(flow)
+        mitm_addon.response(flow)
+        assert flow.response.status_code == status
 
     [denied_usage] = rows
     assert denied_usage["status_code"] == 401

@@ -54,7 +54,7 @@ type Reason = Literal[
 @dataclass(slots=True)
 class _Run:
     run_id: str
-    auth_failures: dict[network_auth.Provider, network_auth.Failure] = field(default_factory=dict)
+    auth_failures: dict[network_auth.Target, network_auth.Failure] = field(default_factory=dict)
     tx_bytes: int = 0
     rx_bytes: int = 0
     connections: int = 0
@@ -521,15 +521,15 @@ def observe_network_auth(flow: http.HTTPFlow, status: int) -> None:
     decision = network_auth.outcome(flow, status)
     if decision is None:
         return
-    provider, failure = decision
+    target, failure = decision
     with _lock:
         run = _runs.get(flow_metadata.run_id(flow.metadata))
         if run is None:
             return
         if failure is None:
-            run.auth_failures.pop(provider, None)
+            run.auth_failures.pop(target, None)
         else:
-            run.auth_failures[provider] = failure
+            run.auth_failures[target] = failure
 
 
 def network_snapshot(run_id: str) -> dict[str, object]:

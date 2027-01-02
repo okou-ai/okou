@@ -105,6 +105,16 @@ def record_attribution(flow: http.HTTPFlow, namespace: str, sandbox: dict) -> No
         flow.metadata[_ATTRIBUTION] = identity
 
 
+def has_attribution(flow: http.HTTPFlow, provider: str) -> bool:
+    """Check the bound account captured before credential resolution, even on failure."""
+    identity = flow.metadata.get(_ATTRIBUTION)
+    return (
+        identity is not None
+        and identity["run_id"] == flow_metadata.run_id(flow.metadata)
+        and identity["provider_type"] == provider
+    )
+
+
 def normalize_effort(value: object) -> str | None:
     if not isinstance(value, str):
         return None

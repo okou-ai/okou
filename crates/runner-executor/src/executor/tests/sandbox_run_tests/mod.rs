@@ -65,6 +65,7 @@ mod codex_reconnect;
 mod disk_cleanup;
 mod execution_diagnostics;
 mod fresh_sandbox;
+mod grok_reconnect;
 mod home_cache;
 mod idle_pool;
 mod network_snapshot;

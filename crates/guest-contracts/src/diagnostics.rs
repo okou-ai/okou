@@ -110,19 +110,18 @@ impl FailureDiagnostic {
             })
     }
 
-    /// Whether the Runner can use the proxy's auth decision to classify this
-    /// failure as `ReconnectRequired` or `FirewallAuthFailed`.
+    /// Whether to defer completion so the Runner can consult the proxy's auth decision.
     #[must_use]
     pub fn eligible_for_provider_network_auth_classification(&self, failure_error: &str) -> bool {
-        if self.failure_class != FailureClass::CliNonzero || self.cli_termination.is_some() {
+        if self.cli_termination.is_some() {
             return false;
         }
-        match self.framework {
-            AgentFramework::Codex => {
+        match (self.framework, self.failure_class) {
+            (AgentFramework::Codex, FailureClass::CliNonzero) => {
                 self.failure_reason.is_none()
                     && failure_error.trim() == "workspace routing discovery failed"
             }
-            AgentFramework::Antigravity => matches!(
+            (AgentFramework::Antigravity, FailureClass::CliNonzero) => matches!(
                 self.failure_reason,
                 None | Some(
                     FailureReason::InvalidCredentials
@@ -130,7 +129,18 @@ impl FailureDiagnostic {
                         | FailureReason::ProviderServerError
                 )
             ),
-            AgentFramework::ClaudeCode | AgentFramework::Pi | AgentFramework::Grok => false,
+            // Failed model discovery can select the CLI default. Guest then stops
+            // before sending a prompt, so there is no Grok result or HTTP status.
+            (AgentFramework::Grok, FailureClass::CliExecutionError) => {
+                self.failure_reason.is_none()
+                    && failure_error.trim()
+                        == "execution: ACP protocol error: Grok did not select the requested model"
+            }
+            (AgentFramework::Grok, FailureClass::CliNonzero) => {
+                self.failure_detail_source == Some(FailureDetailSource::GrokResult)
+                    && self.failure_reason == Some(FailureReason::ProviderServerError)
+            }
+            _ => false,
         }
     }
 

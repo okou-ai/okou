@@ -124,6 +124,7 @@ pub enum RunUsageObservation {
 pub enum ProviderAuthFailure {
     ReconnectRequired,
     FirewallAuthFailed,
+    UpstreamProvider,
 }
 
 #[derive(Debug, Deserialize)]
@@ -132,6 +133,8 @@ pub struct NetworkSnapshot {
     run_id: RunId,
     pub codex: Option<ProviderAuthFailure>,
     pub antigravity: Option<ProviderAuthFailure>,
+    pub grok_models: Option<ProviderAuthFailure>,
+    pub grok: Option<ProviderAuthFailure>,
 }
 
 #[derive(Deserialize)]
@@ -201,7 +204,7 @@ impl MitmRunUsage {
         .await
     }
 
-    /// Read only the latest recovery decision per provider, including non-inference requests.
+    /// Read the latest recovery decision per target, including model discovery.
     pub async fn network_snapshot(&self) -> io::Result<Option<NetworkSnapshot>> {
         match self.read("network.snapshot").await? {
             NetworkObservation::Available(snapshot) if snapshot.run_id == self.run_id => {

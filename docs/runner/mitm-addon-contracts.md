@@ -531,8 +531,19 @@ tests do not claim production soak or a measured latency improvement.
 same frozen launch, bounded read admission and validated registration lifetime
 as `usage.snapshot`. It returns `{state: unavailable, runId}` for an unknown
 Run or lost launch history. An available response contains `state`, `runId`
-and only the current optional `codex` and `antigravity` recovery decisions.
-Each decision is either `reconnect_required` or `firewall_auth_failed`.
+and the optional `codex`, `antigravity`, `grokModels` and `grok` recovery
+decisions. Each can report `reconnect_required` or `firewall_auth_failed`.
+Only `grokModels` can also report `upstream_provider`. A failed catalog
+read can hide the provider refresh failure behind a model mismatch.
+Prompt failures already retain the provider server error.
+
+Grok observations require the registered Run's bound subscription and
+the managed Grok firewall. Keep catalog reads separate from prompt POSTs
+because the CLI refreshes the catalog during inference. When upgrading the
+pinned CLI, verify that ACP uses `X-Grok-Client-Mode: stdio` and that prompt
+requests include `X-Grok-Turn-Idx` while background title requests omit it.
+These headers only narrow the observation. Only host resolution can supply
+an auth decision. The snapshot contains no account identifiers or credentials.
 
 HTTP completion and interruption update these decisions from the original
 target and status before optional logging. Discovery and local auth errors
