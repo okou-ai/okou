@@ -15,7 +15,7 @@ const MAX_SOURCE_BYTES: u64 = 64 * 1024;
 const MAX_EXCERPT_BYTES: usize = 2500;
 const TRUNCATED: &str = "\n[truncated: narrow the path, query or line range]";
 
-pub(in crate::cli) fn recall_prompt(artifacts: &[ArtifactEnv]) -> Option<String> {
+pub(super) fn recall_prompt(artifacts: &[ArtifactEnv]) -> Option<String> {
     let selected = artifacts
         .iter()
         .find(|artifact| artifact.name == MEMORY_STORAGE_NAME)?;
@@ -71,3 +71,6 @@ fn read_summary(memory: &Dir) -> Option<String> {
     }
     Some(summary)
 }
+
+#[cfg(test)]
+mod tests;

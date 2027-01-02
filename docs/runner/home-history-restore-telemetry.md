@@ -22,7 +22,8 @@ omits a reply or an entire turn, the next Run can resume the history on disk
 without recovering the missing messages. If publication fails, the Guest clears
 the stale transcript so the next automatic continuation uses thread recovery.
 
-The login, hooks, summary and system context stay in the disposable CLI home.
+The login, hooks, native `summary.json` and system context stay in the
+disposable CLI home.
 On continuation the Guest uses the current Run's prompt-free session to supply
 the new prefix and summary, resumes the saved UUID and verifies the model and
 ID before sending the prompt.
@@ -154,8 +155,11 @@ contract; see [Offline Session archive format](./session-archive-format.md).
 ## Member memory and rolling upgrades
 
 The real mount, fingerprint and writeback root is `/home/user/.agents/memory`.
-Claude receives autoMemoryDirectory, Codex uses a managed symlink from
-`~/.codex/memories`, and Antigravity and Pi read the directory directly.
+Claude receives `autoMemoryDirectory`, Codex uses a managed symlink from
+`~/.codex/memories`, and Pi reads the directory directly. For Antigravity and
+Grok, the Guest reads `memory_summary.md` from the current Run's selected
+mount at startup and on resume. It adds a bounded excerpt to the prompt
+when available.
 Archive keys and mounted version IDs remain unchanged. Home format 4 rejects
 older layouts. A rollback also discards incompatible cache entries.
 

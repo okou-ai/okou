@@ -52,6 +52,8 @@ mod heartbeat_monitor;
 mod jsonl_result;
 mod line_reader;
 mod live_context;
+#[cfg(target_os = "linux")]
+mod memory;
 mod message_event_delivery;
 mod native_child;
 mod native_execution;
@@ -969,8 +971,10 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     #[cfg(target_os = "linux")]
     session_reset::clear_framework_session_state(&runtime)?;
     #[cfg(target_os = "linux")]
-    if runtime.framework == env::Framework::Antigravity
-        && let Some(recall) = antigravity::recall_prompt(&config.artifacts)
+    if matches!(
+        runtime.framework,
+        env::Framework::Antigravity | env::Framework::Grok
+    ) && let Some(recall) = memory::recall_prompt(&config.artifacts)
     {
         runtime.append_system_prompt(&recall);
     }

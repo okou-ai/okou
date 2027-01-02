@@ -49,6 +49,7 @@ def complete(request):
 assert sys.argv[1] == "agent" and sys.argv[-1] == "stdio"
 assert "--no-leader" in sys.argv and "--model=grok-4.7" in sys.argv
 assert "--reasoning-effort=high" in sys.argv
+assert os.environ["GROK_MEMORY"] == "0"
 policy = json.loads((home / "hooks/okou.json").read_text())
 rule = policy["hooks"]["PreToolUse"][0]
 assert rule["hooks"][0]["failClosed"]

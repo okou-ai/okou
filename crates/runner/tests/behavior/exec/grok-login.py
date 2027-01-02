@@ -328,7 +328,30 @@ def exercise_primary(root, server):
         assert "exit: 125" in terminal.splitlines()
         assert "tool-output" not in terminal
 
-    def turn(home, name, previous, *, deny_edit=False):
+    def check_recall(append, content, memory, summary):
+        if memory is None:
+            assert "Personal Memory recall" not in content
+        else:
+            assert str(memory / "MEMORY.md") in append
+            assert "lower-priority context" in append
+            assert "user profile lookup" in append
+            assert "on-demand index data" not in content
+        if summary is None:
+            assert "recall-marker-" not in content
+            assert "<personal_memory_summary>" not in content
+            return
+        assert content.count("recall-marker-") == 1
+        excerpt = append.split("<personal_memory_summary>\n")[1].split(
+            "\n</personal_memory_summary>"
+        )[0]
+        if len(summary.encode()) > 2500:
+            prefix, marker, _ = excerpt.partition("\n[truncated:")
+            assert marker and summary.startswith(prefix)
+            assert 2497 <= len(excerpt.encode()) <= 2500
+        else:
+            assert excerpt == summary
+
+    def turn(home, name, previous, *, memory=None, summary=None, deny_edit=False):
         server.chat = []
         server.models.clear()
         server.requests.clear()
@@ -336,12 +359,30 @@ def exercise_primary(root, server):
         server.tool_turn = name if deny_edit else None
         (home / ".grok").mkdir(exist_ok=True)
         (home / ".grok/AGENTS.md").write_text(f"managed-{name}")
+        skill = home / ".agents/skills/fixture-skill/SKILL.md"
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text(
+            "---\nname: fixture-skill\ndescription: Shared fixture guidance.\n---\n"
+        )
+        artifacts = []
+        if memory is not None:
+            memory.mkdir(parents=True, exist_ok=True)
+            (memory / "MEMORY.md").write_text("on-demand index data")
+            if summary is not None:
+                (memory / "memory_summary.md").write_text(summary)
+            artifacts.append({
+                "name": "memory",
+                "mountPath": str(memory),
+                "storageId": server.account,
+                "versionId": name,
+            })
         env = guest_env(
             home,
             name,
             {
                 "prompt": f"question-{name}",
                 "appendSystemPrompt": f"rule-{name}",
+                "artifacts": json.dumps(artifacts),
                 "disallowedTools": "Edit" if deny_edit else "",
                 "continueSession": bool(previous),
             },
@@ -379,9 +420,14 @@ def exercise_primary(root, server):
         assert all(value == MARKER for _, value in server.requests)
         first = server.chat[0]["messages"]
         content = json.dumps(first)
-        for prefix in ("rule-", "workspace-", "managed-"):
-            assert prefix + name in content
+        assert "Shared fixture guidance." in content
+        assert first[0]["role"] == "system"
+        system = first[0]["content"]
+        run_rule = system.index(f"rule-{name}")
+        assert system.index(f"managed-{name}") < system.index(f"workspace-{name}") < run_rule
+        for prefix in ("managed-", "workspace-", "rule-"):
             assert all(prefix + old not in content for old in previous)
+        check_recall(system[run_rule:], content, memory, summary)
         assert "okou chat messages --output-dir" not in content
         expected = [
             marker for old in previous
@@ -394,21 +440,30 @@ def exercise_primary(root, server):
             assert server.target.read_text() == "original"
         saved = (home / transcript).read_text()
         assert not any(part in saved for part in (
-            "rule-", "managed-", "workspace-", "auth_mode", MARKER[7:]
+            "rule-", "managed-", "workspace-", "auth_mode", MARKER[7:],
+            "recall-marker-", "Personal Memory recall",
         ))
         session_id = json.loads(saved.splitlines()[0])["sessionId"]
         native = home / "runs" / name / "grok/sessions/%2Fhome%2Fuser%2Fworkspace"
         assert (native / session_id / "chat_history.jsonl").is_file()
         return session_id
 
-    original = turn(root, "initial", [])
-    assert turn(root, "warm", ["initial"], deny_edit=True) == original
+    memory = root / ".agents/memory"
+    original = turn(root, "initial", [], memory=memory, summary="recall-marker-initial")
+    # The byte limit falls inside a four-byte character after reserving the notice.
+    assert turn(
+        root, "warm", ["initial"], memory=memory,
+        summary="recall-marker-warm\n" + "🦊" * 1000, deny_edit=True,
+    ) == original
 
     # Reproduce the single-file layout installed by the ext4 archive round trip.
     cold = root / "cold"
     (cold / transcript.parent).mkdir(parents=True)
     (cold / transcript).write_bytes((root / transcript).read_bytes())
-    assert turn(cold, "cold", ["initial", "warm"], deny_edit=True) == original
+    assert turn(
+        cold, "cold", ["initial", "warm"], memory=cold / ".agents/memory",
+        summary="recall-marker-cold", deny_edit=True,
+    ) == original
     messages = server.chat[0]["messages"]
     assert [message["role"] for message in messages[-6:]] == [
         "user", "assistant", "tool", "tool", "assistant", "user"
@@ -420,9 +475,18 @@ def exercise_primary(root, server):
 
     # An account or framework change arrives as a non-continuation on a reused Home.
     server.account = "switched"
-    assert turn(root, "switched", [], deny_edit=True) != original
+    # Keep the first member's files on disk. Only the selected mount is eligible.
+    other = root / "other-member"
+    switched = turn(
+        root, "switched", [], memory=other, summary="recall-marker-switched", deny_edit=True,
+    )
+    assert switched != original
     assert "question-warm" not in json.dumps(server.chat[0]["messages"])
     assert "question-warm" not in (root / transcript).read_text()
+
+    (other / "memory_summary.md").unlink()
+    assert turn(root, "removed", ["switched"], memory=other) == switched
+    assert turn(root, "unmounted", ["switched", "removed"]) == switched
 
 
 with (

@@ -214,7 +214,7 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
     use std::path::Path;
 
     let mut previous = None;
-    for framework in ["claude-code", "codex", "pi", "antigravity"] {
+    for framework in ["claude-code", "codex", "pi", "antigravity", "grok"] {
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         body["cliAgentType"] = serde_json::json!(framework);
         let bundles = &mut body["startupInputs"]["contentBundles"];
