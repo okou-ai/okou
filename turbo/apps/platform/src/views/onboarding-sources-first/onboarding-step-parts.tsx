@@ -23,7 +23,7 @@ export function OnboardingIllustration() {
 }
 
 /**
- * A step's card. Its edge matches the sheet around it, and hover stays on the
+ * A guide card. Its edge matches the sheet around it, and hover stays on the
  * warm ramp so it agrees with the fills drawn inside the card.
  */
 export function stepSurface({
@@ -83,27 +83,33 @@ export function OnboardingPosterCard({
   value,
   selected,
   mark,
+  preview,
   title,
   description,
   mobileTitle,
   mobileDescription,
+  className,
 }: {
   readonly value: string;
   readonly selected: boolean;
   readonly mark: ReactNode;
+  /** Takes the place of the mark where the card has room for a picture. */
+  readonly preview?: ReactNode;
   readonly title: string;
   readonly description: string;
   readonly mobileTitle?: string;
   readonly mobileDescription?: string;
+  readonly className?: string;
 }) {
   const mobile = useMobileOnboarding();
   return (
     <label
       className={cn(
-        stepSurface({ interactive: true }),
+        surfaceVariants({ interactive: true }),
         // Share the mark and copy rows so wrapped descriptions cannot move the titles.
         "relative cursor-default overflow-hidden text-center sm:row-span-2 sm:grid sm:grid-cols-1 sm:grid-rows-subgrid",
         "max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:p-4 max-sm:text-left",
+        className,
         selected && "border-primary",
       )}
     >
@@ -126,7 +132,13 @@ export function OnboardingPosterCard({
           aria-hidden="true"
         />
       )}
-      <span className="flex items-center justify-center px-4 pb-7 pt-12 max-sm:size-11 max-sm:flex-none max-sm:rounded-xl max-sm:bg-gray-50 max-sm:p-0">
+      {preview && <span className="hidden p-2 pb-5 sm:block">{preview}</span>}
+      <span
+        className={cn(
+          "flex items-center justify-center px-4 pb-7 pt-12 max-sm:size-11 max-sm:flex-none max-sm:rounded-xl max-sm:bg-gray-50 max-sm:p-0",
+          preview && "sm:hidden",
+        )}
+      >
         {mark}
       </span>
       <span className="block px-8 pb-9 max-sm:min-w-0 max-sm:flex-1 max-sm:p-0 lg:max-xl:px-4">
@@ -159,7 +171,7 @@ export function OnboardingChoiceCard({
   return (
     <label
       className={cn(
-        stepSurface({ interactive: true }),
+        surfaceVariants({ interactive: true }),
         "block cursor-default px-4 py-3.5 max-sm:flex max-sm:min-h-16 max-sm:items-center max-sm:px-3 max-sm:py-2.5 max-sm:last:col-span-2",
         selected && "border-primary",
       )}

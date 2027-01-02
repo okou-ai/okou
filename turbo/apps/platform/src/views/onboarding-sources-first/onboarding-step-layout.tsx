@@ -104,29 +104,28 @@ function OnboardingStepExplanation({
 }) {
   const mobile = useMobileOnboarding();
   const body = mobile ? (mobileDescription ?? description) : description;
-  const intro = (
-    <>
-      <h1 className="mt-8 text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] text-balance lg:text-[34px]">
-        {mobile ? (mobileTitle ?? title) : title}
-      </h1>
-      {body ? (
-        <p className="mt-5 text-base leading-[1.7] text-muted-foreground max-sm:mt-2 max-sm:text-sm max-sm:leading-6">
-          {body}
-        </p>
-      ) : null}
-    </>
-  );
   return (
     <>
       {/* A short title and a long one leave the picture in the same place. */}
       <div
         className={cn(
-          "flex flex-col",
-          guide && "min-h-36 max-[360px]:min-h-44",
-          (illustration || supplement) && "lg:min-h-54 xl:min-h-48",
+          guide &&
+            "flex min-h-36 flex-col max-[360px]:min-h-44 lg:min-h-58 xl:min-h-52",
         )}
       >
-        {intro}
+        <h1
+          className={cn(
+            "mt-12 text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] lg:text-[34px]",
+            guide && "text-balance",
+          )}
+        >
+          {mobile ? (mobileTitle ?? title) : title}
+        </h1>
+        {body ? (
+          <p className="mt-5 text-base leading-[1.7] text-muted-foreground max-sm:mt-2 max-sm:text-sm max-sm:leading-6">
+            {body}
+          </p>
+        ) : null}
       </div>
       {illustration}
       {mobile ? null : <OnboardingTrustPoints points={trustPoints} />}
@@ -219,7 +218,6 @@ function OnboardingStepTopBar({
 function OnboardingStepActions({
   primaryAction,
   primaryLabel,
-  primaryVariant = "default",
   onPrimary,
   primaryDisabled,
   primaryBusy,
@@ -231,8 +229,7 @@ function OnboardingStepActions({
   onBack,
 }: {
   readonly primaryAction?: ReactNode;
-  readonly primaryLabel: ReactNode;
-  readonly primaryVariant?: "default" | "neutral";
+  readonly primaryLabel: string;
   readonly onPrimary: () => void;
   readonly primaryDisabled: boolean;
   readonly primaryBusy: boolean;
@@ -245,93 +242,58 @@ function OnboardingStepActions({
 }) {
   const { t } = useTranslation();
 
-  if (
-    primaryAction === false &&
-    !onBack &&
-    !secondaryAction &&
-    !secondaryLabel
-  ) {
-    return null;
-  }
   return (
     <div
       className={cn(
-        "shrink-0 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-5 max-sm:py-3 lg:px-8",
-        // Reserve the body's scrollbar gutter so the buttons meet the card edges.
-        "sm:overflow-hidden sm:[scrollbar-gutter:stable]",
-        primaryAction === false && "max-sm:hidden",
+        "flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8",
+        // Hold the row's height, so the step does not move when an action appears.
+        primaryAction === false && "max-sm:hidden sm:min-h-[73px]",
+        primaryAction === false && !onBack && "border-transparent",
       )}
     >
-      <div className="mx-auto flex w-full max-w-[640px] flex-wrap items-center justify-between gap-3">
-        {onBack ? (
+      {onBack ? (
+        <Button
+          type="button"
+          size="lg"
+          variant="ghost"
+          onClick={onBack}
+          className="max-sm:hidden"
+        >
+          {t(($) => {
+            return $.onboarding.sourcesFirst.common.back;
+          })}
+        </Button>
+      ) : (
+        <span className="max-sm:hidden" />
+      )}
+      <div className="flex items-center gap-2 max-sm:flex-1">
+        {secondaryAction ? (
+          <div className="max-sm:hidden">{secondaryAction}</div>
+        ) : secondaryLabel && onSecondary ? (
           <Button
             type="button"
             size="lg"
-            variant="ghost"
-            onClick={onBack}
-            className="max-sm:hidden lg:-ml-6"
+            variant="quiet"
+            onClick={onSecondary}
+            disabled={secondaryDisabled}
+            aria-busy={secondaryBusy}
+            className="max-sm:hidden"
           >
-            {t(($) => {
-              return $.onboarding.sourcesFirst.common.back;
-            })}
+            {secondaryLabel}
           </Button>
-        ) : (
-          <span className="max-sm:hidden" />
-        )}
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:flex-1">
-          {secondaryAction ? (
-            <div className="max-sm:hidden">{secondaryAction}</div>
-          ) : secondaryLabel && onSecondary ? (
-            <Button
-              type="button"
-              size="lg"
-              variant="quiet"
-              onClick={onSecondary}
-              disabled={secondaryDisabled}
-              aria-busy={secondaryBusy}
-              // Alone at the end, its label lines up with the controls above.
-              className={cn(
-                "max-sm:hidden",
-                primaryAction === false && "lg:-mr-6",
-              )}
-            >
-              {secondaryLabel}
-            </Button>
-          ) : null}
-          {primaryAction ?? (
-            <Button
-              type="button"
-              size="lg"
-              variant={primaryVariant}
-              onClick={onPrimary}
-              disabled={primaryDisabled}
-              pending={primaryBusy}
-              className="h-auto min-h-10 min-w-[132px] max-w-full py-2 whitespace-normal max-sm:w-full"
-            >
-              {primaryLabel}
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function OnboardingStepBody({
-  mobileFooter,
-  children,
-}: {
-  readonly mobileFooter?: ReactNode;
-  readonly children: ReactNode;
-}) {
-  const mobile = useMobileOnboarding();
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 sm:[scrollbar-gutter:stable] lg:p-8 lg:pt-[max(2rem,50cqh_-_16rem)]">
-      <div className="mx-auto flex min-h-full w-full max-w-[640px] flex-col">
-        {children}
-        {mobile && mobileFooter ? (
-          <div className="mt-5">{mobileFooter}</div>
         ) : null}
+        {primaryAction ?? (
+          <Button
+            type="button"
+            size="lg"
+            onClick={onPrimary}
+            disabled={primaryDisabled}
+            pending={primaryBusy}
+            className="min-w-[132px] max-sm:w-full"
+          >
+            {primaryLabel}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -343,7 +305,7 @@ function OnboardingStepBody({
  * cards that answer it.
  */
 interface OnboardingStepLayoutProps {
-  /** Reserve the introduction on small screens, where the steps stack. */
+  /** Reserve the introduction so the picture stays put between guide steps. */
   readonly guide?: boolean;
   readonly currentStep: number;
   readonly totalSteps: number;
@@ -355,9 +317,7 @@ interface OnboardingStepLayoutProps {
   /** Secondary information follows the task on small screens. */
   readonly mobileFooter?: ReactNode;
   readonly primaryAction?: ReactNode;
-  readonly primaryLabel: ReactNode;
-  /** Use neutral when the step's main action sits in its content. */
-  readonly primaryVariant?: "default" | "neutral";
+  readonly primaryLabel: string;
   readonly onPrimary: () => void;
   readonly primaryDisabled?: boolean;
   readonly primaryBusy?: boolean;
@@ -387,7 +347,6 @@ export function OnboardingStepLayout({
   mobileFooter,
   primaryAction,
   primaryLabel,
-  primaryVariant,
   onPrimary,
   primaryDisabled = false,
   primaryBusy = false,
@@ -402,6 +361,7 @@ export function OnboardingStepLayout({
   children,
 }: OnboardingStepLayoutProps) {
   const { t } = useTranslation();
+  const mobile = useMobileOnboarding();
   const progress = showProgress ? (
     <OnboardingStepProgress current={currentStep} total={totalSteps} />
   ) : null;
@@ -433,10 +393,7 @@ export function OnboardingStepLayout({
       </div>
       <main
         key={currentStep}
-        // Every step starts its 32rem desktop area at the same height, so moving
-        // on never shifts the title. The progress bar starts 2rem earlier to
-        // align the title with the controls.
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto max-lg:[scrollbar-gutter:stable] lg:[container-type:size] lg:grid lg:grid-cols-[minmax(0,calc(50%_-_1.75rem))_minmax(0,calc(50%_+_1.75rem))] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,calc(50%_-_1.75rem))_minmax(0,calc(50%_+_1.75rem))] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
       >
         <OnboardingStepTopBar
           progress={progress}
@@ -449,9 +406,9 @@ export function OnboardingStepLayout({
         />
         {/* The rail is 3.5rem wide, so account for half of it in each track:
             the sheet begins at the viewport's actual midpoint. */}
-        <div className="w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 lg:pt-[max(2rem,50cqh_-_18rem)] lg:pb-10">
+        <div className="w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 lg:pt-28 lg:pb-10">
           <div className="lg:mx-auto lg:w-full lg:max-w-[480px]">
-            <div className="max-sm:hidden lg:min-h-1.5">{progress}</div>
+            {progress ? <div className="max-sm:hidden">{progress}</div> : null}
             <OnboardingStepExplanation
               guide={guide}
               title={title}
@@ -469,13 +426,19 @@ export function OnboardingStepLayout({
             phone drops the sheet: the step runs full-bleed and scrolls as one
             page, so the answers are never squeezed under the question. */}
         <div className="m-2 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background max-sm:m-0 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:rounded-none max-sm:border-0 lg:ml-0 lg:mt-2">
-          <OnboardingStepBody mobileFooter={mobileFooter}>
-            {children}
-          </OnboardingStepBody>
+          <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8">
+            {/* Centred while it fits, scrolled from the top when it does
+                not. */}
+            <div className="flex min-h-full flex-col justify-center max-sm:justify-start">
+              {children}
+              {mobile && mobileFooter ? (
+                <div className="mt-5">{mobileFooter}</div>
+              ) : null}
+            </div>
+          </div>
           <OnboardingStepActions
             primaryAction={primaryAction}
             primaryLabel={primaryLabel}
-            primaryVariant={primaryVariant}
             onPrimary={onPrimary}
             primaryDisabled={primaryDisabled || skipping}
             primaryBusy={primaryBusy}

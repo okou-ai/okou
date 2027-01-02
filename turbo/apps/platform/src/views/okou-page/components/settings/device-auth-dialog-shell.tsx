@@ -78,23 +78,27 @@ export function DeviceAuthDialogShell({
               )}
             </DialogTitle>
           </div>
-          {showPlanUsageNotice ? (
+          {isTerminal || showPlanUsageNotice ? (
             <DialogDescription className="text-left mac-window:select-text">
-              {t(($) => {
-                return $.settings.models.deviceAuth.planUsageNotice;
-              })}
+              {isTerminal && (
+                <span className="block">
+                  {t(($) => {
+                    return $.settings.models.deviceAuth.subscriptionScopeNotice;
+                  })}
+                </span>
+              )}
+              {showPlanUsageNotice && (
+                <span className="block">
+                  {t(($) => {
+                    return $.settings.models.deviceAuth.planUsageNotice;
+                  })}
+                </span>
+              )}
             </DialogDescription>
           ) : null}
         </DialogHeader>
 
         {children}
-        {isTerminal ? (
-          <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
-            {t(($) => {
-              return $.settings.models.deviceAuth.subscriptionScopeNotice;
-            })}
-          </p>
-        ) : null}
       </DialogContent>
     </Dialog>
   );

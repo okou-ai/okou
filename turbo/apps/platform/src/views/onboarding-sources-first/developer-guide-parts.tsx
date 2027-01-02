@@ -60,7 +60,7 @@ export function GuideLayout({
       illustration={illustration}
       supplement={supplement}
       onBack={back && !busy ? goBack : undefined}
-      primaryLabel={primary?.label}
+      primaryLabel={primary?.label ?? ""}
       primaryAction={primary ? undefined : false}
       primaryDisabled={primary?.disabled || busy}
       primaryBusy={busy && Boolean(primary)}

@@ -67,6 +67,9 @@ export const agentConnectEverythingImg = pageAssetUrl(
 export const agentSessionUnavailableImg = pageAssetUrl(
   "assets/agent-session-unavailable-scene-d5bc4b791688.webp",
 );
+export const connectAgentImg = pageAssetUrl(
+  "assets/connect-agent-scene-f17096594a7d.webp",
+);
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
 );

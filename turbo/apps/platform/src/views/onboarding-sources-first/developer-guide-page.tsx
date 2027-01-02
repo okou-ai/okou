@@ -50,6 +50,7 @@ import {
   ClientMark,
   GuidePath,
   GuideRoute,
+  RolePreview,
   GuideScene,
   TaskScene,
 } from "./developer-guide-visual.tsx";
@@ -68,6 +69,7 @@ export function OnboardingRolePage() {
   });
   return (
     <OnboardingStepLayout
+      guide
       currentStep={1}
       totalSteps={6}
       title={title}
@@ -96,9 +98,11 @@ export function OnboardingRolePage() {
         className="mx-auto grid w-full max-w-[640px] gap-y-3 sm:min-h-[300px] sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0"
       >
         <OnboardingPosterCard
+          className="border-border hover:bg-gray-50 dark:hover:bg-card-hover"
           value="source_first"
           selected={role === "source_first"}
-          mark={<BriefcaseBusiness aria-hidden className="size-6 sm:size-11" />}
+          mark={<BriefcaseBusiness aria-hidden className="size-6" />}
+          preview={<RolePreview kind="work" />}
           title={t(($) => {
             return $.onboarding.developer.work;
           })}
@@ -107,9 +111,11 @@ export function OnboardingRolePage() {
           })}
         />
         <OnboardingPosterCard
+          className="border-border hover:bg-gray-50 dark:hover:bg-card-hover"
           value="developer"
           selected={role === "developer"}
-          mark={<CodeXml aria-hidden className="size-6 sm:size-11" />}
+          mark={<CodeXml aria-hidden className="size-6" />}
+          preview={<RolePreview kind="builder" />}
           title={t(($) => {
             return $.onboarding.developer.developer;
           })}

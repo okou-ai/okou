@@ -12,8 +12,8 @@ import { ProviderIcon } from "../okou-page/components/settings/provider-icons.ts
 import {
   channelIosAppIllustrationImg,
   computerUseInstallIllustrationImg,
+  connectAgentImg,
   emptyWorkflowImg,
-  noConnectorImg,
 } from "../okou-page/platform-assets.ts";
 import { stepSurface } from "./onboarding-step-parts.tsx";
 
@@ -65,7 +65,7 @@ const scenes = {
   computer: computerUseInstallIllustrationImg,
   goals: emptyWorkflowImg,
   phone: channelIosAppIllustrationImg,
-  apps: noConnectorImg,
+  apps: connectAgentImg,
 } as const;
 
 /** One picture per task. Connecting an agent shows the connection instead. */
@@ -88,26 +88,19 @@ export function TaskScene() {
   );
 }
 
-function Arc({
-  flip = false,
-  className,
-}: {
-  readonly flip?: boolean;
-  readonly className?: string;
-}) {
+/** Dots travel from the agent to the computer. Both ends sit at one height. */
+function Arc() {
   return (
     <svg
       viewBox="0 0 100 24"
       fill="none"
       aria-hidden="true"
       preserveAspectRatio="none"
-      className={cn(
-        "h-5 min-w-0 flex-1 text-muted-foreground/45 rtl:-scale-x-100",
-        className,
-      )}
+      className="h-5 min-w-0 flex-1 text-muted-foreground/60 rtl:-scale-x-100"
     >
       <path
-        d={flip ? "M4 10Q50 24 96 12" : "M4 14Q50 0 96 12"}
+        d="M4 16Q50 0 96 16"
+        className="motion-safe:animate-[guide-route-flow_0.9s_linear_infinite]"
         stroke="currentColor"
         strokeWidth={2}
         strokeDasharray="0.5 7.5"
@@ -137,7 +130,7 @@ export function GuideRoute({
       {via && (
         <>
           <span className={mark}>{via}</span>
-          <Arc flip />
+          <Arc />
         </>
       )}
       <span className={mark}>{ends[1]}</span>
@@ -192,7 +185,7 @@ export function GuidePath() {
           >
             {index > 0 && (
               <span className="absolute top-[18px] right-[calc(50%+2.25rem)] left-[calc(-50%+2.25rem)] flex">
-                <Arc flip={index === 2} />
+                <Arc />
               </span>
             )}
             <span className={tile}>{node.mark}</span>
@@ -201,6 +194,48 @@ export function GuidePath() {
         );
       })}
     </div>
+  );
+}
+
+/** What each choice opens, drawn small: finished work, or a linked computer. */
+export function RolePreview({ kind }: { readonly kind: "work" | "builder" }) {
+  return (
+    <span
+      aria-hidden
+      className="flex h-44 items-center justify-center rounded-xl bg-muted text-foreground dark:bg-nested-fill"
+    >
+      <span className="relative block h-28 w-44">
+        {kind === "work" ? (
+          <>
+            <span className="absolute top-0 left-2 grid h-28 w-28 content-start gap-2 rounded-lg border border-border bg-card p-3">
+              <Line className="w-3/5 opacity-60" />
+              <Line className="w-full" />
+              <Line className="w-4/5" />
+              <Line className="w-full" />
+              <Line className="w-2/5" />
+            </span>
+            <span className="absolute right-0 bottom-3 flex h-16 w-20 items-end gap-1.5 rounded-lg border border-border bg-card p-3">
+              <i className="h-2/5 flex-1 rounded-sm bg-primary-200" />
+              <i className="h-3/5 flex-1 rounded-sm bg-primary-200" />
+              <i className="h-full flex-1 rounded-sm bg-primary" />
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="absolute top-0 left-0 grid h-24 w-36 content-start gap-2 rounded-lg bg-brand-charcoal p-3 text-on-filled">
+              <SquareTerminal className="size-4" />
+              <Line className="w-3/5 opacity-60" />
+              <Line className="w-4/5" />
+              <Line className="w-2/5" />
+            </span>
+            <span className="absolute right-0 bottom-0 grid h-16 w-20 place-items-center rounded-lg border border-border bg-card">
+              <Laptop className="size-7" />
+              <i className="absolute top-2 right-2 size-1.5 rounded-full bg-primary" />
+            </span>
+          </>
+        )}
+      </span>
+    </span>
   );
 }
 

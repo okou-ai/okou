@@ -69,7 +69,9 @@ test.each(["Codex", "Claude Code"])(
     click(connect);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(planNotice)).toBeVisible();
-    expect(dialog).toHaveAccessibleDescription(planNotice);
+    expect(dialog).toHaveAccessibleDescription(
+      expect.stringContaining(planNotice),
+    );
   },
 );
 
