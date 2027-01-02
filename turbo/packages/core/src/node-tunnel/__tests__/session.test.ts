@@ -326,7 +326,7 @@ describe("node tunnel session", () => {
     session.close();
   });
 
-  it("requires explicit tree feature before opening a tree transfer stream", async () => {
+  it("requires explicit transfer feature before opening a file transfer stream", async () => {
     const link = fakeNode(undefined, {
       ...WELCOME,
       fsFeatures: ["stat", "future"],
@@ -336,19 +336,19 @@ describe("node tunnel session", () => {
     await expect(
       nodeTunnelFetch(session, "svc:fs", {
         method: "POST",
-        path: "/v1/fs/tree",
+        path: "/v1/fs/transfer",
       }),
     ).rejects.toMatchObject({ code: "unsupported" });
     expect(link.opens).toHaveLength(0);
     session.close();
 
-    const treeLink = fakeNode(undefined, {
+    const transferLink = fakeNode(undefined, {
       ...WELCOME,
-      fsFeatures: ["tree", "future"],
+      fsFeatures: ["transfer", "future"],
     });
-    const treeSession = await start(treeLink);
-    expect(treeSession.welcome.fsFeatures).toEqual(["tree"]);
-    treeSession.close();
+    const transferSession = await start(transferLink);
+    expect(transferSession.welcome.fsFeatures).toEqual(["transfer"]);
+    transferSession.close();
   });
 
   it("requires explicit file features before opening a stream", async () => {

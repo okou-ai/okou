@@ -32,8 +32,8 @@ import okio.utf8Size
 
 // Match the native receiver's charge per retained name. A child inherits the
 // space left by its ancestors and releases its own names when the walk leaves it.
-internal class TreeNameBudget(private var remaining: Long = 32L * 1024 * 1024) {
-    fun child() = TreeNameBudget(remaining)
+internal class TransferNameBudget(private var remaining: Long = 32L * 1024 * 1024) {
+    fun child() = TransferNameBudget(remaining)
 
     fun retain(name: String) {
         remaining -= name.utf8Size() + 48
@@ -334,7 +334,7 @@ internal class DocumentTree(
     fun transferChildren(
         parent: PhoneDocument,
         names: Set<String>? = null,
-        budget: TreeNameBudget? = null,
+        budget: TransferNameBudget? = null,
     ): Map<String, PhoneDocument> =
         query(childrenUri(parent)) { cursor ->
             val limit = 65536

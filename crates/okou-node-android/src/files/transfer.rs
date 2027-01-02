@@ -1,4 +1,4 @@
-//! SAF tree endpoint. One request owns the walk, active stream and unpublished stage.
+//! SAF transfer endpoint. One request owns the walk, active stream and unpublished stage.
 //! Only the in-process storage owner resolves a basis. No local path goes on the wire.
 mod receive;
 mod send;
@@ -29,7 +29,7 @@ fn read_file(
     mut left: u64,
     mut consume: impl FnMut(&[u8]) -> files::Result<()>,
 ) -> files::Result<()> {
-    open(file, json!({"op":"treeRead","index":index}))?;
+    open(file, json!({"op":"transferRead","index":index}))?;
     while let Some(bytes) = file.read().map_err(|_| unavailable())? {
         left = left.checked_sub(bytes.len() as u64).ok_or_else(changed)?;
         consume(&bytes)?;
@@ -46,13 +46,17 @@ impl<T: Operation> Saf<T> {
             .await
     }
 
-    pub(super) async fn tree(self, req: Request, slot: UpgradeSlot) -> Response {
+    pub(super) async fn transfer(self, req: Request, slot: UpgradeSlot) -> Response {
         let (request, on_upgrade) = match transfer::open(req).await {
             Ok(value) => value,
             Err(response) => return *response,
         };
         let upload = matches!(request.direction, Direction::Upload);
-        let op = if upload { "treeUpload" } else { "treeDownload" };
+        let op = if upload {
+            "transferUpload"
+        } else {
+            "transferDownload"
+        };
         if let Err(err) = self.command(json!({"op":op,"path":request.path})).await {
             return err.response();
         }

@@ -1902,7 +1902,7 @@ pub fn apply_buffered_from_slice_into(
 }
 
 /// Apply delta ops directly into `out` against a lazily opened basis file
-/// (used for `<= 8 MiB` packed tree batches). Opens the basis only if `ops`
+/// (used for `<= 8 MiB` packed transfer batches). Opens the basis only if `ops`
 /// actually references a valid block range; verifies bounds, length, and BLAKE3.
 pub fn apply_buffered_into(
     ops: &[u8],
@@ -2622,7 +2622,7 @@ mod tests {
             send_stream(src_file, target_len, peer_sig, &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 target_len,
@@ -2681,7 +2681,7 @@ mod tests {
             send_stream(src_file, target_len, peer_sig, &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 target_len,
@@ -2751,7 +2751,7 @@ mod tests {
             send_stream(src_file, base.len() as u64, sig.clone(), &mut sender_io),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 base.len() as u64,
@@ -2788,7 +2788,7 @@ mod tests {
             ),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 tail_edited.len() as u64,
@@ -2829,7 +2829,7 @@ mod tests {
             ),
             apply_stream(
                 &mut receiver_io,
-                || dest.stage(None),
+                || dest.stage(),
                 &sig,
                 Some(basis_file),
                 reordered.len() as u64,

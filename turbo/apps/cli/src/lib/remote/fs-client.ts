@@ -39,7 +39,7 @@ export async function runFileTransfer(
     const [code, signal] = await once(child, "close");
     if (code !== 0) {
       throw new Error(
-        `okou-node file transfer failed (${String(code ?? signal)}). Check helper and device support for tree transfers.`,
+        `okou-node file transfer failed (${String(code ?? signal)}). Check helper and device support for file transfers.`,
       );
     }
   } finally {

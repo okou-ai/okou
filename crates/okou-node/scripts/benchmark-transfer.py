@@ -96,7 +96,7 @@ def transfer(args, engine, direction, src, dst, env):
     if native:
         command.append("__fs")
     command.extend([direction, str(src) if native else f"{src}/", str(dst),
-                    "--device-id", args.device_id, "--reason", "Git tree benchmark"])
+                    "--device-id", args.device_id, "--reason", "Git transfer benchmark"])
     if native:
         command.append("--stats")
     # wait4 includes the packaged CLI and its foreground descendants only.
@@ -170,13 +170,13 @@ def benchmark(args, scratch):
                         expected = snapshot(src)
                         result = transfer(args, engine, direction, src, dst, env)
                         if snapshot(dst) != expected:
-                            raise RuntimeError(f"Tree mismatch: {engine} {direction} {step}")
+                            raise RuntimeError(f"Transfer mismatch: {engine} {direction} {step}")
                         if step == "repeat" and (result["bytes"] or result["copied"]):
                             raise RuntimeError("Unchanged files transferred")
                         size = sum(entry[0] for entry in expected.values() if entry)
                         emit(engine=engine, direction=direction, step=step, run=run,
                              repeat=step_index - len(setup) + 1 if step == "repeat" else None,
-                             treeBytes=size, **result)
+                             totalBytes=size, **result)
                     if archive and engine == "native":
                         # The pinned archive's install.sh is 8,288 bytes.
                         path = src / "install.sh"

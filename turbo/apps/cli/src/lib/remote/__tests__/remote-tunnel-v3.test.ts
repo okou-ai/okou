@@ -251,18 +251,18 @@ describe("CLI Tunnel v3 native QUIC", () => {
     onTestFinished(daemon.close);
     async function connect(protocol: string) {
       const client = createConnection(daemon.socketPath);
-      client.write(JSON.stringify({ type: "tree", protocol }) + "\n");
+      client.write(JSON.stringify({ type: "transfer", protocol }) + "\n");
       const [line] = await once(client, "data");
       return { client, reply: JSON.parse(String(line)) as unknown };
     }
-    const protocol = "okou-tree/1";
+    const protocol = "okou-transfer/1";
     for (const version of ["old", protocol]) {
       const { client, reply } = await connect(version);
       client.destroy();
       expect(reply).toMatchObject({ ok: false });
     }
     expect(reserveDirectStream).not.toHaveBeenCalled();
-    features.push("tree");
+    features.push("transfer");
     const deadline = expiry * 1000;
     using clock = vi.spyOn(Date, "now").mockReturnValue(deadline - 500);
     const first = await connect(protocol);

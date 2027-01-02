@@ -21,7 +21,7 @@ use okou_node::config::{
 };
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
-use okou_node::node::files::transfer::tree;
+use okou_node::node::files::transfer;
 use okou_node::node::iroh::cli::IrohCommand;
 use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{InstallOptions, install_user_service, service_file};
@@ -44,7 +44,7 @@ enum Command {
     #[command(name = "__fs", hide = true)]
     FileTransfer {
         socket: PathBuf,
-        direction: tree::Direction,
+        direction: transfer::Direction,
         local: PathBuf,
         remote: String,
         reason: String,
@@ -282,7 +282,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             // Drop private download stages on SIGINT/SIGTERM just as on an I/O error.
             let result = tokio::select! {
                 () = wait_for_shutdown_signal() => return Err("Transfer cancelled. The destination may be partial.".into()),
-                result = tree::via_daemon(&socket, direction, &local, &remote, &reason) => result
+                result = transfer::via_daemon(&socket, direction, &local, &remote, &reason) => result
                     .map_err(|err| format!("Transfer failed. The destination may be partial. {err}"))?,
             };
             if stats {

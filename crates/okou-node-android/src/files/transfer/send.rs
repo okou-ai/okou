@@ -65,7 +65,7 @@ impl<T: Operation> Saf<T> {
             // concurrently also interrupts a blocked provider scan on disconnect.
             let (mut reader, mut writer) = tokio::io::split(&mut *io);
             let offer = async {
-                let page = self.command(json!({"op":"treeNext"})).await;
+                let page = self.command(json!({"op":"transferNext"})).await;
                 let page: Offer = match page {
                     Ok(body) => serde_json::from_value(body).map_err(io::Error::from)?,
                     Err(err) => {
@@ -166,7 +166,7 @@ impl<T: Operation> Saf<T> {
                 return Err(unavailable().into());
             }
             let item = batch.pop().ok_or_else(unavailable)?;
-            self.command(json!({"op":"treeRead","index":item.index}))
+            self.command(json!({"op":"transferRead","index":item.index}))
                 .await?;
             let source = Source {
                 file: self.0.clone(),

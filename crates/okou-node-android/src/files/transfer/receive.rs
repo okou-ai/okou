@@ -168,12 +168,12 @@ fn reconstruct(
 
 impl<T: Operation> delta::Stage for &Saf<T> {
     async fn write(&mut self, chunk: &[u8]) -> files::Result<()> {
-        self.append_tree(Bytes::copy_from_slice(chunk)).await
+        self.append_transfer(Bytes::copy_from_slice(chunk)).await
     }
 }
 
 impl<T: Operation> Saf<T> {
-    async fn append_tree(&self, bytes: Bytes) -> files::Result<()> {
+    async fn append_transfer(&self, bytes: Bytes) -> files::Result<()> {
         self.call(move |file| check_status(file.write(&bytes).map_err(|_| unavailable())?, 200))
             .await
     }
@@ -203,7 +203,7 @@ impl<T: Operation> Saf<T> {
                 let (_, _, outcome) = delta::apply_stream(
                     io,
                     || async {
-                        self.command(json!({"op":"treeStage","index":index}))
+                        self.command(json!({"op":"transferStage","index":index}))
                             .await?;
                         Ok(self)
                     },
@@ -241,14 +241,14 @@ impl<T: Operation> Saf<T> {
             Ok(publication)
         } else if size > wire::MAX_BYTES {
             self.command(
-                json!({"op":"treeStage","index":batch.first().ok_or_else(unavailable)?.index}),
+                json!({"op":"transferStage","index":batch.first().ok_or_else(unavailable)?.index}),
             )
             .await?;
             let mut left = size;
             while left > 0 {
                 let len = left.min(wire::CHUNK as u64);
                 let (bytes, _) = decoder.read(io, len as usize).await?;
-                self.append_tree(bytes).await?;
+                self.append_transfer(bytes).await?;
                 left -= len;
             }
             Ok(Publication {
@@ -275,7 +275,7 @@ impl<T: Operation> Saf<T> {
                 }
             }
             let mut prepared = self
-                .command(json!({"op":"treePrepare","entries":entries}))
+                .command(json!({"op":"transferPrepare","entries":entries}))
                 .await?;
             let versions: Vec<Option<ExistingFile>> = serde_json::from_value(
                 prepared.get_mut("versions").ok_or_else(unavailable)?.take(),
@@ -363,7 +363,7 @@ impl<T: Operation> Saf<T> {
                     apply_change(
                         file,
                         json!({
-                            "op": "treeCommit",
+                            "op": "transferCommit",
                             "copies": copies,
                             "skips": skipped,
                             "touches": publication.touches,

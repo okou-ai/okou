@@ -567,7 +567,7 @@ impl Walk {
                     version,
                 })
             }
-            _ => Err(Error::BadRequest("Unsupported entry in transfer tree")),
+            _ => Err(Error::BadRequest("Unsupported entry in transfer")),
         }
     }
 
@@ -666,7 +666,7 @@ impl Walk {
                 let child_path = parent.path.join(name);
                 self.push_directory(name, child_path, opened, &meta, store)
             }
-            _ => Err(Error::BadRequest("Unsupported entry in transfer tree")),
+            _ => Err(Error::BadRequest("Unsupported entry in transfer")),
         }
     }
 
@@ -682,7 +682,7 @@ impl Walk {
         if let Some(pending) = self.pending.take() {
             self.encoded.extend_from_slice(&pending.encoded);
             if self.encoded.len() >= MAX_HEADER_BYTES {
-                return Err(Error::BadRequest("Tree entry too large"));
+                return Err(Error::BadRequest("Transfer entry too large"));
             }
             items.push(Item {
                 kind: pending.kind,
@@ -703,7 +703,7 @@ impl Walk {
             // Reserve the closing bracket.
             if self.encoded.len() >= MAX_HEADER_BYTES {
                 if items.len() == first {
-                    return Err(Error::BadRequest("Tree entry too large"));
+                    return Err(Error::BadRequest("Transfer entry too large"));
                 }
                 let encoded = self
                     .encoded
@@ -1642,7 +1642,7 @@ async fn send_window(
                         }
                     }
                     Some(Plan::Skip) => skipped.push(item),
-                    _ => return Err(Error::BadRequest("Invalid tree decision").into()),
+                    _ => return Err(Error::BadRequest("Invalid transfer decision").into()),
                 }
             }
             ItemKind::Directory => {
@@ -1790,7 +1790,7 @@ async fn send_window(
     }
 }
 
-pub(super) async fn tree(
+pub(super) async fn run(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
 ) -> Result<Stats, TransferError> {

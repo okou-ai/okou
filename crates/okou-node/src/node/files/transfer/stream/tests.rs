@@ -22,7 +22,7 @@ async fn stage(path: &Path) -> Upload {
     Destination::inspect(path.to_owned())
         .await
         .unwrap()
-        .stage(None)
+        .stage()
         .await
         .unwrap()
 }
@@ -326,7 +326,7 @@ async fn download_cannot_move_to_a_new_parent_while_waiting_for_the_offer() {
     let destination = Destination::inspect(parent.join("file")).await.unwrap();
     fs::rename(&parent, &moved).unwrap();
     fs::create_dir(&parent).unwrap();
-    let pending = destination.stage(None).await.unwrap();
+    let pending = destination.stage().await.unwrap();
     assert!(pending.finish(Some(ATTRIBUTES)).await.is_err());
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
     assert_eq!(fs::read_dir(moved).unwrap().count(), 0);

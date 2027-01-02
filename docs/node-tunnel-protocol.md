@@ -405,7 +405,7 @@ opening target streams. On failure the node sends `error` and closes the link.
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
-    "tree"
+    "transfer"
   ],
   "limits": {
     "maxStreams": 128
@@ -858,7 +858,7 @@ failure, the host observes the change or the request ends.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive`, `renameOverwrite` and `tree` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite` and `transfer` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -1116,11 +1116,11 @@ Older nodes can return 404 or 405. The client can keep showing the folder basena
 The public CLI uses rsync over `svc:exec` for devices. Thread transfers
 and the internal `okou remote __fs` commands use `svc:fs` with an exact
 destination path. Files and directories use one upgraded stream
-(`okou-tree/1`). Android needs only the file service.
+(`okou-transfer/1`). Android needs only the file service.
 
 #### Large-file compression
 
-`okou-tree/1` splits each pure-`copy` file larger than 8 MiB into consecutive
+`okou-transfer/1` splits each pure-`copy` file larger than 8 MiB into consecutive
 1 MiB chunks. The last chunk can be shorter. Derive each chunk's logical length
 from the remaining file size.
 
@@ -1134,12 +1134,12 @@ Reject zero or oversized lengths. Bound decoding by the logical length
 and require that many output bytes. Stage at most two chunks in flight so the
 receiver can overlap reading and decompressing chunk `i+1` with writing chunk
 `i` to the unpublished stage. A bad or incomplete chunk aborts and removes the
-stage before commit. The sender verifies the source and commits once per tree
-batch.
+stage before commit. The sender verifies the source and commits once per
+transfer batch.
 
 #### Adaptive block reuse
 
-`okou-tree/1` builds BLAKE3 block reuse directly into the protocol. Only the
+`okou-transfer/1` builds BLAKE3 block reuse directly into the protocol. Only the
 receiver needs random access. For each readable, writable regular destination,
 use rolling block signatures if both files are at least 4 KiB and the raw
 signature is strictly smaller than one quarter of the offered size. Smaller
@@ -1198,15 +1198,15 @@ the exact reconstructed byte length and 32-byte end-to-end BLAKE3 digest over
 the actual written bytes, rechecks the basis `FileVersion`, and publishes only
 after receiving `"commit"` with the usual destination `IfVersion` checks.
 
-#### Native tree transfer
+#### Native file transfer
 
-Desktop, standalone and Sandbox hosts advertise `tree` in `fsFeatures`
+Desktop, standalone and Sandbox hosts advertise `transfer` in `fsFeatures`
 for authorized file sessions. Android advertises it when the embedded
-file handler supports tree transfers.
-Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`, and a JSON body of at most
+file handler supports file transfers.
+Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/transfer`
+with `Connection: Upgrade`, `Upgrade: okou-transfer/1`, and a JSON body of at most
 64 KiB such as `{"direction":"upload","path":"~/project"}` (for a file, symbolic
-link, or directory). Use `download` for the reverse direction. Require the `tree`
+link, or directory). Use `download` for the reverse direction. Require the `transfer`
 feature and a matching `101 Switching Protocols` response. No query options or
 HTTP preconditions apply. Each control record uses the tunnel's four-byte
 big-endian length and up to 64 KiB of UTF-8 JSON. Each endpoint uses an exact
@@ -1403,7 +1403,7 @@ modification time, and check the pinned parent. Apply the source mode subject to
 creation defaults (umask or inherited permissions) before exclusive creation,
 retain existing access rules on version-checked replacement as in PUT, and leave
 skipped files untouched. Unlike standalone PUT—which calls `sync_all` before
-publishing—bulk tree transfers publish atomically via staged `linkat`/`renameat`
+publishing—streaming transfers publish atomically via staged `linkat`/`renameat`
 without per-file `fsync` or volume `F_FULLFSYNC`, matching default `rsync`
 writeback durability while guaranteeing no partially written file is exposed at
 the destination path. Where available on Linux, create new buffered files as
@@ -1429,8 +1429,8 @@ The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <re
 or `okou remote __fs download <remote> <local>` with `--device-id` and
 `--reason`. The file daemon requests only `svc:fs`.
 The local helper sends one newline-delimited
-`{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
-`{"ok":true,"protocol":"okou-tree/1"}` reply before sending HTTP. The reply
+`{"type":"transfer","protocol":"okou-transfer/1"}` message and requires a matching
+`{"ok":true,"protocol":"okou-transfer/1"}` reply before sending HTTP. The reply
 can include the existing activity thread labels. Keep the local path in the
 helper. A missing feature or failed transfer stops the command without a retry.
 Optional `--stats` reports helper elapsed time in milliseconds, regular file

@@ -860,7 +860,7 @@ impl Target {
     }
 }
 
-struct Tree {
+struct Receiver {
     root: Option<Target>,
     _root_parent_fd: Option<HeldFd>,
     stack: Vec<StackEntry>,
@@ -938,7 +938,7 @@ async fn stage_single_file(
             )
         }
     };
-    let stage = dest.stage(None).await?;
+    let stage = dest.stage().await?;
     Ok((stage, deferred_parent, deferred_target))
 }
 
@@ -1005,7 +1005,7 @@ struct CheckedName {
     bytes: usize,
 }
 
-impl Tree {
+impl Receiver {
     fn validate_child_name(&self, name: &str) -> files::Result<CheckedName> {
         let dir = self
             .stack
@@ -1014,7 +1014,7 @@ impl Tree {
         check_name(name)?;
         let parent_len = dir.dir.path.as_os_str().len();
         if parent_len + 1 + name.len() >= libc::PATH_MAX as usize {
-            return Err(Error::BadRequest("Tree path is too long"));
+            return Err(Error::BadRequest("Transfer path is too long"));
         }
         // macOS volumes can resolve canonically equivalent spellings to
         // the same entry. Keep the original path and normalize only the key.
@@ -2576,7 +2576,7 @@ impl Prepared {
                         let file = batch
                             .into_iter()
                             .next()
-                            .ok_or(Error::BadRequest("Missing tree file"))?;
+                            .ok_or(Error::BadRequest("Missing transfer file"))?;
                         let old = file
                             .existing
                             .ok_or(Error::BadRequest("Missing reuse basis"))?;
@@ -2665,7 +2665,7 @@ impl Prepared {
                         let file = batch
                             .into_iter()
                             .next()
-                            .ok_or(Error::BadRequest("Missing tree file"))?;
+                            .ok_or(Error::BadRequest("Missing transfer file"))?;
                         let (mut stage, deferred_parent, deferred_target) =
                             stage_single_file(&file, fits_single, open_dirs).await?;
                         stats.payload_bytes += stream::read_data(io, &mut stage, file.size).await?;
@@ -2686,9 +2686,10 @@ impl Prepared {
                 }
             };
             if frame::read_json::<String>(io).await? != stream::COMMIT {
-                return Err(
-                    Error::BadRequest("Expected tree commit after source verification").into(),
-                );
+                return Err(Error::BadRequest(
+                    "Expected transfer commit after source verification",
+                )
+                .into());
             }
             let following = batches.next();
             let last = following.is_none();
@@ -3283,7 +3284,7 @@ async fn receive(
     caches: Option<&super::Caches>,
     directory_limit: usize,
 ) -> Result<Stats, TransferError> {
-    let mut tree = Tree {
+    let mut receiver = Receiver {
         root: Some(root),
         _root_parent_fd: None,
         stack: Vec::new(),
@@ -3299,14 +3300,18 @@ async fn receive(
     let mut scratch = ReceiveScratch::default();
     let mut manifest_decoder = ManifestDecoder::new()?;
     loop {
-        for entry in &mut tree.stack {
+        for entry in &mut receiver.stack {
             entry.skip_dir_idx = None;
         }
         let mut prepared = Prepared {
-            prev_stack: tree.stack.iter().map(|entry| entry.dir.clone()).collect(),
+            prev_stack: receiver
+                .stack
+                .iter()
+                .map(|entry| entry.dir.clone())
+                .collect(),
             ..Default::default()
         };
-        let mut depth = tree.stack.len();
+        let mut depth = receiver.stack.len();
         let frames = manifest_decoder.window(io, &mut depth).await?;
         stats.manifest_frames += frames.len() as u64;
         let open = open_dirs.clone();
@@ -3314,23 +3319,26 @@ async fn receive(
             .acquire_prepare(open_dirs.load(Ordering::Acquire), directory_limit)
             .await;
         let prepare_limit = prepare_lease.dir_limit;
-        (tree, prepared) = native::run_change(move |cancelled| {
+        (receiver, prepared) = native::run_change(move |cancelled| {
             for frame in frames {
-                tree.prepare(frame, &mut prepared, &open, prepare_limit, cancelled)?;
+                receiver.prepare(frame, &mut prepared, &open, prepare_limit, cancelled)?;
             }
-            tree.verify_open_locations()?;
-            tree.release_scan_handles();
-            Ok((tree, prepared))
+            receiver.verify_open_locations()?;
+            receiver.release_scan_handles();
+            Ok((receiver, prepared))
         })
         .await?;
         drop(prepare_lease);
         stats.manifest_windows += 1;
-        let stack_dirs: Vec<Arc<DeferredDir>> =
-            tree.stack.iter().map(|entry| entry.dir.clone()).collect();
+        let stack_dirs: Vec<Arc<DeferredDir>> = receiver
+            .stack
+            .iter()
+            .map(|entry| entry.dir.clone())
+            .collect();
         prepared
             .transfer(io, &ctx, &mut stats, &stack_dirs, &mut scratch)
             .await?;
-        if tree.stack.is_empty() {
+        if receiver.stack.is_empty() {
             stream::final_receipt(io).await;
             return Ok(stats);
         }
@@ -3338,7 +3346,7 @@ async fn receive(
     }
 }
 
-pub(super) async fn tree(
+pub(super) async fn run(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     root: Target,
     caches: Option<&super::Caches>,

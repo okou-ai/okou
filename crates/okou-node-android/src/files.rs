@@ -2,7 +2,7 @@
 //! Keep HTTP parsing and flow control in the existing node HTTP server.
 #[cfg(test)]
 mod tests;
-mod tree;
+mod transfer;
 
 use std::{io, sync::Arc};
 
@@ -255,7 +255,7 @@ async fn handle(
     }
     let saf = Saf(operation);
     if req.method() == hyper::Method::POST && req.uri().path() == files::transfer::wire::ROUTE {
-        return saf.tree(req, slot).await;
+        return saf.transfer(req, slot).await;
     }
     files::handle(req, saf).await
 }

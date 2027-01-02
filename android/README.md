@@ -487,7 +487,7 @@ either the selection or the document's write flag disallows editing.
 Read and write access is enabled whenever the persisted SAF grant includes
 write permission and the selected root advertises `FLAG_DIR_SUPPORTS_CREATE`.
 Writes operate directly through SAF without requesting all-files access or
-pinning POSIX directory descriptors: single-file uploads and large tree files
+pinning POSIX directory descriptors: single-file uploads and large transfer files
 stage in app-private cache so cancelled or revoked transfers never truncate
 existing files or leave temporary files in user folders, and commits create
 exact-named SAF documents (guarding against provider ` (1)` collision renames
@@ -495,7 +495,7 @@ and MIME extension drift) or overwrite existing files in place (`wt`, or `rw`
 with `Os.fstat` verification before truncation when `expectedVersion` is set).
 Directory creation (`mkdir`), deletion (`remove`, checking that directories
 are empty before non-recursive `deleteDocument`), same-tree rename/move
-(`rename` with `overwrite=false`), and `POST /v1/fs/tree` uploads all use SAF.
+(`rename` with `overwrite=false`), and `POST /v1/fs/transfer` uploads all use SAF.
 Android omits `renameOverwrite` from `fsFeatures` and returns `501` for
 `rename(overwrite=true)` and cross-tree moves. Creation of missing parents and
 recursive deletion each require an explicit request; failures after a
@@ -514,7 +514,7 @@ version from a read and compare the returned version with the next read. Reuse
 the old `expectedVersion` for a range and another PUT; both should return
 `412` and preserve the first save. Also check that `If-None-Match: *` never
 replaces an existing file, `remove` refuses non-empty directories unless
-`recursive=true`, and repeat `tree` uploads skip rewriting unchanged files.
+`recursive=true`, and repeat `transfer` uploads skip rewriting unchanged files.
 Change a file during a search; the search should finish without a permission
 error and a new search from both home and the mount should reflect the change.
 Exercise a read-only provider and removable storage, including unmounting
