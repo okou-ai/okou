@@ -60,6 +60,26 @@ async fn grok_queues_skill_follow_ups_and_delivers_cancellation() -> TestResult 
 }
 
 #[tokio::test]
+async fn grok_limits_forbidden_diagnostics_to_fixed_prompt_hints() -> TestResult {
+    for mode in [
+        "forbidden-oauth",
+        "forbidden-team",
+        "forbidden-free",
+        "forbidden-multiple",
+        "forbidden-rpc",
+        "forbidden-envelope",
+        "forbidden-unknown",
+        "forbidden-quoted",
+        "forbidden-malformed",
+        "forbidden-setup",
+        "quota-403",
+    ] {
+        exercise(mode).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn grok_requires_compatible_runtime_and_structured_success_even_on_clean_exit() -> TestResult
 {
     for mode in [
@@ -67,7 +87,7 @@ async fn grok_requires_compatible_runtime_and_structured_success_even_on_clean_e
         "model",
         "auth",
         "credits",
-        "restricted",
+        "forbidden",
         "quota",
         "throttle",
         "gateway",
@@ -220,9 +240,9 @@ async fn exercise(mode: &str) -> TestResult {
         })
         .await?;
     controlled?;
-    if let Some(failure) =
-        guest_agent::failure_diagnostics::select_cli_failure(&config, metadata.captured(), &result)
-    {
+    let failure =
+        guest_agent::failure_diagnostics::select_cli_failure(&config, metadata.captured(), &result);
+    if let Some(failure) = &failure {
         assert_eq!(
             failure
                 .diagnostic
@@ -355,8 +375,31 @@ async fn exercise(mode: &str) -> TestResult {
         let expected = match mode {
             "auth" => Some(FailureReason::InvalidCredentials),
             "credits" => Some(FailureReason::ProviderInsufficientCredits),
-            "restricted" => Some(FailureReason::ProviderModelRestricted),
-            "quota" => Some(FailureReason::UsageLimit),
+            "quota" | "quota-403" => Some(FailureReason::UsageLimit),
+            mode if mode.starts_with("forbidden") => {
+                let message = match mode {
+                    "forbidden-oauth" => "Grok rejected the request (HTTP 403, OAuth2 required)",
+                    "forbidden-team" => {
+                        "Grok rejected the request (HTTP 403, missing team permission)"
+                    }
+                    "forbidden-free" => {
+                        "Grok rejected the request (HTTP 403, free usage exhausted)"
+                    }
+                    _ => "Grok rejected the request (HTTP 403)",
+                };
+                assert_eq!(diagnostic.message, message, "{mode}");
+                let failure = failure.unwrap();
+                assert_eq!(failure.message, message, "{mode}");
+                assert_eq!(
+                    failure.diagnostic.failure_reason,
+                    Some(FailureReason::ProviderBadRequest),
+                    "{mode}"
+                );
+                let terminal = events.last().unwrap();
+                assert_eq!(terminal["result"], message, "{mode}");
+                assert_eq!(terminal["failureReason"], "provider_bad_request", "{mode}");
+                Some(FailureReason::ProviderBadRequest)
+            }
             "throttle" => Some(FailureReason::ProviderRateLimited),
             "gateway" | "server" => Some(FailureReason::ProviderServerError),
             "denied" => {

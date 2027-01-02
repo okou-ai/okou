@@ -12,10 +12,15 @@ mode = os.environ["GROK_TEST_MODE"]
 session = "01a2d534-a687-7371-b877-0c26c709fb84"
 sessions = home / "sessions" / "%2Fhome%2Fuser%2Fworkspace"
 previous = "01a2d5e2-5188-7ba0-be83-bb1f082a9c27"
+oauth_detail = "private [WKE=unauthorized:oauth2-auth-required]"
 
 
 def send(**message):
     print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+def forbidden(detail):
+    return {"http_status": 403, "message": f"API error (status 403 Forbidden): {detail}"}
 
 
 def update(index, kind, **fields):
@@ -81,6 +86,12 @@ for line in sys.stdin:
         )
     elif method == "authenticate":
         assert params["methodId"] == "cached_token" and params["_meta"]["headless"]
+        if mode == "forbidden-setup":
+            send(
+                id=msg["id"],
+                error={"code": -32603, "message": "Internal error", "data": forbidden(oauth_detail)},
+            )
+            continue
         send(id=msg["id"], result={})
     elif method == "session/new":
         assert params["cwd"] == os.getcwd()
@@ -197,7 +208,17 @@ for line in sys.stdin:
             code, data = {
                 "auth": (-32603, {"http_status": 401}),
                 "credits": (-32603, {"http_status": 402}),
-                "restricted": (-32603, {"http_status": 403}),
+                "forbidden": (-32603, {"http_status": 403}),
+                "forbidden-oauth": (-32603, forbidden(oauth_detail)),
+                "forbidden-team": (-32603, forbidden("private [WKE=permissions:team-member-missing-acl]")),
+                "forbidden-free": (-32603, forbidden("[WKE=subscription:free-usage-exhausted]")),
+                "forbidden-multiple": (-32603, forbidden("[WKE=private] [WKE=subscription:free-usage-exhausted]")),
+                "forbidden-rpc": (-32602, forbidden(oauth_detail)),
+                "forbidden-envelope": (-32603, {"http_status": 403, "message": oauth_detail}),
+                "forbidden-unknown": (-32603, forbidden("quota_exceeded: private [WKE=private:account]")),
+                "forbidden-quoted": (-32603, forbidden("private [WKE=subscription:free-usage-exhausted] quoted")),
+                "forbidden-malformed": (-32603, {"http_status": 403, "message": ["private"]}),
+                "quota-403": (-32603, {**forbidden(oauth_detail), "code": "quota_exceeded"}),
                 "gateway": (-32603, {"http_status": 502}),
                 "quota": (-32003, {"code": "insufficient_quota", "http_status": 429}),
                 "throttle": (-32003, "HTTP 429"),
