@@ -395,6 +395,17 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             search.reads("Product", true).onEach { ranked++ }.launchIn(backgroundScope)
             runCurrent()
             assertEquals(1, chats.subscriptionCount.value)
+
+            // A new checkpoint can replay the same rows into a different list.
+            val replay = CountingMentionChats(listOf(source.copy(), other.copy()))
+            chats.value = ChatListUiState(confirmedThreads = replay, confirmedAt = 1L)
+            runCurrent()
+            val afterReplay = replay.reads
+            assertEquals("Original", hits.first().currentSource()?.title)
+            val next = search.reads("summary", false).first().load()
+            assertEquals("Original", next.single().currentSource()?.title)
+            assertEquals(afterReplay, replay.reads)
+
             fun update(vararg threads: ConfirmedChat) {
                 chats.value = ChatListUiState(confirmedThreads = threads.toList())
                 runCurrent()

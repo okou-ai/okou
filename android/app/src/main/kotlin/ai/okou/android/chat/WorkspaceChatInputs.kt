@@ -203,14 +203,12 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(
                 )
 
             val updates = flow {
-                this@composerMentionDirectory.map { it.confirmedThreads }
-                    .distinctUntilChanged { a, b -> a === b }
-                    .collect { threads ->
-                        if (threads != sources.value.threads) {
-                            sources.value = ArtifactSources(threads, destination)
-                            emit(catalog(threads))
-                        }
-                    }
+                this@composerMentionDirectory.collect { state ->
+                    val threads = state.confirmedThreads
+                    if (sources.value.reuseFor(threads)) return@collect
+                    sources.value = ArtifactSources(threads, destination)
+                    emit(catalog(threads))
+                }
             }
             return ComposerMentionCatalogObservation(catalog(initial), updates)
         }
@@ -279,7 +277,17 @@ internal fun composerMentions(
     )
 
 // Shared across edits in one picker, built only for a local artifact lookup.
-private class ArtifactSources(val threads: List<ConfirmedChat>, destination: MentionDestination) {
+private class ArtifactSources(threads: List<ConfirmedChat>, destination: MentionDestination) {
+    // Track equal replays by identity on the UI thread. The worker indexes the original rows.
+    private var confirmed = threads
+
+    fun reuseFor(latest: List<ConfirmedChat>): Boolean {
+        if (latest === confirmed) return true
+        if (latest != confirmed) return false
+        confirmed = latest
+        return true
+    }
+
     private val visible = lazy {
         val byId = HashMap<String, ConfirmedChat>(threads.size)
         for (chat in threads) if (chat.hidden != true) byId[chat.id] = chat
@@ -310,7 +318,7 @@ private class ArtifactSources(val threads: List<ConfirmedChat>, destination: Men
     fun source(id: String, latest: List<ConfirmedChat>): ComposerArtifactSource? {
         // A tap may arrive before the collector or the background projection catches up.
         val chat =
-            if (latest === threads && visible.isInitialized()) visible.value[id]
+            if (latest === confirmed && visible.isInitialized()) visible.value[id]
             else latest.visibleChat(id)
         return chat?.let { ComposerArtifactSource(it.title) }
     }
