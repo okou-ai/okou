@@ -984,7 +984,6 @@ internal fun computeTableColumnWidths(
     layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): List<Dp> =
     with(density) {
-        android.os.Trace.beginSection("benchWidth")
         val wordCap = MarkdownTableWordMaximum + MarkdownTableHorizontalPadding * 2
         val maximum = maxOf(available, wordCap)
         val header = body.copy(fontWeight = FontWeight.SemiBold)
@@ -1104,7 +1103,7 @@ internal fun computeTableColumnWidths(
             natural.add(wanted)
             floors.add(minOf(wanted, maxOf(longestWord, baseFloor)))
         }
-        sharedColumnWidths(natural, floors, available).also { android.os.Trace.endSection() }
+        sharedColumnWidths(natural, floors, available)
     }
 
 internal data class TableTokenRange(val start: Int, val end: Int) {
@@ -1387,8 +1386,6 @@ private fun MarkdownTable(
                     },
                 ) {
                     for ((column, cell) in row.withIndex()) {
-                        android.os.Trace.beginSection("benchCell")
-                        android.os.Trace.endSection()
                         val cellPath = "$path/$index/$column"
                         val cellHighlighted = highlights.isHighlighted(cellPath)
                         val cellModifier =
