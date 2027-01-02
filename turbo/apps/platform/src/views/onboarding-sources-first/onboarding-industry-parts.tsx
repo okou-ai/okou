@@ -3,10 +3,10 @@ import {
   SecurityDetailsLink,
   useComplianceTitle,
 } from "../components/compliance-badges.tsx";
-import { ILLUSTRATION_BASE } from "./onboarding-step-parts.tsx";
 import { ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 export function OnboardingSecurityLink() {
   const { t, i18n } = useTranslation();
@@ -30,10 +30,8 @@ export function OnboardingCompliance() {
 
   return (
     <section aria-label={title} className="mt-10">
-      <img
-        src={`${ILLUSTRATION_BASE}v3-compliance-fit_480.png`}
-        srcSet={`${ILLUSTRATION_BASE}v3-compliance-fit_960.png 2x`}
-        alt=""
+      <ProductIllustration
+        name="onboarding-compliance"
         className="mb-4 h-28 w-auto"
       />
       <div className="flex items-baseline justify-between gap-3">

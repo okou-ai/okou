@@ -79,10 +79,7 @@ import {
   BrowserFrameRate,
   BrowserFrameRateMenu,
 } from "./browser-frame-rate.tsx";
-import {
-  browserBlankImg,
-  browserDisconnectedImg,
-} from "../okou-page/platform-assets.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 function BrowserOperationError({
   occurrences,
@@ -1767,10 +1764,8 @@ function BrowserStatusVisual({
     return null;
   }
   return (
-    <img
-      src={empty ? browserBlankImg : browserDisconnectedImg}
-      alt=""
-      role="presentation"
+    <ProductIllustration
+      name={empty ? "browser-blank" : "browser-disconnected"}
       className="h-24 w-36 object-contain"
     />
   );
@@ -2120,10 +2115,8 @@ function BrowserBlankPage() {
   const { t } = useTranslation();
   return (
     <div className="flex h-full flex-col items-center justify-center px-8 pb-10 text-center">
-      <img
-        src={browserBlankImg}
-        alt=""
-        role="presentation"
+      <ProductIllustration
+        name="browser-blank"
         className="h-24 w-36 object-contain"
       />
       <p className="mt-3 text-sm font-medium text-foreground">

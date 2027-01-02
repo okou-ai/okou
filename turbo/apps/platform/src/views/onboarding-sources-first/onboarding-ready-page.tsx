@@ -34,11 +34,7 @@ import {
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
-
-const CELEBRATION_URL =
-  "https://static.okou.io/web/assets/onboarding/v3-ready-celebrate_640.png";
-const CELEBRATION_2X_URL =
-  "https://static.okou.io/web/assets/onboarding/v3-ready-celebrate_1280.png";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 function isOnboardingSourceSlug(slug: string): boolean {
   return ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS.some((sourceSlug) => {
@@ -269,11 +265,9 @@ export function OnboardingReadyPage() {
       {/* One column on the step's own sheet: the welcome, then the request it
           starts with. */}
       <div className="mx-auto flex w-full max-w-[520px] flex-col">
-        <img
-          src={CELEBRATION_URL}
-          srcSet={`${CELEBRATION_2X_URL} 2x`}
-          alt=""
-          className="mx-auto h-40 max-w-full object-contain max-sm:hidden"
+        <ProductIllustration
+          name="onboarding-ready"
+          className="mx-auto h-40 w-auto max-w-full object-contain max-sm:hidden"
         />
         <StartingPromptPanel
           isLoading={isLoading}

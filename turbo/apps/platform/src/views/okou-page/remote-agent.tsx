@@ -53,12 +53,8 @@ import {
 } from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import { AgentStatus } from "./agent-status.tsx";
-import {
-  agentConnectEverythingImg,
-  agentSessionUnavailableImg,
-  deviceOfflineImg,
-} from "./platform-assets.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 type AgentSignals = typeof standaloneAgent;
 
@@ -572,12 +568,8 @@ function AgentSelector({
     <div className="grid gap-2 text-sm">
       {agents.length === 0 && (
         <div className="flex items-center gap-3 rounded-xl bg-muted p-3">
-          <img
-            src={agentConnectEverythingImg}
-            alt=""
-            role="presentation"
-            width={96}
-            height={64}
+          <ProductIllustration
+            name="agent-install"
             className="h-16 w-24 shrink-0 object-contain"
           />
           <div className="min-w-0">
@@ -862,12 +854,8 @@ function AgentSetupPanel({ panel, deviceId }: AgentPanelProps) {
   const computer = useComputerName(deviceId);
   return (
     <div className="m-auto w-full max-w-sm text-center">
-      <img
-        src={agentConnectEverythingImg}
-        alt=""
-        role="presentation"
-        width={192}
-        height={128}
+      <ProductIllustration
+        name="agent-setup"
         className="mx-auto mb-3 h-32 w-48 object-contain"
       />
       <h2 className="text-xl font-semibold tracking-tight">
@@ -1015,12 +1003,8 @@ function AgentUnavailableStatus({
   const duplicate = failedLaunch?.reason === "alreadyExists";
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
-      <img
-        src={agentSessionUnavailableImg}
-        alt=""
-        role="presentation"
-        width={192}
-        height={128}
+      <ProductIllustration
+        name="agent-session-unavailable"
         className="h-32 w-48 object-contain"
       />
       {duplicate ? (
@@ -1155,12 +1139,8 @@ function AgentPanelStatus({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
-      <img
-        src={deviceOfflineImg}
-        alt=""
-        role="presentation"
-        width={192}
-        height={128}
+      <ProductIllustration
+        name="device-offline"
         className="h-32 w-48 object-contain"
       />
       <p role="status" className="max-w-sm text-balance text-muted-foreground">

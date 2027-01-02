@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Skeleton, surfaceVariants } from "@okouai/ui";
-import { noConnectorImg } from "./platform-assets.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 const gridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3";
 
@@ -37,8 +37,8 @@ function ConnectorEmptyState({ message }: { readonly message: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center gap-3 py-12">
-      <img
-        src={noConnectorImg}
+      <ProductIllustration
+        name="empty-connector"
         alt={t(($) => {
           return $.connectors.catalog.noConnectorsAlt;
         })}

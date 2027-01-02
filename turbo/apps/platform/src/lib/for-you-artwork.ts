@@ -344,8 +344,3 @@ type ForYouCoverId = (typeof forYouCovers)[number]["id"];
 
 // The first cover is the default.
 export const DEFAULT_FOR_YOU_COVER_ID: ForYouCoverId = forYouCovers[0].id;
-
-// Shown once the last card is handled: Okou takes a breather with the user.
-export const forYouCompleteIllustration = platformStaticAssetUrl(
-  "views/for-you/assets/take-a-breather-fc0fc8a8ff33.webp",
-);

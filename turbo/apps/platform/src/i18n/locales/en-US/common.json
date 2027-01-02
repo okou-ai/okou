@@ -1219,6 +1219,7 @@
     "close": "Close cloud browser",
     "documentTitle": "Cloud browser",
     "notFound": "Browser not found",
+    "notFoundDescription": "This chat may have been deleted, or you may not have access to it. Check the link, or go back to the chat and open the browser again.",
     "open": "Open {{name}} browser",
     "openAction": "Open",
     "panel": {

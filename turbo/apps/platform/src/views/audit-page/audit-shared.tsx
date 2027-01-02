@@ -30,6 +30,8 @@ import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connecto
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
 import { auditActorText, auditOutcomeText } from "./audit-labels.ts";
+import type { ProductIllustrationName } from "../../lib/product-illustrations.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 // Every audit tab lists the same collapsible row. An open row becomes one tile
 // around its header and panel, hovering its header layers the ordinary hover
@@ -88,7 +90,7 @@ export function AuditStateSurface({
   children,
 }: {
   readonly role: "alert" | "status";
-  readonly image?: string;
+  readonly image?: ProductIllustrationName;
   readonly title: string;
   readonly description: string;
   readonly children: ReactNode;
@@ -102,7 +104,10 @@ export function AuditStateSurface({
       })}
     >
       {image && (
-        <img src={image} alt="" className="mb-3 h-24 w-36 object-contain" />
+        <ProductIllustration
+          name={image}
+          className="mb-3 h-24 w-36 object-contain"
+        />
       )}
       <h3 className="text-sm font-medium text-foreground">{title}</h3>
       <p className="mt-1 max-w-md text-[13px] text-muted-foreground">

@@ -9,33 +9,9 @@ import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
 import { Coins } from "lucide-react";
 import { Badge } from "@okouai/ui";
-import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-
-/**
- * The quest drawings, from the Brand assets library.
- *
- * These replace five figures that were assembled here out of divs -- a replica
- * of Slack's message list, tile pairs joined by dots, a fake report table. That
- * approach put eight off-scale spacings, two off-ladder radii and four type
- * sizes into this file that exist nowhere else in the product, and it produced
- * art that could not be art-directed. The library is drawn by the people who
- * own the brand; the product's job is to frame it.
- *
- * Exported as the artboard group rather than the frame, so each file is
- * transparent and sits on whatever paper the product gives it. Every name
- * carries its own content hash, and `static.okou.io` hard caches for a year,
- * so a re-export lands on a new path instead of serving stale.
- */
-const QUEST_ART = Object.freeze({
-  slack: "get-started-slack-12b969d9d2a7.png",
-  invite: "get-started-invite-09ddee851551.png",
-  checkinWeek: "get-started-checkin-week-b218eb5cd860.png",
-});
-
-export function questArtUrl(name: keyof typeof QUEST_ART): string {
-  return platformStaticAssetUrl(`views/okou-page/assets/${QUEST_ART[name]}`);
-}
+import type { ProductIllustrationName } from "../../lib/product-illustrations.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 /**
  * The panel a quest drawing is printed on.
@@ -55,15 +31,18 @@ export function questArtUrl(name: keyof typeof QUEST_ART): string {
 const FIGURE_W = 248;
 const ART_MAX = 188;
 
-export function QuestFigure({ art }: { art: keyof typeof QUEST_ART }) {
+export function QuestFigure({
+  name,
+}: {
+  readonly name: ProductIllustrationName;
+}) {
   return (
     <div
       className="flex shrink-0 items-center justify-center bg-illustration-canvas p-5"
       style={{ width: FIGURE_W }}
     >
-      <img
-        src={questArtUrl(art)}
-        alt=""
+      <ProductIllustration
+        name={name}
         aria-hidden
         className="block w-full object-contain"
         style={{ maxHeight: ART_MAX }}

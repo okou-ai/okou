@@ -21,10 +21,7 @@ import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Browser, BrowserLoadingStatus } from "../browser/browser.tsx";
-import {
-  browserDisconnectedImg,
-  browserNotLiveImg,
-} from "./platform-assets.ts";
+import { ProductIllustration } from "../components/product-illustration.tsx";
 
 interface BrowserSessionPanelProps {
   readonly signals: BrowserSessionSignals;
@@ -91,15 +88,16 @@ export function BrowserSessionNotFound() {
     <PanelFrame>
       <PanelMessage
         icon={
-          <img
-            src={browserDisconnectedImg}
-            alt=""
-            role="presentation"
+          <ProductIllustration
+            name="browser-disconnected"
             className="h-24 w-36 object-contain"
           />
         }
         title={t(($) => {
           return $.browserSession.notFound;
+        })}
+        description={t(($) => {
+          return $.browserSession.notFoundDescription;
         })}
       />
     </PanelFrame>
@@ -255,10 +253,8 @@ function PausedBrowserSession({
   const pausedMessage = (
     <PanelMessage
       icon={
-        <img
-          src={browserNotLiveImg}
-          alt=""
-          role="presentation"
+        <ProductIllustration
+          name="browser-not-live"
           className="h-24 w-36 object-contain"
         />
       }

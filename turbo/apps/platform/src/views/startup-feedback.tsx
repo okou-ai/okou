@@ -10,17 +10,13 @@ import {
   fetchFailureContext,
   isNetworkRequestError,
 } from "../lib/network-error.ts";
-import { platformStaticAssetUrl } from "../lib/static-assets.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../signals/app-skeleton.ts";
 import { startup$ } from "../signals/bootstrap.ts";
 import { historyIndicators$ } from "../signals/chat-database/realtime.ts";
 import { realtimeStartup$ } from "../signals/realtime.ts";
 import { isAbortError } from "../signals/utils.ts";
 import { OkouLogomark } from "./components/okou-logomark.tsx";
-
-const reconnectImage = platformStaticAssetUrl(
-  "views/okou-page/assets/startup-reconnect-b0e3d5e8694f.webp",
-);
+import { ProductIllustration } from "./components/product-illustration.tsx";
 
 function failedStartupRead(error: unknown) {
   const failure = fetchFailureContext(error);
@@ -53,15 +49,12 @@ export function StartupError({ fallback }: { readonly fallback?: ReactNode }) {
             the illustration loads, without moving the refresh action. */}
         <div
           aria-hidden="true"
-          className="flex size-52 max-h-[30svh] max-w-[30svh] items-center justify-center rounded-full bg-illustration-canvas sm:size-60 dark:bg-illustration-canvas/20"
+          className="flex size-52 max-h-[30svh] max-w-[30svh] items-center justify-center"
         >
-          <img
+          <ProductIllustration
             hidden
-            src={reconnectImage}
-            alt=""
-            width={720}
-            height={592}
-            className="peer h-[90%] w-auto max-w-none shrink-0"
+            name="startup-reconnect"
+            className="peer size-full object-contain"
             onLoad={(event) => {
               event.currentTarget.hidden = false;
             }}

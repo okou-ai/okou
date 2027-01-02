@@ -14,6 +14,8 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
+import { productIllustration } from "../../lib/product-illustrations.ts";
+import { theme$ } from "../../signals/theme.ts";
 
 function isPasskeyDismissal(error: unknown) {
   return (
@@ -24,15 +26,6 @@ function isPasskeyDismissal(error: unknown) {
         error.code === "passkey_operation_aborted"))
   );
 }
-
-const GUIDE =
-  "https://static.okou.io/web/assets/onboarding/passkey-guide-2a418bd7.webp";
-const GUIDE_STILL =
-  "https://static.okou.io/web/assets/onboarding/passkey-guide-still-466d3931.webp";
-const SUCCESS =
-  "https://static.okou.io/web/assets/onboarding/passkey-success-e9481551.webp";
-const SUCCESS_STILL =
-  "https://static.okou.io/web/assets/onboarding/passkey-success-still-d5cb2f90.webp";
 
 // Both messages size the same grid cell, so shorter confirmation text
 // doesn't move the illustration or resize the action on small screens.
@@ -60,6 +53,47 @@ function PasskeyText({
         {confirmation}
       </span>
     </span>
+  );
+}
+
+function PasskeyArtwork({
+  added,
+  pending,
+}: {
+  readonly added: boolean;
+  readonly pending: boolean;
+}) {
+  const theme = useGet(theme$);
+  const guide = productIllustration("onboarding-passkey-motion", theme);
+  const confirmation = productIllustration(
+    "onboarding-passkey-added-motion",
+    theme,
+  );
+  const still = productIllustration(
+    added ? "onboarding-passkey-added" : "onboarding-passkey",
+    theme,
+  );
+  return (
+    <>
+      {/* Warm the next animation while the native prompt is open. Changing
+          src before it is ready can replay the first frame of the guide. */}
+      {pending && (
+        <link
+          rel="preload"
+          as="image"
+          href={confirmation.src}
+          media="(prefers-reduced-motion: no-preference)"
+        />
+      )}
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet={still.src} />
+        <img
+          {...(added ? confirmation : guide)}
+          alt=""
+          className="w-full max-w-[420px] object-contain max-sm:max-h-[42dvh]"
+        />
+      </picture>
+    </>
   );
 }
 
@@ -147,29 +181,7 @@ export function OnboardingPasskeyStep({
       onBack={pending ? undefined : back}
     >
       <div className="mx-auto flex w-full max-w-[520px] flex-col items-center gap-3 max-sm:my-auto">
-        {/* Warm the next animation while the native prompt is open. Changing
-            src before it is ready can replay the first frame of the guide. */}
-        {pending && (
-          <link
-            rel="preload"
-            as="image"
-            href={SUCCESS}
-            media="(prefers-reduced-motion: no-preference)"
-          />
-        )}
-        <picture>
-          <source
-            media="(prefers-reduced-motion: reduce)"
-            srcSet={added ? SUCCESS_STILL : GUIDE_STILL}
-          />
-          <img
-            src={added ? SUCCESS : GUIDE}
-            width={768}
-            height={576}
-            alt=""
-            className="w-full object-contain max-sm:max-h-[42dvh]"
-          />
-        </picture>
+        <PasskeyArtwork added={added} pending={pending} />
         <p className="flex items-center justify-center gap-2 text-center text-sm text-muted-foreground">
           <LockKeyhole size={14} className="shrink-0" aria-hidden="true" />
           {copy.privacy}
