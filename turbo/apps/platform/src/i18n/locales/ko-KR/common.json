@@ -4522,7 +4522,7 @@
     "addToChatGpt": "ChatGPT에 추가",
     "clients": {
       "antigravity": {
-        "description": "설정 프롬프트를 Antigravity에 붙여넣으면 Okou MCP를 연결하고 로그인을 안내합니다.",
+        "description": "설정 프롬프트를 Antigravity에 붙여넣으세요. 추가가 끝나면 /mcp를 입력하고 okou를 선택해 로그인하세요.",
         "tab": "Antigravity",
         "title": "Antigravity에 Okou 추가"
       },

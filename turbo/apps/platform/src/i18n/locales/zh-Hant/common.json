@@ -4522,7 +4522,7 @@
     "addToChatGpt": "加入 ChatGPT",
     "clients": {
       "antigravity": {
-        "description": "將設定提示詞貼到 Antigravity，它會自動連接 Okou MCP 並引導你完成登入授權。",
+        "description": "將設定提示詞貼到 Antigravity。加入完成後，輸入 /mcp 並選擇 okou 完成登入。",
         "tab": "Antigravity",
         "title": "將 Okou 加入 Antigravity"
       },

@@ -4541,7 +4541,7 @@
     "addToChatGpt": "ChatGPT में जोड़ें",
     "clients": {
       "antigravity": {
-        "description": "सेटअप प्रॉम्प्ट को Antigravity में पेस्ट करें। यह Okou MCP को कनेक्ट करता है और साइन-इन में मदद करता है।",
+        "description": "सेटअप प्रॉम्प्ट को Antigravity में पेस्ट करें। जुड़ने के बाद, साइन इन करने के लिए /mcp चलाएं और okou चुनें।",
         "tab": "Antigravity",
         "title": "Antigravity में Okou जोड़ें"
       },
