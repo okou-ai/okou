@@ -94,7 +94,14 @@ internal class AttachmentUploadCoordinator(
                     try {
                         val file = file(key)
                         if (!active()) return@launch
-                        val finalized = store.contentResolver.stageChatAttachment(metadata, file)
+                        val name = "ai-${IntakeProbe.label}-stage"
+                        android.os.Trace.beginAsyncSection(name, key.hashCode())
+                        val finalized =
+                            try {
+                                store.contentResolver.stageChatAttachment(metadata, file)
+                            } finally {
+                                android.os.Trace.endAsyncSection(name, key.hashCode())
+                            }
                         if (!active()) return@launch
                         stagedForUpload =
                             updateAttachment(null, key) {
@@ -129,7 +136,13 @@ internal class AttachmentUploadCoordinator(
                     }
                     val ready = stagedForUpload ?: return@launch
                     // Only this immediate handoff has a byte count from the committed copy.
-                    uploadConnection()?.let { start(it, ready, copiedSize = ready.size) }
+                    uploadConnection()?.let {
+                        start(
+                            it,
+                            ready,
+                            copiedSize = if (IntakeProbe.separateStages) null else ready.size,
+                        )
+                    }
                 } finally {
                     releaseLocalWork(self)
                 }
