@@ -27,11 +27,11 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     @Composable
     private fun TestChatListScreen(
         state: ChatListUiState,
-        projectExpansion: ProjectExpansionModel?,
+        expandProjects: Set<String> = emptySet(),
         open: (ConfirmedChat) -> Unit = {},
     ) {
         ChatListScreen(
-            presentation = ChatListPresentation(state),
+            presentation = ChatListPresentation(state, expandProjects),
             draftIds = remember { mutableStateOf(emptySet()) },
             open = open,
             openProvisional = {},
@@ -46,7 +46,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             onRenameFocusFinished = {},
             requestDeleteProject = {},
             confirmingProjectDelete = null,
-            projectExpansion = projectExpansion,
+            projectExpansion = null,
             listState = rememberLazyListState(),
             undoReturnFocus = remember { DirectoryReturnFocus() },
             newChat = {},
@@ -87,7 +87,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                     projectList = ProjectListUiState(source = ChatListSource.Network),
                 ),
             )
-        compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+        compose.setOkouContent { TestChatListScreen(state) }
         text("Chat 0").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue("Initial reads: ${initial.reads}", initial.reads < 2 * rows.size)
@@ -106,10 +106,12 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     fun projectUpdatesKeepTheTappedChatAndSkipUnchangedRowsUntilTheCutoffChanges() {
         val first = confirmedProject().copy(lastArchivedAt = CHAT_DATE)
         val second = confirmedProject("Design", "design")
-        val target = testConfirmedChat("target", "Target")
+        val third = confirmedProject("Writing", "writing")
+        val target = testConfirmedChat("target", "Target", projectId = second.id)
+        val next = testConfirmedChat("next", "Next", projectId = third.id)
         val rows =
             CountingThreads(
-                listOf(target, testConfirmedChat("next", "Next")) +
+                listOf(target, next) +
                     List(100) { testConfirmedChat("other-$it", projectId = first.id) },
             )
         val newer = "2026-11-13T00:00:00.001Z"
@@ -121,26 +123,35 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                     source = ChatListSource.Network,
                     projectList =
                         ProjectListUiState(
-                            rows = listOf(first, second),
+                            rows = listOf(first, second, third),
                             source = ChatListSource.Network,
                         ),
                     indicators = Indicators(emptyMap(), mapOf(rows.last().id to newer)),
                 ),
             )
         val opened = mutableListOf<String>()
-        compose.setOkouContent { TestChatListScreen(state, null) { opened.add(it.id) } }
+        val expanded = setOf(second.id, third.id)
+        compose.setOkouContent { TestChatListScreen(state, expanded) { opened.add(it.id) } }
         val badge = tag("project_unread_badge", useUnmergedTree = true)
         badge.assertIsDisplayed()
         val row = tag("chat_target")
-        row.performTouchInput { down(center) }
+        val other = tag("chat_next")
+        assertTrue(row.displayedBounds().top < other.displayedBounds().top)
         val renamed = first.copy(name = "Library")
-        updateAndSettle {
-            rows.reset()
-            state = state.copy(projectList = state.projectList.copy(rows = listOf(second, renamed)))
+        compose.runWithManualClock {
+            row.performTouchInput { down(center) }
+            onIdle {
+                rows.reset()
+                state =
+                    state.copy(
+                        projectList = state.projectList.copy(rows = listOf(renamed, third, second)),
+                    )
+            }
+            nextFrameAndSettle()
+            assertDisplayed("Library")
+            row.performTouchInput { up() }
         }
-        row.performTouchInput { up() }
-        assertDisplayed("Library", "Design")
-        assertTrue(text("Design").displayedBounds().top < text("Library").displayedBounds().top)
+        assertTrue(other.displayedBounds().top < row.displayedBounds().top)
         onIdle {
             assertEquals(listOf(target.id), opened)
             assertTrue("Header update visits: ${rows.reads}", rows.reads < rows.size)
@@ -150,7 +161,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 state.copy(
                     projectList =
                         state.projectList.copy(
-                            rows = listOf(second, renamed.copy(lastArchivedAt = newer)),
+                            rows = listOf(renamed.copy(lastArchivedAt = newer), third, second),
                         ),
                 )
         }
@@ -163,6 +174,8 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         val project = confirmedProject()
         val child = testConfirmedChat("child", "Child", projectId = project.id)
         val pending = ProvisionalChat("pending", "missing")
+        val other = ProvisionalChat("other", "elsewhere")
+        val latest = ProvisionalChat("latest", "missing")
         var state by
             mutableStateOf(
                 ChatListUiState(
@@ -172,12 +185,16 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                     projectList = ProjectListUiState(source = ChatListSource.Network),
                 ),
             )
-        compose.setOkouContent { TestChatListScreen(state, null) }
+        compose.setOkouContent { TestChatListScreen(state) }
         assertDisplayed("Child", "Personal")
-        updateAndSettle { state = state.copy(acceptedNewChats = listOf(pending)) }
+        updateAndSettle { state = state.copy(acceptedNewChats = listOf(latest, other, pending)) }
         val provisional = tag("chat_pending")
+        val otherRow = tag("chat_other")
         provisional.assertIsDisplayed()
         assertTrue(text("Child").displayedBounds().top < provisional.displayedBounds().top)
+        assertTrue(provisional.displayedBounds().top < otherRow.displayedBounds().top)
+        updateAndSettle { state = state.copy(acceptedNewChats = listOf(other, pending)) }
+        assertTrue(otherRow.displayedBounds().top < provisional.displayedBounds().top)
         assertTrue(provisional.displayedBounds().top < text("Personal").displayedBounds().top)
         updateAndSettle {
             state = state.copy(projectList = state.projectList.copy(rows = listOf(project)))
@@ -230,7 +247,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 indicators = Indicators(emptyMap(), mapOf("equal" to CHAT_DATE, "new" to newer)),
             )
         var state by mutableStateOf(initial)
-        compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+        compose.setOkouContent { TestChatListScreen(state) }
         val badge = tag("project_unread_badge", useUnmergedTree = true)
         badge.assertIsDisplayed()
 
@@ -274,7 +291,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                         projectList = projects,
                     ),
                 )
-            compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+            compose.setOkouContent { TestChatListScreen(state) }
             assertDisplayed("Research")
 
             val pending =

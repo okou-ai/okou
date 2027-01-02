@@ -1559,7 +1559,8 @@ internal fun rememberChatListGroups(
         remember(threads, filter, archived, unreadMembership) {
             ChatListRows(threads, filter, archived, unreadMembership)
         }
-    return remember(rows, projects, provisionalProjectIds) {
+    // Pending-only groups follow first appearance, even when the set of projects stays the same.
+    return remember(rows, projects, provisionalProjectIds.toList()) {
         rows.groups(projects, provisionalProjectIds)
     }
 }
