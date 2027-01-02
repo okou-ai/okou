@@ -503,7 +503,11 @@ pub fn validate_resume_session_id(context: &ExecutionContext) -> Result<(), Stri
                 Err("invalid session_id".to_string())
             }
         }
-        EffectiveCliFramework::Grok => Err("Grok session restore is not supported".into()),
+        EffectiveCliFramework::Grok => {
+            guest_contracts::session_source::is_canonical_session_uuid(session_id)
+                .then_some(())
+                .ok_or_else(|| "invalid grok session_id".to_string())
+        }
         EffectiveCliFramework::Antigravity => {
             if is_valid_cli_agent_session_id(session_id) {
                 Ok(())

@@ -747,7 +747,7 @@ describe("CHAT-02: shared user message queue", () => {
         `okou chat get --thread-id ${sourceThreadId}`,
       );
       expect(targetPrompt).toContain(
-        `\`okou search "${sourceRun.runId}" --source agent-session\` prints the local Claude Code, Codex, and Antigravity session-file locations in this sandbox (without searching files automatically or fetching remote history)`,
+        `\`okou search "${sourceRun.runId}" --source agent-session\` prints the local Claude Code, Codex, Antigravity, and Grok session-file locations in this sandbox (without searching files automatically or fetching remote history)`,
       );
     },
   );

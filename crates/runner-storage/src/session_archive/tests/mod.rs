@@ -27,6 +27,7 @@ const CODEX_ZST_ID: &str = "8b1866dc-afc8-46b6-a718-a897379857f7";
 const CODEX_ROLLOUT_ID: &str = "11223344-5566-4777-8888-99aabbccddee";
 const PI_ID: &str = "pi-native-01";
 const AGY_ID: &str = "7f418352-a309-4c5f-b444-16c23b890211";
+const GROK_ID: &str = "01a2d534-a687-7371-b877-0c26c709fb84";
 const STAMP: &str = "2026-12-18T10:00:00.000Z";
 
 fn export_ext4_session_archive<W: Write>(
@@ -108,7 +109,7 @@ fn codex_rollout_bytes(thread_id: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connection) {
+fn populate_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connection) {
     let claude = format!(
         "{}\n{}\n",
         json!({"type": "file-history-snapshot"}),
@@ -151,6 +152,16 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
     );
     write_file(root, &pi_rel, pi_jsonl.as_bytes());
 
+    let grok = format!(
+        "{}\n{}\n{}\n{}\n",
+        json!({"sessionId": GROK_ID}),
+        json!({"type":"user","prompt_index":0,"content":[{"type":"text","text":"hello"}]}),
+        json!({"type":"assistant","content":"hello grok"}),
+        json!({"type":"user","prompt_index":1,"content":[{"type":"text","text":"follow up"}]}),
+    );
+    write_file(root, ".grok/okou-session.jsonl", grok.as_bytes());
+    write_file(root, ".grok/auth.json", b"unrelated login");
+
     // Keep SQLite connection open so WAL frames stay in `-wal` until `build_ext4_image` runs.
     let db_path = root.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));
     fs::create_dir_all(db_path.parent().unwrap()).unwrap();
@@ -174,6 +185,7 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
                 id: PI_ID.to_owned(),
                 file: PathBuf::from(format!("/home/user/{pi_rel}")),
             },
+            SessionSource::Grok(GROK_ID.to_owned()),
             SessionSource::Antigravity(AGY_ID.to_owned()),
         ],
         agy_conn,
@@ -215,7 +227,7 @@ fn absent_wal_is_optional_but_a_non_regular_wal_fails_before_copying_the_databas
 fn staging_budget_covers_both_the_database_and_its_wal() {
     let work = tempfile::tempdir().unwrap();
     let src = work.path().join("src");
-    let (sessions, _conn) = populate_all_four_cli_sessions(&src);
+    let (sessions, _conn) = populate_cli_sessions(&src);
     let image = work.path().join("home.ext4");
     build_ext4_image(&src, &image, 32 * 1024 * 1024);
     let session = sessions.last().unwrap();
@@ -251,13 +263,13 @@ fn staging_budget_covers_both_the_database_and_its_wal() {
 }
 
 #[test]
-fn session_archive_round_trips_all_four_clis_from_ext4_into_fresh_homes() {
+fn session_archive_round_trips_all_clis_from_ext4_into_fresh_homes() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
 
     let src_dir = work.path().join("src");
-    let (sessions, _agy_conn) = populate_all_four_cli_sessions(&src_dir);
+    let (sessions, _agy_conn) = populate_cli_sessions(&src_dir);
 
     let expected_mtime_secs = 1_700_000_000u64;
     let claude_src = src_dir.join(format!(
@@ -332,6 +344,15 @@ fn session_archive_round_trips_all_four_clis_from_ext4_into_fresh_homes() {
             SessionSource::ClaudeCode(_) => assert_eq!(mtime, expected_mtime_secs),
             SessionSource::Codex(id) if id == CODEX_ZST_ID => assert!(entry_path.len() > 100),
             SessionSource::Pi { .. } => assert!(entry_path.len() > 100),
+            SessionSource::Grok(id) => {
+                let mut history = guest_contracts::session_files::grok::open(home.path()).unwrap();
+                assert_eq!(&history.id, id);
+                let mut text = String::new();
+                history.file.read_to_string(&mut text).unwrap();
+                assert!(text.contains("hello grok"));
+                assert!(text.contains("follow up"));
+                assert!(!home.path().join(".grok/auth.json").exists());
+            }
             SessionSource::Antigravity(_) => {
                 let count: i64 = Connection::open(&restored)
                     .unwrap()

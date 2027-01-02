@@ -124,10 +124,12 @@ fn grok_requires_the_platform_selection_and_forwards_tool_policy() {
         "Edit,CronCreate"
     );
     context.local_resume_session_id = Some(uuid::Uuid::new_v4().to_string());
+    validate_context_for_test(&context).unwrap();
+    context.local_resume_session_id = Some("../other".into());
     assert!(
         validate_context_for_test(&context)
             .unwrap_err()
-            .contains("restore")
+            .contains("invalid grok session_id")
     );
 }
 

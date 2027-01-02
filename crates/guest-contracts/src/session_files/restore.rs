@@ -167,6 +167,9 @@ fn validate_archived_session(framework: &str, relative: &Path, staged: &Path) ->
             check_path(SessionSource::Antigravity(id.to_owned()))?;
             sqlite::consolidate(staged, None)
         }
+        "grok" if relative.as_os_str() == super::grok::relative_path().as_os_str() => {
+            super::grok::validate(BufReader::new(file), None)
+        }
         "pi" if relative.is_relative() => {
             pi_session_file_name(&Path::new(CANONICAL_GUEST_HOME_DIR).join(relative))
                 .ok_or_else(invalid)?;

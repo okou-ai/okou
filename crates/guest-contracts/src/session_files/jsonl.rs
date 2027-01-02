@@ -3,7 +3,7 @@
 use super::invalid;
 use crate::codex_thread_id::canonical_codex_thread_id;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Read};
 use struson::reader::{JsonReader, JsonStreamReader, ReaderSettings, ValueType};
 
@@ -46,8 +46,10 @@ impl<R: BufRead> Read for Line<'_, R> {
 pub(super) enum Field {
     Text(String),
     Number(u64),
+    StringLen(u64),
     Kind(ValueType),
     Payload(Record),
+    ToolCalls(BTreeSet<String>),
 }
 
 type Record = BTreeMap<&'static str, Field>;
@@ -115,6 +117,54 @@ fn read_id(reader: &mut impl JsonReader) -> io::Result<Field> {
     ))
 }
 
+// Grok can silently skip an invalid message or substitute a cancellation
+// for a malformed tool result. Stream both prompt text and image data.
+fn grok_blocks(
+    reader: &mut impl JsonReader,
+    allowance: &Cell<usize>,
+    kind: &str,
+    data: &'static str,
+) -> io::Result<Field> {
+    reader.begin_array().map_err(|_| invalid())?;
+    if kind == "text" && !reader.has_next().map_err(|_| invalid())? {
+        return Err(invalid());
+    }
+    while reader.has_next().map_err(|_| invalid())? {
+        let block = project(reader, allowance, &["type", data])?;
+        if block.get("type").and_then(Field::text) != Some(kind)
+            || !matches!(block.get(data), Some(Field::StringLen(1..)))
+        {
+            return Err(invalid());
+        }
+    }
+    reader.end_array().map_err(|_| invalid())?;
+    Ok(Field::Kind(ValueType::Array))
+}
+
+// One Grok assistant record can issue several tools. Retain only their IDs
+// until the matching results, bounding the whole batch like other metadata.
+fn tool_calls(reader: &mut impl JsonReader, allowance: &Cell<usize>) -> io::Result<Field> {
+    let mut ids = BTreeSet::new();
+    let mut remaining = METADATA_READ_AHEAD;
+    reader.begin_array().map_err(|_| invalid())?;
+    while reader.has_next().map_err(|_| invalid())? {
+        let mut call = project(reader, allowance, &["id", "name", "arguments"])?;
+        let Some(Field::Text(id)) = call.remove("id") else {
+            return Err(invalid());
+        };
+        remaining = remaining.checked_sub(id.len()).ok_or_else(invalid)?;
+        if id.is_empty()
+            || !ids.insert(id)
+            || !matches!(call.get("name"), Some(Field::Kind(ValueType::String)))
+            || !matches!(call.get("arguments"), Some(Field::Kind(ValueType::String)))
+        {
+            return Err(invalid());
+        }
+    }
+    reader.end_array().map_err(|_| invalid())?;
+    Ok(Field::ToolCalls(ids))
+}
+
 fn project(
     reader: &mut impl JsonReader,
     allowance: &Cell<usize>,
@@ -136,13 +186,22 @@ fn project(
             ("payload", ValueType::Object) => {
                 Field::Payload(project(reader, allowance, CODEX_HEADER)?)
             }
-            ("ordinal" | "version", ValueType::Number) => {
+            ("tool_calls", ValueType::Array) => tool_calls(reader, allowance)?,
+            ("content", ValueType::Array) => grok_blocks(reader, allowance, "text", "text")?,
+            ("images", ValueType::Array) => grok_blocks(reader, allowance, "image", "url")?,
+            ("images", _) => return Err(invalid()),
+            ("content" | "text" | "url", ValueType::String) => {
+                let mut text = reader.next_string_reader().map_err(|_| invalid())?;
+                Field::StringLen(io::copy(&mut text, &mut io::sink()).map_err(|_| invalid())?)
+            }
+            ("ordinal" | "version" | "prompt_index", ValueType::Number) => {
                 Field::Number(reader.next_number_int().map_err(|_| invalid())?)
             }
+            ("prompt_index", _) if kind != ValueType::Null => return Err(invalid()),
             ("id" | "session_id" | "forked_from_id" | "history_mode", ValueType::String) => {
                 read_id(reader)?
             }
-            ("type" | "sessionId" | "parentId", ValueType::String) => {
+            ("type" | "sessionId" | "parentId" | "tool_call_id", ValueType::String) => {
                 allowance.set(METADATA_READ_AHEAD);
                 Field::Text(reader.next_string().map_err(|_| invalid())?)
             }

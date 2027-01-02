@@ -32,6 +32,8 @@ pub enum SessionSource {
     },
     /// Antigravity conversation UUID.
     Antigravity(String),
+    /// Grok ACP session UUID.
+    Grok(String),
 }
 
 impl std::fmt::Debug for SessionSource {
@@ -51,11 +53,7 @@ impl SessionSource {
         match self {
             Self::ClaudeCode(id) => is_valid_cli_agent_session_id(id),
             Self::Codex(id) => crate::codex_thread_id::canonical_codex_thread_id(id).is_some(),
-            // The UUID text is the database filename stem. Only the exact
-            // lowercase hyphenated spelling can be exported and restored.
-            Self::Antigravity(id) => {
-                uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == *id)
-            }
+            Self::Antigravity(id) | Self::Grok(id) => is_canonical_session_uuid(id),
             Self::Pi { id, file } => {
                 is_valid_cli_agent_session_id(id)
                     && pi_session_file_name(file)
@@ -72,8 +70,15 @@ impl SessionSource {
             Self::Codex(_) => "codex",
             Self::Pi { .. } => "pi",
             Self::Antigravity(_) => "antigravity",
+            Self::Grok(_) => "grok",
         }
     }
+}
+
+/// UUIDs used as native directory names or filename stems must match byte for byte.
+#[must_use]
+pub fn is_canonical_session_uuid(id: &str) -> bool {
+    uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == id)
 }
 
 /// Extract the validated single filename for a canonical Pi session path.

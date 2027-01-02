@@ -1,25 +1,40 @@
 # Home reuse and native session continuity
 
-S1–S3 compare the selected model on the preceding admitted input with the
-current selection. Queued settings can already describe a later turn. For the
-same model family the Guest asks the CLI to continue its most recent session.
-When families change the API prepends instructions to read the thread with
+S1–S3 compare the framework and account on the preceding admitted input with
+the current selection. Queued settings can already describe a later turn.
+For a match the Guest asks the CLI to continue the thread's session.
+When either changes the API prepends instructions to read the thread with
 `okou chat messages` and starts a fresh session.
 
 The Runner normally retains the whole writable Home across completed, failed
 and cancelled Runs. [Terminal recovery](#terminal-publication) preserves just
 the current Session if the volume stays full. Cleanup removes managed
 private inputs and credentials. It preserves Claude projects, Codex rollouts,
-Antigravity conversations, Pi sessions and their modification times. Codex lists
+Antigravity conversations, Grok transcripts, Pi sessions and their modification times. Codex lists
 one thread for the workspace ordered by updated time descending. Antigravity
 requires a client-side cwd filter and comparison of updatedAt across pages.
 Claude uses --continue and Pi uses SessionManager.continueRecent.
+
+Grok retains one primary transcript per Home. After a successful Run, the Guest
+checks the native ID, workspace and record format before atomic publication.
+The saved conversation may end with a user prompt or a tool result. If the CLI
+omits a reply or an entire turn, the next Run can resume the history on disk
+without recovering the missing messages. If publication fails, the Guest clears
+the stale transcript so the next automatic continuation uses thread recovery.
+
+The login, hooks, summary and system context stay in the disposable CLI home.
+On continuation the Guest uses the current Run's prompt-free session to supply
+the new prefix and summary, resumes the saved UUID and verifies the model and
+ID before sending the prompt.
+An explicit local request must match the retained UUID. Failed or cancelled
+turns leave the last saved transcript available for a retry.
 
 When a requested continuation starts fresh, the Guest supplies the same thread
 recovery instructions before the first model request. Codex injects a developer
 message after thread creation. Antigravity adds the instructions to the new
 session’s run-specific system prompt. Claude uses a SessionStart hook matching
 `startup` on `--continue`. Pi checks the messages projected by `continueRecent`.
+Grok adds the instruction to fresh rules on missing or invalid history.
 First turns and successful continuations receive no extra instruction.
 
 On a local miss with `sessionRestore` enabled, an eligible Runner first tries a
@@ -84,6 +99,7 @@ blocks while copying, so run it outside the async executor.
 | Codex       | One matching `.jsonl` or `.jsonl.zst` rollout under `.codex/sessions/YYYY/MM/DD/`      | Normalize the thread UUID and match `session_meta.payload.id`. Reject duplicate candidates, invalid compressed streams and searches exceeding 16,384 directory entries. Preserve the original encoding.  |
 | Pi          | The exact file reported by the SDK under `.pi/agent/sessions/--home-user-workspace--/` | The session header must match the SDK ID. The init event keeps its separate correlation ID.                                                                                                              |
 | Antigravity | `.gemini/antigravity-cli/conversations/<uuid>.db` and its WAL when present             | Rebuild the transient shared memory index on the private copy. Check the database and checkpoint committed frames into one standalone file. Reject nonempty rollback journals and unverifiable WAL data. |
+| Grok        | `.grok/okou-session.jsonl`                                                             | Match the canonical ACP UUID in the identity header. Validate the native record format, first indexed prompt and tool call/result pairs.                                                                 |
 
 Codex identifies a thread by the first UUID in
 `rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout

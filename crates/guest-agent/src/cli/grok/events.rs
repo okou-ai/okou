@@ -10,6 +10,7 @@ use crate::error::AgentError;
 
 pub(super) struct Messages<'a> {
     model: &'a str,
+    run_id: &'a str,
     pub(super) session: String,
     output: Option<SessionOutputSender>,
     preview: Option<AssistantTextStream>,
@@ -22,9 +23,14 @@ pub(super) struct Messages<'a> {
 }
 
 impl<'a> Messages<'a> {
-    pub(super) fn new(model: &'a str, output: Option<SessionOutputSender>) -> Self {
+    pub(super) fn new(
+        model: &'a str,
+        run_id: &'a str,
+        output: Option<SessionOutputSender>,
+    ) -> Self {
         Self {
             model,
+            run_id,
             session: String::new(),
             output,
             preview: None,
@@ -122,7 +128,7 @@ impl<'a> Messages<'a> {
     fn assistant(&mut self, block: Value) -> Value {
         self.next_message += 1;
         json!({"type":"assistant","message":{
-            "id":format!("grok-{}-{}", self.session, self.next_message),
+            "id":format!("grok-{}-{}", self.run_id, self.next_message),
             "role":"assistant","model":self.model,"content":[block]
         }})
     }

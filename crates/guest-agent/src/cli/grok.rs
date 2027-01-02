@@ -2,6 +2,8 @@
 
 mod backend;
 mod events;
+#[cfg(target_os = "linux")]
+mod history;
 
 pub(super) use backend::execute;
 

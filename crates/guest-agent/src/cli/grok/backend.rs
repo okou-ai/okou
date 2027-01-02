@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use guest_contracts::diagnostics::FailureReason;
+use guest_contracts::session_source::is_canonical_session_uuid;
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
 
@@ -32,11 +34,6 @@ fn launch(
     model: &str,
     containment: Option<&WorkloadContainment>,
 ) -> Result<AcpConfig, AgentError> {
-    if runtime.continue_session || !runtime.resume_session_id.is_empty() {
-        return Err(AgentError::Execution(
-            "Grok session restore is not supported".into(),
-        ));
-    }
     let home = user_env_value(runtime.user_env, "GROK_HOME");
     if home.is_empty() || model.trim().is_empty() {
         return Err(AgentError::Execution(
@@ -81,11 +78,28 @@ pub(in crate::cli) async fn execute(
 ) -> Result<CliExecutionResult, AgentError> {
     let model = user_env_value(runtime.user_env, "OKOU_GROK_MODEL");
     let config = launch(runtime, model, controls.workload_containment)?;
-    let rules = super::rules(runtime, &config.current_dir)?;
+    let mut rules = super::rules(runtime, &config.current_dir)?;
+    #[cfg(target_os = "linux")]
+    let previous = super::history::load(runtime).await?;
+    #[cfg(not(target_os = "linux"))]
+    let previous: Option<()> = None;
+    if previous.is_none() {
+        if !runtime.resume_session_id.is_empty() {
+            return Err(AgentError::Execution(
+                "Requested Grok session is unavailable".into(),
+            ));
+        }
+        if runtime.continue_session {
+            rules.push_str("\n\n");
+            rules.push_str(NATIVE_CONTEXT_RECOVERY_PROMPT);
+        }
+    }
     let mut session = Session {
         client: AcpClient::spawn(config)?,
         passive_voice: runtime.passive_voice,
-        messages: Messages::new(model, output),
+        messages: Messages::new(model, &runtime.run_id, output),
+        #[cfg(target_os = "linux")]
+        previous,
         pending: HashMap::new(),
     };
     let mut input = controls.active_input;
@@ -141,15 +155,22 @@ pub(in crate::cli) async fn execute(
     let declarations = outcome
         .finalize_active_input_after_shutdown(&controller, shutdown.is_ok())
         .await;
-    outcome.finish(shutdown, declarations, NativeRunOutput::GrokAcp, || {
+    let result = outcome.finish(shutdown, declarations, NativeRunOutput::GrokAcp, || {
         sink.ingestor.failure_diagnostic()
-    })
+    })?;
+    #[cfg(target_os = "linux")]
+    if result.exit_code == 0 {
+        super::history::save(runtime, session.messages.session).await?;
+    }
+    Ok(result)
 }
 
 struct Session<'a> {
     client: AcpClient,
     passive_voice: Option<&'a PassiveVoice>,
     messages: Messages<'a>,
+    #[cfg(target_os = "linux")]
+    previous: Option<super::history::Previous>,
     pending: HashMap<i64, ActiveInputFrame>,
 }
 
@@ -185,21 +206,39 @@ impl Session<'_> {
             .client
             .request_value("session/new", new_session_params(rules, self.passive_voice))
             .await?;
-        if session
-            .pointer("/models/currentModelId")
-            .and_then(Value::as_str)
-            != Some(model)
-        {
-            return Err(AcpError::Protocol(
-                "Grok did not select the requested model".into(),
-            ));
-        }
-        session
+        check_model(&session, model)?;
+        let id = session
             .get("sessionId")
             .and_then(Value::as_str)
-            .filter(|id| uuid::Uuid::try_parse(id).is_ok())
+            .filter(|id| is_canonical_session_uuid(id))
             .map(str::to_owned)
-            .ok_or_else(|| AcpError::Protocol("Invalid Grok session ID".into()))
+            .ok_or_else(|| AcpError::Protocol("Invalid Grok session ID".into()))?;
+        #[cfg(target_os = "linux")]
+        if let Some(previous) = self.previous.take() {
+            // session/resume ignores _meta.rules. Use the current, prompt-free
+            // native context and summary, never the previous Run's prefix.
+            self.client.close_session(&id).await?;
+            let selected = previous.stage(&id).await?;
+            let resumed = self
+                .client
+                .request_value(
+                    "session/resume",
+                    json!({
+                        "sessionId": selected, "cwd": CANONICAL_WORKING_DIR, "mcpServers": []
+                    }),
+                )
+                .await?;
+            check_model(&resumed, model)?;
+            if resumed.pointer("/_meta/sessionId").and_then(Value::as_str) != Some(&selected) {
+                return Err(AcpError::Protocol(
+                    "Grok resumed a different session".into(),
+                ));
+            }
+            // Setup updates describe old messages, never new output.
+            while self.client.pop_notification().is_some() {}
+            return Ok(selected);
+        }
+        Ok(id)
     }
 
     async fn run(
@@ -342,6 +381,19 @@ impl From<AgentError> for TurnError {
     fn from(error: AgentError) -> Self {
         Self::Guest(error)
     }
+}
+
+fn check_model(session: &Value, model: &str) -> Result<(), AcpError> {
+    if session
+        .pointer("/models/currentModelId")
+        .and_then(Value::as_str)
+        != Some(model)
+    {
+        return Err(AcpError::Protocol(
+            "Grok did not select the requested model".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn new_session_params(mut rules: String, voice: Option<&PassiveVoice>) -> Value {

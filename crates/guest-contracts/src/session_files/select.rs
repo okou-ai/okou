@@ -36,6 +36,8 @@ pub fn canonical_session_relative_path(source: &SessionSource) -> io::Result<Opt
             relative(CANONICAL_PI_SESSION_DIR)?
                 .join(pi_session_file_name(file).ok_or_else(invalid)?),
         )),
+        SessionSource::Grok(_) if source.is_valid() => Ok(Some(super::grok::relative_path())),
+        SessionSource::Grok(_) => Err(invalid()),
         SessionSource::Antigravity(_) => {
             if !source.is_valid() {
                 return Err(invalid());
