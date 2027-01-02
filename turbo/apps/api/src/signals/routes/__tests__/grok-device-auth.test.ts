@@ -17,6 +17,7 @@ import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contr
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
+import { readBuildTemplateCliVersions } from "../../../../scripts/subscription-usage-cli-capture.mjs";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
@@ -358,6 +359,11 @@ test("only a linked Grok account adds its models without changing the Claude pre
     (await accept(installed.list({ headers }), [200])).body.subscriptions,
   ).toMatchObject([{ id: claude.id }]);
   const linked = await list();
+  const pinned = await readBuildTemplateCliVersions();
+  expect(linked.providerClis?.grok).toStrictEqual({
+    name: "Grok",
+    version: pinned.grokVersion,
+  });
   expect(linked.models).toContainEqual(
     expect.objectContaining({ id: existing, provider: "claude" }),
   );
@@ -376,6 +382,7 @@ test("only a linked Grok account adds its models without changing the Claude pre
   const disconnected = await list();
   expect(disconnected.preference).toStrictEqual(current);
   expect(disconnected.models).toStrictEqual(models.models);
+  expect(disconnected.providerClis).toStrictEqual(models.providerClis);
 });
 
 test("closing Grok sign-in preserves Fast defaults and per-chat speed on the same account", async () => {

@@ -4,7 +4,7 @@ import {
   SANDBOX_CLI_VERSIONS,
 } from "@okouai/core/frameworks";
 
-// models-v2.test.ts checks these against the sandbox image in build-template.sh.
+// Model discovery tests check these versions against the sandbox image in build-template.sh.
 export const SUBSCRIPTION_CLIS = {
   codex: {
     name: getFrameworkDisplayName("codex"),
