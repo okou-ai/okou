@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isTransientApiFailure
@@ -617,8 +618,9 @@ class CreditBalanceSettings(
                 },
                 read = {
                     if (recheckOnRetry || grant?.revision != billingRevision) {
-                        val check = checkRole(dataRetries + roleRetries, previous = grant)
-                        val error = check.await(request)
+                        val spent = dataRetries + roleRetries
+                        val check = checkRole(spent, previous = grant)
+                        val error = check.await(request, spent)
                         currentCoroutineContext().ensureActive()
                         if (!canRead()) return@CoalescedRead null
                         // An exhausted lookup settles queued demand. Only a successful grant
@@ -681,11 +683,14 @@ class CreditBalanceSettings(
         var revision = billingRevision
             private set
 
-        var retries = 0
-            private set
-
         private val waiters = mutableSetOf<CoalescedRead<*>>()
-        val result = CompletableDeferred<Exception?>()
+        private val attempts = mutableListOf(CompletableDeferred<Exception?>())
+        val retries
+            get() = attempts.lastIndex
+
+        val result
+            get() = attempts.last()
+
         val reader =
             CoalescedRead(
                 scope = scope,
@@ -696,7 +701,12 @@ class CreditBalanceSettings(
                     val invalidated =
                         revision != billingRevision && !error.isAuthorizationLostFailure()
                     if (invalidated || error.isTransientApiFailure()) {
-                        boundedRetryDelayMillis(spent + index, error)?.also { retries++ }
+                        boundedRetryDelayMillis(spent + index, error)?.also {
+                            // A reader with fewer attempts left must settle on this failure.
+                            val failed = result
+                            attempts.add(CompletableDeferred())
+                            failed.complete(error)
+                        }
                     } else null
                 },
                 onSuccess = { admin ->
@@ -714,10 +724,16 @@ class CreditBalanceSettings(
         // Waiting for a shared role retry is part of the caller's original data budget.
         fun holds(request: CoalescedRead<*>) = reader.running && request in waiters
 
-        suspend fun await(request: CoalescedRead<*>): Exception? {
+        suspend fun await(request: CoalescedRead<*>, spent: Int): Exception? {
             waiters += request
             try {
-                return result.await()
+                val remaining = finiteReadRetryDelays.size - spent
+                var index = 0
+                while (true) {
+                    val error = attempts[index].await()
+                    if (index == remaining || index == retries) return error
+                    index++
+                }
             } finally {
                 waiters -= request
             }

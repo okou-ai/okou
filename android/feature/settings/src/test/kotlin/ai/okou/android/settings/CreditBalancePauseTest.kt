@@ -3,9 +3,11 @@ package ai.okou.android.settings
 import ai.okou.android.api.httpError
 import ai.okou.android.assertAllNull
 import ai.okou.android.assertEachCount
+import ai.okou.android.completeOnExit
 import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -136,6 +138,47 @@ internal class CreditBalancePauseTest : CreditSettingsTestFixture() {
             assertTrue(model.creditBalance.state.value.workspaceCredits.initialFailure)
             assertTrue(model.creditBalance.state.value.orgMembers.initialFailure)
         }
+
+    @Test
+    fun aSharedRoleFailureExhaustsOnlyTheReaderOnItsLastAttempt() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val role = gate()
+        val checks = mutableListOf<Long>()
+        val model =
+            creditModel(api, service) {
+                checks += testScheduler.currentTime
+                if (checks.size == 3) {
+                    role.await()
+                    throw httpError(429, retryAfter = 9)
+                }
+                true
+            }
+        service.awaitBilling = {
+            if (service.billingReads == 1) throw httpError(429, retryAfter = 9)
+        }
+        service.awaitDirectory = {
+            if (service.directoryReads == 1) throw httpError(429, retryAfter = 3)
+            if (service.directoryReads == 2) throw httpError(429, retryAfter = 9)
+        }
+        val balance = model.creditBalance.state
+        completeOnExit(role) {
+            showAndRun(model, Dest.CreditBalance)
+            advanceAndRun(4_000L)
+            model.visible(Dest.CreditBalance, foreground = false)
+            advanceAndRun(1_000L)
+            showAndRun(model, Dest.CreditBalance)
+            // Billing rechecks at 9s. The directory joins at 12s after two failed reads.
+            advanceAndRun(7_000L)
+        }
+        runCurrent()
+        assertTrue(balance.value.orgMembers.initialFailure)
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 3_000L, 9_000L, 21_000L), checks)
+        assertEachCount(2, service.directoryReads, service.billingReads)
+        assertTrue(balance.value.orgMembers.initialFailure)
+        assertEquals(198.0, balance.value.workspaceCredits.value?.credits)
+    }
 
     @Test
     fun anOverdueBillingRetryCannotReuseTheGrantFromBeforeAPause() = withSettingsApi { api, _ ->
