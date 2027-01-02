@@ -51,6 +51,8 @@ import java.io.OutputStream
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -103,7 +105,7 @@ data class ArtifactMentionItem(
     val id: String,
     val title: String,
     val sourceThreadId: String,
-    internal val throughSeq: Long,
+    internal val revision: Any,
 )
 
 data class ArtifactMentionContext(
@@ -396,20 +398,20 @@ class ArtifactService(
         localOnly: Boolean = false,
         context: () -> ArtifactMentionContext,
     ): List<ArtifactMentionItem> {
-        val directory = if (localOnly) directorySource.current else directorySource.read()
-        if (directory == null) return emptyList()
-        return withContext(Dispatchers.Default) {
-            directory.mentions(keyword, context())
-        }
+        if (localOnly && directorySource.current == null) return emptyList()
+        return directorySource.read { it.mentions(keyword, context()) }
     }
 
     private val directorySource = ArtifactDirectorySource()
 
     val directoryAvailable = directorySource.available
+    internal val directoryDenied
+        get() = directorySource.denied
+
     val mentionInvalidations = directorySource.mentionInvalidations
 
     fun isCurrentMention(item: ArtifactMentionItem) =
-        directorySource.current?.snapshot?.throughSeq == item.throughSeq
+        directorySource.current?.mentionRevision === item.revision
 
     private val directoryWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val localFavorites
@@ -439,6 +441,18 @@ class ArtifactService(
         invalidate: () -> Unit,
     ) {
         val serializer = ArtifactSyncPage.serializer()
+        suspend fun publish(snapshot: ArtifactSyncPage?) {
+            invalidate()
+            try {
+                if (snapshot == null) cache.withdraw() else cache.write(serializer, snapshot)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (storage: Exception) {
+                // The in-memory permission decision stands even if storage fails.
+                onFailure(storage)
+            }
+        }
+
         val saved = cache.read(serializer)?.takeIf { it.canRestore(userId, workspaceId) }
         if (saved != null && installDirectory(saved, authorized)) invalidate()
         merge(foreground.filter { it }.map { Unit }, directoryWrites, invalidations)
@@ -446,17 +460,26 @@ class ArtifactService(
             .collect {
                 if (!foreground.value || !authorized()) return@collect
                 try {
-                    if (refreshDirectory(userId, workspaceId, authorized)) {
-                        val snapshot = directorySource.current?.snapshot ?: return@collect
-                        invalidate()
-                        cache.write(serializer, snapshot)
-                    }
+                    if (!refreshDirectory(userId, workspaceId, authorized)) return@collect
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    directorySource.failed(error)
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@collect
+                    if (error is ApiFailure.Http && error.status == 403) {
+                        if (!directorySource.deny(error)) return@collect
+                        publish(null)
+                    } else {
+                        // Signed storage expiry is not a catalog permission decision.
+                        directorySource.failed(
+                            if (error is SignedTransferHttpException) ApiFailure.Network(error)
+                            else error,
+                        )
+                    }
                     onFailure(error)
+                    return@collect
                 }
+                publish(directorySource.current?.snapshot ?: return@collect)
             }
     }
 
@@ -464,7 +487,9 @@ class ArtifactService(
         snapshot: ArtifactSyncPage,
         authorized: () -> Boolean,
     ): Boolean {
-        val directory = withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot) }
+        val previous = directorySource.current
+        val directory =
+            withContext(Dispatchers.Default) { OwnedArtifactDirectory(snapshot, previous) }
         return authorized() && directorySource.install(directory)
     }
 
@@ -517,10 +542,7 @@ class ArtifactService(
         query: ArtifactQuery,
         cursor: String?,
         limit: Int = 40,
-    ): ArtifactPage {
-        val directory = directorySource.read()
-        return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
-    }
+    ): ArtifactPage = directorySource.read { it.page(query, cursor, limit) }
 
     internal suspend fun resolveFavorite(url: String) =
         transport.read(service) { resolveArtifactFavorite(it, url) }

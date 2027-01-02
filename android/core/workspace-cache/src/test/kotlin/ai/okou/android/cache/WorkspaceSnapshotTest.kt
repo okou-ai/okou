@@ -3,10 +3,12 @@ package ai.okou.android.cache
 import ai.okou.android.api.expectFailure
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -58,6 +60,37 @@ internal class WorkspaceSnapshotTest {
         assertEquals("confirmed", snapshot().read(String.serializer()))
         cache.write(String.serializer(), null)
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun admittedWithdrawalFinishesBeforeReplacementEvenWhenObserverIsCancelled() = runTest {
+        val serializer = String.serializer()
+        val lock = Mutex()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var retired = false
+        fun handle(checkCurrent: () -> Unit) =
+            WorkspaceSnapshot(
+                AuthorizedSnapshotFile(
+                    temporary.root,
+                    file.name,
+                    "directory",
+                    "member",
+                    checkCurrent,
+                ),
+                dispatcher,
+                lock,
+            )
+        val old = handle { if (retired) throw CancellationException() }
+        old.write(serializer, "denied")
+        val withdrawal = async(start = CoroutineStart.UNDISPATCHED) { old.withdraw() }
+        retired = true
+        withdrawal.cancel()
+        val next = handle {}
+        assertNull(next.read(serializer))
+        withdrawal.join()
+        next.write(serializer, "fresh")
+        expectFailure<CancellationException> { old.withdraw() }
+        assertEquals("fresh", next.read(serializer))
     }
 
     @Test

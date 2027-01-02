@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.withContext
 
 internal fun ArtifactSyncPage.canRestore(owner: String, workspace: String): Boolean =
     userId == owner &&
@@ -96,6 +98,8 @@ internal class ArtifactDirectorySource {
         class Ready(val directory: OwnedArtifactDirectory) : State
 
         class Failed(val error: Exception) : State
+
+        class Denied(val error: ApiFailure.Http) : State
     }
 
     private val state = MutableStateFlow<State>(State.Loading)
@@ -104,12 +108,15 @@ internal class ArtifactDirectorySource {
     val mentionInvalidations =
         state
             .filter { it != State.Loading }
-            .map { (it as? State.Ready)?.directory?.snapshot?.throughSeq }
+            .map { (it as? State.Ready)?.directory?.mentionRevision }
             .distinctUntilChanged()
             .drop(1)
             .map {}
     val current
         get() = (state.value as? State.Ready)?.directory
+
+    val denied
+        get() = state.value is State.Denied
 
     fun install(directory: OwnedArtifactDirectory): Boolean =
         state.updateAndGet { if (it is State.Closed) it else State.Ready(directory) } is State.Ready
@@ -118,17 +125,28 @@ internal class ArtifactDirectorySource {
         state.update { if (it is State.Loading || it is State.Failed) State.Failed(error) else it }
     }
 
+    fun deny(error: ApiFailure.Http): Boolean =
+        state.updateAndGet { if (it is State.Closed) it else State.Denied(error) } is State.Denied
+
     fun close() {
         state.value = State.Closed
     }
 
-    suspend fun read(): OwnedArtifactDirectory =
-        when (val choice = state.first { it != State.Loading }) {
-            is State.Ready -> choice.directory
-            is State.Failed -> throw choice.error
-            State.Closed -> error("The workspace has closed")
-            State.Loading -> error("The directory is still loading")
+    suspend fun <T> read(project: (OwnedArtifactDirectory) -> T): T {
+        while (true) {
+            val directory =
+                when (val choice = state.first { it != State.Loading }) {
+                    is State.Ready -> choice.directory
+                    is State.Failed -> throw choice.error
+                    is State.Denied -> throw choice.error
+                    State.Closed -> error("The workspace has closed")
+                    State.Loading -> error("The directory is still loading")
+                }
+            val result = withContext(Dispatchers.Default) { project(directory) }
+            // A denial can arrive while a page or mention lookup runs off Main.
+            if (current === directory) return result
         }
+    }
 }
 
 private val mentionCategories =
@@ -139,7 +157,14 @@ private val mentionCategories =
         ArtifactCatalogArtifactsItemVariant2Category.SPREADSHEET,
     )
 
-internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
+internal class OwnedArtifactDirectory(
+    val snapshot: ArtifactSyncPage,
+    previous: OwnedArtifactDirectory? = null,
+) {
+    // A fresh grant can start at the same cursor. Only uninterrupted favorites changes reuse it.
+    val mentionRevision: Any =
+        previous?.takeIf { it.snapshot.throughSeq == snapshot.throughSeq }?.mentionRevision ?: Any()
+
     private val rows =
         snapshot.upserts
             .map {
@@ -225,7 +250,7 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 it.item.id,
                 it.item.title,
                 checkNotNull(it.thread),
-                snapshot.throughSeq,
+                mentionRevision,
             )
         }
     }

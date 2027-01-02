@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.RequestBarrier
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.OkouJson
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
@@ -14,13 +15,17 @@ import ai.okou.android.cache.AuthorizedSnapshotFile
 import ai.okou.android.cache.WorkspaceSnapshot
 import ai.okou.android.requireRequest
 import ai.okou.android.toJsonResponse
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,13 +45,15 @@ import org.robolectric.annotation.Config
 class ArtifactDirectoryReadTest {
     @get:Rule val temporary = TemporaryFolder()
     private val dispatcher = StandardTestDispatcher()
-    private val cache by lazy {
+    private val cache by lazy { snapshotCache(dispatcher) }
+
+    private fun snapshotCache(io: CoroutineDispatcher, root: File = temporary.root) =
         WorkspaceSnapshot(
-            AuthorizedSnapshotFile(temporary.root, "artifacts.json", "artifacts", "member") {},
-            dispatcher,
+            AuthorizedSnapshotFile(root, "artifacts.json", "artifacts", "member") {},
+            io,
             Mutex(),
         )
-    }
+
     private val serializer = ArtifactSyncPage.serializer()
     private val path = "/api/artifacts/sync"
     private val id = "10000000-1000-4000-8000-000000000010"
@@ -95,18 +102,21 @@ class ArtifactDirectoryReadTest {
     private suspend fun TestScope.withObserver(
         service: ArtifactService,
         onFailure: (Exception) -> Unit = { throw it },
+        snapshot: WorkspaceSnapshot = cache,
+        onChanged: () -> Unit = {},
         block: suspend () -> Unit,
     ) {
         val observer = launch {
             service.observeDirectory(
                 "me",
                 "org",
-                cache,
+                snapshot,
                 invalidations,
                 foreground,
                 { true },
                 onFailure,
             ) {
+                onChanged()
                 published.trySend(Unit)
             }
         }
@@ -453,6 +463,243 @@ class ArtifactDirectoryReadTest {
                     }
                 }
                 assertEquals(invalid.size, api.server.requestCount)
+            }
+        }
+
+    @Test
+    fun denialRetiresWarmReadsAndHeldChoicesEvenWhenTheCursorIsReused() =
+        runTest(dispatcher) {
+            val saved = photo.copy(favorites = favorites)
+            cache.write(serializer, saved)
+            val context = ArtifactMentionContext(setOf(TEST_CHAT_PERSONAL))
+            ArtifactsTestApi().use { api ->
+                val service = api.artifacts
+                val failures = Channel<Exception>(Channel.UNLIMITED)
+                api.onPath(path) { MockResponse().setResponseCode(503) }
+                withObserver(service, onFailure = { failures.trySend(it) }) {
+                    published.receive()
+                    assertEquals(503, (failures.receive() as ApiFailure.Http).status)
+                    val choice = service.mentionCandidates("Ph") { context }.single()
+                    assertTrue(service.isCurrentMention(choice))
+                    assertEquals("Photo", service.page(ArtifactQuery(), null).items.single().title)
+                    assertEquals(saved, cache.read(serializer))
+
+                    val changed =
+                        async(start = CoroutineStart.UNDISPATCHED) {
+                            service.mentionInvalidations.first()
+                        }
+                    val reading = RequestBarrier()
+                    val late = async {
+                        runCatching {
+                            service.mentionCandidates("Ph") {
+                                reading.hold()
+                                context
+                            }
+                        }
+                    }
+                    val denial = reading.run {
+                        reading.await()
+                        api.onPath(path) { MockResponse().setResponseCode(403) }
+                        invalidations.emit(Unit)
+                        val error = failures.receive() as ApiFailure.Http
+                        assertEquals(403, error.status)
+                        error
+                    }
+                    published.receive()
+                    changed.await()
+                    assertSame(denial, late.await().exceptionOrNull())
+                    assertFalse(service.isCurrentMention(choice))
+                    assertFalse(service.directoryAvailable.first())
+                    assertNull(service.localFavorites)
+                    assertNull(cache.read(serializer))
+                    assertSame(
+                        denial,
+                        expectFailure<ApiFailure.Http> { service.page(ArtifactQuery(), null) },
+                    )
+                    assertTrue(
+                        service.mentionCandidates("Ph", localOnly = true) { context }.isEmpty(),
+                    )
+                    repeat(2) { api.server.requireRequest("GET", "$path?since=1&favoritesSince=0") }
+
+                    val replacement = saved.copy(upserts = listOf(fileRow(otherId, "Photo album")))
+                    api.onPath(path) { replacement.response() }
+                    invalidations.emit(Unit)
+                    published.receive()
+                    api.server.requireRequest("GET", "$path?favoritesSince=-1")
+                    assertFalse(service.isCurrentMention(choice))
+                    val fresh = service.mentionCandidates("Ph") { context }.single()
+                    assertTrue(service.isCurrentMention(fresh))
+                    assertEquals(otherId, fresh.id)
+                    assertEquals(
+                        "Photo album",
+                        service.page(ArtifactQuery(), null).items.single().title,
+                    )
+                    assertEquals(replacement, cache.read(serializer))
+                }
+            }
+        }
+
+    @Test
+    fun coldDenialReleasesWaitingReadersAndSurvivesATransientFailure() =
+        runTest(dispatcher) {
+            ArtifactsTestApi().use { api ->
+                val service = api.artifacts
+                val failures = Channel<Exception>(Channel.UNLIMITED)
+                val waiting =
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        runCatching { service.page(ArtifactQuery(), null) }
+                    }
+                api.onPath(path) { MockResponse().setResponseCode(403) }
+                withObserver(service, onFailure = { failures.trySend(it) }) {
+                    val denial = failures.receive() as ApiFailure.Http
+                    assertEquals(403, denial.status)
+                    assertSame(denial, waiting.await().exceptionOrNull())
+                    published.receive()
+                    api.onPath(path) { MockResponse().setResponseCode(503) }
+                    invalidations.emit(Unit)
+                    assertEquals(503, (failures.receive() as ApiFailure.Http).status)
+                    assertSame(
+                        denial,
+                        expectFailure<ApiFailure.Http> { service.page(ArtifactQuery(), null) },
+                    )
+                    assertNull(cache.read(serializer))
+                }
+            }
+        }
+
+    @Test
+    fun denialWithdrawsHiddenCatalogAndPreviewButKeepsIndependentChatResources() =
+        withArtifactCatalogModel { api, chat, owners ->
+            val directory = chat.directory().also { owners.put("directory", it) }
+            val disk = snapshotCache(StandardTestDispatcher(testScheduler))
+            disk.write(serializer, photo.copy(favorites = favorites))
+            val failures = Channel<Exception>(Channel.UNLIMITED)
+            foreground.value = false
+            api.onPath(path) { MockResponse().setResponseCode(403) }
+            withObserver(
+                api.artifacts,
+                { failures.trySend(it) },
+                disk,
+                directory::directoryChanged,
+            ) {
+                published.receive()
+                val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                val resources = chat.observeCatalog(query)
+                val library = directory.observeCatalog(ArtifactQuery())
+                chat.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("workflow"))
+                chat.setActive(true, query)
+                val current = resources.first {
+                    it.page != null &&
+                        it.relatedChats.confirmed != null &&
+                        it.workflows.confirmed != null
+                }
+                assertEquals("Photo", current.page?.items?.single()?.title)
+                directory.setActive(true)
+                val items = checkNotNull(library.first { it.page != null }.page).items
+                val visit = checkNotNull(items.artifactVisit(id, ArtifactQuery()))
+                directory.showArtifactVisit(visit)
+                directory.setActive(false)
+                val chatVisit =
+                    ArtifactPreviewVisit(
+                        TEST_CHAT_PERSONAL,
+                        listOf(ArtifactPreviewEntry("https://example.com/a.jpg", "Original")),
+                        0,
+                    )
+                chat.showArtifactVisit(chatVisit)
+
+                foreground.value = true
+                assertEquals(403, (failures.receive() as ApiFailure.Http).status)
+                assertEquals(ArtifactPreviewEdge.Denied, visit.edge)
+                assertEquals(ArtifactPreviewEdge.Idle, chatVisit.edge)
+                assertEquals("Original", chatVisit.entries.single().description)
+                assertNull(resources.value.page)
+                assertNotNull(resources.value.relatedChats.confirmed)
+                assertNotNull(resources.value.workflows.confirmed)
+                assertNull(library.value.page)
+                directory.setActive(true)
+                assertEquals(ArtifactCatalogFailure.DirectoryDenied, library.value.failedRead)
+                assertNull(library.value.page)
+
+                val fresh =
+                    photo.copy(upserts = listOf(fileRow(otherId, "Notes")), favorites = favorites)
+                api.onPath(path) { fresh.response() }
+                invalidations.emit(Unit)
+                assertEquals(
+                    "Notes",
+                    library.first { it.page != null }.page?.items?.single()?.title,
+                )
+                assertEquals(otherId, resources.first { it.page != null }.page?.items?.single()?.id)
+            }
+        }
+
+    @Test
+    fun denialEvictsTheCachedPreviewOfADismissedSearchResult() =
+        withArtifactCatalogModel { api, model, _ ->
+            val disk = snapshotCache(StandardTestDispatcher(testScheduler))
+            disk.write(serializer, photo.copy(favorites = favorites))
+            foreground.value = false
+            api.onPath(path) { MockResponse().setResponseCode(403) }
+            api.onPath("/api/artifacts/catalog/$id") {
+                api.server.fileDetailResponse(id, "Photo", TEST_CHAT_PERSONAL)
+            }
+            api.onPath("/artifact-bytes/$id") { MockResponse().setBody("# Photo") }
+            val failures = Channel<Exception>(Channel.UNLIMITED)
+            withObserver(api.artifacts, { failures.trySend(it) }, disk, model::directoryChanged) {
+                published.receive()
+                model.setActive(true, showCatalog = false)
+                val hits = api.artifacts.page(ArtifactQuery(keyword = "Ph"), null).items
+                val visit = checkNotNull(hits.artifactVisit(id))
+                model.showArtifactVisit(visit)
+                model.previewStore.selectForVisit(visit, id, hits.single())
+                model.awaitContent<ArtifactContent.Text>(id)
+                model.showArtifactVisit(null)
+                val preview = model.observePreview(id)
+                assertEquals("Photo", preview.value?.item?.title)
+                assertTrue(preview.value?.content is ArtifactContent.Text)
+
+                foreground.value = true
+                assertEquals(403, (failures.receive() as ApiFailure.Http).status)
+                assertNull(preview.value)
+            }
+        }
+
+    @Test
+    fun failedCheckpointWriteKeepsTheConfirmedResultAndObserver() =
+        runTest(dispatcher) {
+            val broken = snapshotCache(dispatcher, temporary.newFile())
+            val failures = Channel<Exception>(Channel.UNLIMITED)
+            ArtifactsTestApi().use { api ->
+                api.onPath(path) { photo.copy(favorites = favorites).response() }
+                withObserver(api.artifacts, { failures.trySend(it) }, broken) {
+                    assertTrue(failures.receive() is IOException)
+                    assertEquals(id, api.artifacts.page(ArtifactQuery(), null).items.single().id)
+                    api.onPath(path) { MockResponse().setResponseCode(403) }
+                    invalidations.emit(Unit)
+                    assertEquals(403, (failures.receive() as ApiFailure.Http).status)
+                    assertFalse(api.artifacts.directoryAvailable.first())
+                }
+            }
+        }
+
+    @Test
+    fun signedArchiveRejectionAndSessionRenewalKeepTheWarmCheckpoint() =
+        runTest(dispatcher) {
+            val saved = photo.copy(favorites = favorites)
+            cache.write(serializer, saved)
+            ArtifactsTestApi().use { api ->
+                val failures = Channel<Exception>(Channel.UNLIMITED)
+                api.syncDecision = api.snapshot(hasTail = false)
+                api.onPath("/archive") { MockResponse().setResponseCode(403) }
+                api.onPath(path) { MockResponse().setResponseCode(401) }
+                withObserver(api.artifacts, onFailure = { failures.trySend(it) }) {
+                    published.receive()
+                    assertEquals(403, (failures.receive() as SignedTransferHttpException).status)
+                    assertEquals(id, api.artifacts.page(ArtifactQuery(), null).items.single().id)
+                    invalidations.emit(Unit)
+                    assertEquals(401, (failures.receive() as ApiFailure.Http).status)
+                    assertEquals(id, api.artifacts.page(ArtifactQuery(), null).items.single().id)
+                    assertEquals(saved, cache.read(serializer))
+                }
             }
         }
 

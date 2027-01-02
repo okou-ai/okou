@@ -317,6 +317,9 @@ private fun ChatResourcesList(
     val backFocus = remember { FocusRequester() }
     val matchesQuery = state.query == query
     val failure = state.failedRead.takeIf { matchesQuery }
+    val sectionFailure = failure?.takeIf {
+        it == ArtifactCatalogFailure.Initial || it == ArtifactCatalogFailure.DirectoryDenied
+    }
     val references = history.references
     val workflowActions = references?.workflows
     val workflowIds = workflowActions?.ids.orEmpty()
@@ -401,7 +404,7 @@ private fun ChatResourcesList(
             allResourcesEmpty = allResourcesEmpty,
             hasResourceHeading = hasResourceHeading,
             showSkeleton = showSkeleton,
-            initialFailure = failure == ArtifactCatalogFailure.Initial,
+            initialFailure = sectionFailure != null,
             emptyArtifacts = result?.items?.isEmpty() == true,
             artifacts = artifacts,
             hasPageFeedback =
@@ -582,10 +585,10 @@ private fun ChatResourcesList(
                         )
                     }
                 }
-                if (failure == ArtifactCatalogFailure.Initial) {
+                if (sectionFailure != null) {
                     item(key = "resource-read-failure") {
                         ArtifactReadNotice(
-                            failure.label(chatResources = true),
+                            sectionFailure.label(chatResources = true),
                             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         )
                     }
