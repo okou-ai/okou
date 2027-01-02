@@ -289,16 +289,18 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         val last = confirmedProject("Writing", "writing")
         fun rows(project: ConfirmedProject, count: Int) =
             List(count) { testConfirmedChat("${project.id}-$it", projectId = project.id) }
-        val state =
-            ChatListUiState(
-                threads = rows(first, 200) + rows(middle, 80) + rows(last, 30),
-                confirmedAt = 100L,
-                source = ChatListSource.Network,
-                projectList =
-                    ProjectListUiState(
-                        rows = listOf(first, middle, last),
-                        source = ChatListSource.Network,
-                    ),
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = rows(first, 200) + rows(middle, 80) + rows(last, 30),
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList =
+                        ProjectListUiState(
+                            rows = listOf(first, middle, last),
+                            source = ChatListSource.Network,
+                        ),
+                ),
             )
         var expanded by mutableStateOf(setOf(middle.id))
         val list = LazyListState(firstVisibleItemIndex = 83) // Three headers and 80 visible chats.
@@ -316,6 +318,20 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
 
         // Opening the visible project adds rows below its header. Keep the header in place.
         updateAndSettle { expanded = expanded + last.id }
+        assertEquals(bounds, heading.displayedBounds())
+        assertTrue(onIdle { list.canScrollForward })
+
+        updateAndSettle { expanded = expanded - last.id }
+        assertFalse(onIdle { list.canScrollForward })
+        // A concurrent project refresh must not replace disclosure with a scroll to the end.
+        updateAndSettle {
+            val renamed = first.copy(name = "Library")
+            state =
+                state.copy(
+                    projectList = state.projectList.copy(rows = listOf(renamed, middle, last)),
+                )
+            expanded = expanded + last.id
+        }
         assertEquals(bounds, heading.displayedBounds())
         assertTrue(onIdle { list.canScrollForward })
     }

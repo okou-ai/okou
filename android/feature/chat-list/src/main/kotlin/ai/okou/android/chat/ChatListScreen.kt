@@ -484,8 +484,10 @@ fun ChatListScreen(
         if (expandProjects.isEmpty()) savedExpansion.orEmpty()
         else savedExpansion.orEmpty() + expandProjects
     val previousExpansion =
-        remember(listState, projectExpansion) { ChatListProjectIds(savedExpansion) }
-    val precedingIds = previousExpansion.ids
+        remember(listState, projectExpansion) {
+            ChatListExpansion(savedExpansion, expandedProjectIds)
+        }
+    val precedingIds = previousExpansion.saved
     val createdProject = (renameFocus as? WorkspaceRenameTarget.Project)?.takeIf { it.newlyCreated }
     val expansionChanged =
         savedExpansion != null &&
@@ -530,11 +532,20 @@ fun ChatListScreen(
             expansionChanged -> projectDisclosure
             else -> snap<Float>()
         }
-    SideEffect { previousExpansion.ids = savedExpansion }
-    val sections =
+    val (sections, endKey) =
         remember(groups, expandedProjectIds, pendingByProject) {
-            chatListSections(groups, expandedProjectIds, pendingByProject)
+            // A refresh in the same frame as disclosure must not scroll the newly opened
+            // header out of view. Follow the end only when disclosure stayed the same.
+            val key =
+                if (previousExpansion.shown == expandedProjectIds) Any()
+                else previousExpansion.endKey
+            chatListSections(groups, expandedProjectIds, pendingByProject) to key
         }
+    SideEffect {
+        previousExpansion.saved = savedExpansion
+        previousExpansion.shown = expandedProjectIds
+        previousExpansion.endKey = endKey
+    }
     val projectsDividerLeaves = sections.projectsDividerLeaves(state.filter, exiting)
     val projectsDividerMotion = if (reducedMotion) snap<Float>() else ProjectsDividerMotion
     val moveFocusSection = moveFocus?.let { request ->
@@ -587,9 +598,7 @@ fun ChatListScreen(
         Modifier.fillMaxSize(),
         listState,
         contentInset = SidebarPageEdge,
-        // Follow refreshed content at the end, independently of project disclosure. Compare
-        // the lists here once instead of passing them through every viewport effect key.
-        contentChangeKey = remember(groups, pendingByProject) { Any() },
+        contentChangeKey = endKey,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         openProjectCreation = openProjectCreation,
@@ -1523,7 +1532,9 @@ private suspend fun LazyListState.revealMovedProject(key: String, index: Int, pr
     }
 }
 
-private class ChatListProjectIds(var ids: Set<String>?)
+private class ChatListExpansion(var saved: Set<String>?, var shown: Set<String>) {
+    var endKey = Any()
+}
 
 private class RowsShownState {
     var shown = false
@@ -1586,7 +1597,7 @@ private fun List<ChatListSection>.itemKeyAt(index: Int): String? {
 
 private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
     // Restoring expansion above the viewport can move even the last screen of chats.
-    // The viewport follows the end on content refresh, but not on disclosure alone.
+    // Disclosure takes precedence over following a concurrent refresh to the end.
     if (isScrollInProgress) return null
     val index = firstVisibleItemIndex
     if (index == 0) return null // The list header never moves.
