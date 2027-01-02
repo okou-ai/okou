@@ -18,7 +18,7 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class ChatListModelTest : ChatListTestFixture() {
+internal class ChatListServerWaitModelTest : ChatListTestFixture() {
     private fun assertRetryTimes(
         expected: List<Long>,
         expectedIndicators: List<Long> = expected,
@@ -97,7 +97,9 @@ internal class ChatListModelTest : ChatListTestFixture() {
         assertRetryTimes(listOf(0, 9_000, 18_000), listOf(0, 1_000, 10_000, 19_000)) {
             it.retryFirstLoad(ChatListResource.Unread)
         }
+}
 
+internal class ChatListModelTest : ChatListTestFixture() {
     @Test
     fun manualRetryDoesNotInheritFailuresFromInFlightReads() =
         refreshedModelTest { service, model ->
@@ -674,32 +676,7 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 }
 
-internal class ChatListReadMutationModelTest : ChatListTestFixture() {
-    @Test
-    fun aBulkReceiptFromARetiredWorkspaceDoesNotPublishNotificationReadback() {
-        val original = unreadIndicators()
-        val write = gate()
-        var authorized = true
-        val notificationReads = mutableListOf<Long>()
-        refreshedModelTest(
-            settle = true,
-            authorized = { authorized },
-            onNotificationsMayBeRead = { notificationReads += it },
-            setup = {
-                statusRead = { original }
-                markAllReadWrite = { write.await() }
-            },
-        ) { _, model ->
-            runStep { model.markAllRead() }
-            assertTrue(model.state.markingAllRead)
-            notificationReads.clear()
-            authorized = false
-            release(write, settle = true)
-            assertTrue(notificationReads.isEmpty())
-            assertEquals(original, model.state.indicators)
-        }
-    }
-
+internal class ChatListMarkAllReadConfirmationTest : ChatListTestFixture() {
     private fun ChatListModel.unreadRetry() = state.markAllReadFeedback as MarkAllRead.Retry
 
     private fun markAllReadTest(exercise: suspend TestScope.(Service, ChatListModel) -> Unit) =
@@ -1120,6 +1097,33 @@ internal class ChatListReadMutationModelTest : ChatListTestFixture() {
             assertTrue(model.isUnread())
             assertNull(model.state.markAllReadFeedback)
         }
+}
+
+internal class ChatListReadMutationModelTest : ChatListTestFixture() {
+    @Test
+    fun aBulkReceiptFromARetiredWorkspaceDoesNotPublishNotificationReadback() {
+        val original = unreadIndicators()
+        val write = gate()
+        var authorized = true
+        val notificationReads = mutableListOf<Long>()
+        refreshedModelTest(
+            settle = true,
+            authorized = { authorized },
+            onNotificationsMayBeRead = { notificationReads += it },
+            setup = {
+                statusRead = { original }
+                markAllReadWrite = { write.await() }
+            },
+        ) { _, model ->
+            runStep { model.markAllRead() }
+            assertTrue(model.state.markingAllRead)
+            notificationReads.clear()
+            authorized = false
+            release(write, settle = true)
+            assertTrue(notificationReads.isEmpty())
+            assertEquals(original, model.state.indicators)
+        }
+    }
 
     @Test
     fun aLostBulkReadResponseReportsOneFailureAndUsesTheServerReadback() {
